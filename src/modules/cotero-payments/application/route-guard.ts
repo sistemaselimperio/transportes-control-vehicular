@@ -1,5 +1,6 @@
 import { ForbiddenError } from "@/lib/permissions";
 import { requireCoteroPayments } from "@/lib/session";
+import { sniffFileKind } from "@/modules/shared/domain/file-kind";
 
 /** For route handlers: null when the session user has the cotero-payments flag, else the response to return. */
 export async function coteroRouteGuard(): Promise<Response | null> {
@@ -12,16 +13,22 @@ export async function coteroRouteGuard(): Promise<Response | null> {
   }
 }
 
-/** The file answer shared by the receipt and proof routes: inline, private, never sniffed. */
-export function fileResponse(data: Buffer, mimeType: string, headers: Record<string, string>): Response {
+/**
+ * The file answer shared by the receipt and proof routes: inline, private, never sniffed. The files
+ * reach storage straight from the browser, so the type comes from the bytes, not from the path; bytes
+ * that are neither a PDF nor an image are only ever downloaded, never rendered.
+ */
+export function fileResponse(data: Buffer, headers: Record<string, string>): Response {
+  const mimeType = sniffFileKind(data)?.mimeType;
   return new Response(new Uint8Array(data), {
     headers: {
-      "Content-Type": mimeType,
-      "Content-Length": String(data.length),
       // Behind the session: never share or reuse it blindly.
       "Cache-Control": "private, no-cache",
       "X-Content-Type-Options": "nosniff",
       ...headers,
+      "Content-Type": mimeType ?? "application/octet-stream",
+      "Content-Length": String(data.length),
+      ...(mimeType ? {} : { "Content-Disposition": "attachment" }),
     },
   });
 }

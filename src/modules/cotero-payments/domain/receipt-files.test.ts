@@ -3,7 +3,6 @@ import {
   extensionOfMime,
   isProofPath,
   isReceiptFilePath,
-  mimeOfPath,
   proofFilePath,
   receiptFilePath,
 } from "./receipt-files";
@@ -41,12 +40,9 @@ describe("isReceiptFilePath", () => {
 });
 
 describe("mime helpers", () => {
-  it("maps the allowed types to extensions and back", () => {
+  it("maps the allowed types to extensions", () => {
     expect(extensionOfMime("application/pdf")).toBe("pdf");
     expect(extensionOfMime("image/png")).toBe("png");
     expect(extensionOfMime("text/plain")).toBeNull();
-    expect(mimeOfPath(`recibos/2026/11/${UUID}.jpg`)).toBe("image/jpeg");
-    expect(mimeOfPath(`recibos/2026/11/${UUID}.pdf`)).toBe("application/pdf");
-    expect(mimeOfPath("x.bin")).toBe("application/octet-stream");
   });
 });

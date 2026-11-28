@@ -10,18 +10,11 @@ const EXTENSIONS: Record<string, string> = {
   "image/webp": "webp",
 };
 
-const MIME_BY_EXTENSION: Record<string, string> = { pdf: "application/pdf", jpg: "image/jpeg", png: "image/png", webp: "image/webp" };
-
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const RECEIPT_PATH = new RegExp(`^recibos/\\d{4}/\\d{2}/${UUID}\\.(pdf|jpg|png|webp)$`);
 const PROOF_PATH = new RegExp(`^recibos/comprobantes/\\d{4}/\\d{2}/${UUID}\\.(pdf|jpg|png|webp)$`);
 
 export const extensionOfMime = (mimeType: string): string | null => EXTENSIONS[mimeType] ?? null;
-
-export function mimeOfPath(path: string): string {
-  const extension = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
-  return MIME_BY_EXTENSION[extension] ?? "application/octet-stream";
-}
 
 function datedPath(prefix: string, date: string, id: string, mimeType: string): string {
   const extension = extensionOfMime(mimeType);
