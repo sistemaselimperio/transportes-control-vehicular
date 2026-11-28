@@ -337,6 +337,13 @@
       "when": 1797187200000,
       "tag": "0047_lock_schemas_from_data_api",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1797273600000,
+      "tag": "0048_unique_owner_driver_and_open_periods",
+      "breakpoints": true
     }
   ]
 }

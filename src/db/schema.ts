@@ -95,12 +95,17 @@ export const tripAreaEnum = transportes.enum("trip_area", [
 
 /* ---------------------------- Fleet domain ---------------------------- */
 
-export const owners = transportes.table("owners", {
-  id: integer().primaryKey().generatedAlwaysAsIdentity(),
-  name: text().notNull(),
-  documentNumber: text("document_number"),
-  group: ownerGroupEnum().notNull(),
-});
+export const owners = transportes.table(
+  "owners",
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    name: text().notNull(),
+    documentNumber: text("document_number"),
+    group: ownerGroupEnum().notNull(),
+  },
+  // The app already refuses a repeated document; the index closes the race between check and insert.
+  (t) => [uniqueIndex("owners_document_number_uq").on(t.documentNumber).where(sql`document_number is not null`)],
+);
 
 export const vehicleClasses = transportes.table("vehicle_classes", {
   id: integer().primaryKey().generatedAlwaysAsIdentity(),
@@ -169,18 +174,27 @@ export const ownerships = transportes.table(
     fromDate: date("from_date", { mode: "string" }).notNull(),
     toDate: date("to_date", { mode: "string" }),
   },
-  (t) => [index("ownerships_vehicle_idx").on(t.vehicleId)],
+  (t) => [
+    index("ownerships_vehicle_idx").on(t.vehicleId),
+    // A vehicle has one current owner: a new ownership always closes the open one first.
+    uniqueIndex("ownerships_vehicle_open_uq").on(t.vehicleId).where(sql`to_date is null`),
+  ],
 );
 
-export const drivers = transportes.table("drivers", {
-  id: integer().primaryKey().generatedAlwaysAsIdentity(),
-  name: text().notNull(),
-  nationalId: text("national_id"),
-  phone: text(),
-  /** Company the driver works for (same groups as vehicle owners). */
-  company: ownerGroupEnum(),
-  status: driverStatusEnum().notNull().default("ACTIVE"),
-});
+export const drivers = transportes.table(
+  "drivers",
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    name: text().notNull(),
+    nationalId: text("national_id"),
+    phone: text(),
+    /** Company the driver works for (same groups as vehicle owners). */
+    company: ownerGroupEnum(),
+    status: driverStatusEnum().notNull().default("ACTIVE"),
+  },
+  // The app already refuses a repeated national ID; the index closes the race between check and insert.
+  (t) => [uniqueIndex("drivers_national_id_uq").on(t.nationalId).where(sql`national_id is not null`)],
+);
 
 export const driverAssignments = transportes.table(
   "driver_assignments",
@@ -195,7 +209,11 @@ export const driverAssignments = transportes.table(
     fromDate: date("from_date", { mode: "string" }).notNull(),
     toDate: date("to_date", { mode: "string" }),
   },
-  (t) => [index("driver_assignments_vehicle_idx").on(t.vehicleId)],
+  (t) => [
+    index("driver_assignments_vehicle_idx").on(t.vehicleId),
+    // A vehicle has one current driver: a new assignment always closes the open one first.
+    uniqueIndex("driver_assignments_vehicle_open_uq").on(t.vehicleId).where(sql`to_date is null`),
+  ],
 );
 
 /** Renewal history: the latest row per (vehicle, type[, policy_kind]) is the current one. */
