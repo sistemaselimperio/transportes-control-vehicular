@@ -5,7 +5,9 @@
  * so it trusts nothing: the domain validation runs again here and the critical-failure flag is
  * computed from the answers, never taken from the client.
  */
+import { headers } from "next/headers";
 import { expireAfterAction } from "@/lib/cache-invalidation";
+import { clientIp, createRateLimiter } from "@/lib/rate-limit";
 import { insertInspection } from "../infrastructure/inspection-repository";
 import { failedCriticalItems, validateInspection, type InspectionErrors } from "../domain/preoperational-inspection";
 
@@ -13,7 +15,14 @@ export type SubmitInspectionResult =
   | { ok: true; failedCritical: { id: string; label: string }[] }
   | { ok: false; errors: InspectionErrors };
 
+// A driver sends a few inspections a day; 30 per 10 minutes per address leaves room for a yard on
+// one Wi-Fi and stops a script from flooding the table.
+const submissions = createRateLimiter({ windowMs: 10 * 60_000, max: 30 });
+
 export async function submitInspectionAction(input: unknown): Promise<SubmitInspectionResult> {
+  if (!submissions.hit(clientIp(await headers()))) {
+    return { ok: false, errors: { form: "Se enviaron demasiadas inspecciones. Espera unos minutos e intenta de nuevo." } };
+  }
   const validation = validateInspection(input);
   if (!validation.ok) return validation;
   const { value } = validation;
