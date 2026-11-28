@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { canViewSection, ForbiddenError, parseRole } from "@/lib/permissions";
 import { requireSession } from "@/lib/session";
 import { createVehicleFileCommands } from "@/modules/documents/application/vehicle-file-commands";
 import { inlineContentDisposition } from "@/modules/documents/domain/content-disposition";
@@ -13,10 +14,15 @@ export async function GET(
   _request: Request,
   { params }: { params: Promise<{ placa: string; id: string }> },
 ) {
+  let session;
   try {
-    await requireSession();
+    session = await requireSession();
   } catch {
     return Response.json({ error: "No autorizado" }, { status: 401 });
+  }
+  // Same gate as the vehicle page that links here: a role without the fleet section gets nothing.
+  if (!canViewSection(parseRole(session.user.role), "fleet")) {
+    return Response.json({ error: new ForbiddenError().message }, { status: 403 });
   }
 
   const { placa, id } = await params;
