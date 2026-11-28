@@ -4,6 +4,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { ALLOWED_MIME, MAX_FILE_BYTES } from "@/modules/documents/domain/vehicle-file-rules";
+import { sniffFileKind } from "@/modules/shared/domain/file-kind";
 import type { VehicleFileStorage } from "@/modules/documents/application/vehicle-file-ports";
 import type { IsoDate } from "@/modules/shared/domain/dates";
 import type { ResponsibilityType } from "../domain/expense";
@@ -96,9 +97,11 @@ export interface PettyCashPorts {
 const NO_LEDGER = "La planilla no existe.";
 const NO_EXPENSE = "El gasto no existe.";
 
+const ONLY_ALLOWED_FILES = "Solo se permiten archivos PDF, JPG, PNG o WebP.";
+
 function assertCanAttach(file: AttachmentUpload) {
   if (!(ALLOWED_MIME as readonly string[]).includes(file.mimeType)) {
-    throw new PettyCashError("Solo se permiten archivos PDF, JPG, PNG o WebP.");
+    throw new PettyCashError(ONLY_ALLOWED_FILES);
   }
   if (file.data.length === 0) throw new PettyCashError("El archivo está vacío.");
   if (file.data.length > MAX_FILE_BYTES) throw new PettyCashError("El archivo supera el límite de 4 MB.");
@@ -133,9 +136,12 @@ export function createPettyCashCommands(ports: PettyCashPorts, storage: PettyCas
 
   async function store(userId: string, file: AttachmentUpload): Promise<StoredAttachment> {
     assertCanAttach(file);
+    // The bytes decide the type it is stored and served with; the browser-declared one is not trusted.
+    const mimeType = sniffFileKind(file.data)?.mimeType;
+    if (!mimeType) throw new PettyCashError(ONLY_ALLOWED_FILES);
     const path = `${userId}/${randomUUID()}`;
-    await storage.put(path, file.data, file.mimeType);
-    return { path, name: file.fileName, mimeType: file.mimeType };
+    await storage.put(path, file.data, mimeType);
+    return { path, name: file.fileName, mimeType };
   }
 
   const discard = (paths: string[]) =>

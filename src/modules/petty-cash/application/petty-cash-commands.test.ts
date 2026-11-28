@@ -55,7 +55,7 @@ const storage = (): PettyCashStorage => ({
 const pdf = (over: Partial<AttachmentUpload> = {}): AttachmentUpload => ({
   fileName: "factura.pdf",
   mimeType: "application/pdf",
-  data: Buffer.from("x"),
+  data: Buffer.from("%PDF-1.7 x"),
   ...over,
 });
 
@@ -301,6 +301,18 @@ describe("addExpense", () => {
     await expect(cmds.addExpense(USER, 1, expenseInput(), pdf({ mimeType: "text/plain" }))).rejects.toThrow(PettyCashError);
     await expect(cmds.addExpense(USER, 1, expenseInput(), pdf({ data: Buffer.alloc(5 * 1024 * 1024) }))).rejects.toThrow(PettyCashError);
     expect(s.put).not.toHaveBeenCalled();
+  });
+
+  it("judges an attachment by its bytes, not by the type the browser declared", async () => {
+    const s = storage();
+    const cmds = createPettyCashCommands(ports(), s);
+    // An HTML page sent as a PDF is refused.
+    await expect(cmds.addExpense(USER, 1, expenseInput(), pdf({ data: Buffer.from("<html><script>") }))).rejects.toThrow(PettyCashError);
+    expect(s.put).not.toHaveBeenCalled();
+    // A real PNG declared as JPEG is stored as what it is.
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]);
+    await cmds.addExpense(USER, 1, expenseInput(), pdf({ fileName: "foto.jpg", mimeType: "image/jpeg", data: png }));
+    expect(s.put).toHaveBeenCalledWith(expect.any(String), png, "image/png");
   });
 });
 

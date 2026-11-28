@@ -5,7 +5,7 @@
  * does not fit in a server-action body); it is read once and always deleted.
  */
 import { randomUUID } from "node:crypto";
-import { sniffFileKind } from "../domain/file-kind";
+import { sniffFileKind } from "@/modules/shared/domain/file-kind";
 import { isPossibleDuplicate } from "../domain/invoice";
 import { findSupplierNitByName } from "../domain/matching";
 import { normalizeNit } from "../domain/nit";

@@ -4,6 +4,7 @@
  * the `VehicleFileStorage` port (bytes).
  */
 import { randomUUID } from "node:crypto";
+import { sniffFileKind } from "@/modules/shared/domain/file-kind";
 import { RuleError } from "@/modules/vehicles/domain/vehicle-rules";
 import { isTrailerClass } from "@/modules/vehicles/domain/trailer";
 import { assertCanUpload, assertCategoryAllowed, type FileCategory } from "../domain/vehicle-file-rules";
@@ -32,17 +33,20 @@ export function createVehicleFileCommands(repo: VehicleFileRepository, storage: 
         mimeType: input.mimeType,
         size: input.data.length,
       });
+      // The bytes decide the type it is stored and served with; the browser-declared one is not trusted.
+      const mimeType = sniffFileKind(input.data)?.mimeType;
+      if (!mimeType) throw new RuleError("Solo se permiten archivos PDF, JPG, PNG o WebP.");
       // Bytes first: a row must never point at an object that does not exist.
       const id = randomUUID();
       const storagePath = `${vehicleId}/${id}`;
-      await storage.put(storagePath, input.data, input.mimeType);
+      await storage.put(storagePath, input.data, mimeType);
       try {
         await repo.insert({
           id,
           vehicleId,
           category: input.category,
           fileName: input.fileName,
-          mimeType: input.mimeType,
+          mimeType,
           sizeBytes: input.data.length,
           storagePath,
         });

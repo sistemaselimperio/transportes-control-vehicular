@@ -57,6 +57,16 @@ const pdf = (overrides = {}) => ({
 });
 
 describe("uploadVehicleFile", () => {
+  it("judges the file by its bytes, not by the type the browser declared", async () => {
+    const { cmds, objects, files } = setup();
+    await expect(cmds.uploadVehicleFile("AAA-111", pdf({ data: Buffer.from("<svg onload=x>") }))).rejects.toThrow(RuleError);
+    expect(objects.size).toBe(0);
+    // A real JPEG declared as PNG is saved, and served, as what it is.
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1]);
+    await cmds.uploadVehicleFile("AAA-111", pdf({ mimeType: "image/png", data: jpeg }));
+    expect(files.get(onlyId(files))).toMatchObject({ mimeType: "image/jpeg" });
+  });
+
   it("stores the bytes in storage and the row with its path and size", async () => {
     const { cmds, files, objects } = setup();
     const result = await cmds.uploadVehicleFile("AAA-111", pdf());

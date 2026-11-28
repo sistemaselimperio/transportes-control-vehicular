@@ -5,7 +5,7 @@
  * single-record form, so one bad row never loses the others.
  */
 import { ZodError } from "zod";
-import { sniffFileKind } from "@/modules/petty-cash/domain/file-kind";
+import { sniffFileKind } from "@/modules/shared/domain/file-kind";
 import { RuleError } from "@/modules/vehicles/domain/vehicle-rules";
 import { normalizePlateQuery, type ServiceKind } from "../domain/logbook";
 import type { LogbookCommands } from "./logbook-commands";
