@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { ExtractionFailedError, ExtractorNotConfiguredError, type ExtractedExpense, type ExtractionOutput, type InvoiceExtractor } from "./invoice-extractor";
-import { createInvoiceImport, MAX_PDF_PAGES, type PdfPages } from "./invoice-import";
+import { createInvoiceImport, MAX_IMPORT_EXPENSES, MAX_PDF_PAGES, type PdfPages } from "./invoice-import";
 import { PettyCashError, type PettyCashPorts, type PettyCashStorage } from "./petty-cash-commands";
 
 const USER = "user-1";
@@ -73,13 +73,35 @@ const extractor = (output: ExtractionOutput | Error): InvoiceExtractor => ({
 
 const upload = { path: TEMP, fileName: "scan.pdf" };
 
-function build(over: { p?: PettyCashPorts; s?: ReturnType<typeof storage>; x?: InvoiceExtractor; f?: PdfPages } = {}) {
+function build(
+  over: { p?: PettyCashPorts; s?: ReturnType<typeof storage>; x?: InvoiceExtractor; f?: PdfPages; budget?: { hit(key: string): boolean } } = {},
+) {
   const p = over.p ?? ports();
   const s = over.s ?? storage();
   const f = over.f ?? pdf();
   const x = over.x ?? extractor({ expenses: [found()], unreadablePages: [] });
-  return { p, s, f, x, cmds: createInvoiceImport(p, s, x, f) };
+  return { p, s, f, x, cmds: createInvoiceImport(p, s, x, f, over.budget) };
 }
+
+describe("import limits", () => {
+  it("refuses an import over the user's budget before reading the file, and still deletes it", async () => {
+    const hit = vi.fn(() => false);
+    const { cmds, s, x } = build({ budget: { hit } });
+    await expect(cmds.importExpenses(USER, 1, { path: TEMP, fileName: "x.pdf" })).rejects.toThrow(PettyCashError);
+    expect(hit).toHaveBeenCalledWith(USER);
+    expect(s.get).not.toHaveBeenCalled();
+    expect(x.extract).not.toHaveBeenCalled();
+    expect(s.remove).toHaveBeenCalledWith([TEMP]);
+  });
+
+  it("saves nothing when the model returns more expenses than the maximum", async () => {
+    const many = Array.from({ length: MAX_IMPORT_EXPENSES + 1 }, () => found());
+    const { cmds, p, s } = build({ x: extractor({ expenses: many, unreadablePages: [] }) });
+    await expect(cmds.importExpenses(USER, 1, { path: TEMP, fileName: "x.pdf" })).rejects.toThrow(PettyCashError);
+    expect(p.insertExpense).not.toHaveBeenCalled();
+    expect(s.put).not.toHaveBeenCalled();
+  });
+});
 
 describe("prepareUpload", () => {
   it("gives a signed URL for a temporary object under the user's folder", async () => {

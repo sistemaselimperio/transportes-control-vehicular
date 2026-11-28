@@ -25,7 +25,8 @@ export const openAiInvoiceExtractor: InvoiceExtractor = {
   async extract(file, context) {
     // Read on every call: a key added later works without a rebuild, and a missing one never breaks imports.
     if (!process.env.OPENAI_API_KEY) throw new ExtractorNotConfiguredError("OPENAI_API_KEY is not set.");
-    const openai = new OpenAI();
+    // The SDK default waits up to 10 min and retries twice; a stuck call must not hold the action that long.
+    const openai = new OpenAI({ timeout: 120_000, maxRetries: 1 });
     let response;
     try {
       response = await openai.responses.parse({

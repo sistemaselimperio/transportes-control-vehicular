@@ -22,6 +22,14 @@ import { PettyCashError, type ExpenseValues, type PettyCashPorts, type PettyCash
 export const MAX_PDF_PAGES = 15;
 /** The model takes about 20 MB of file per request. */
 export const MAX_IMPORT_BYTES = 20 * 1024 * 1024;
+/** Far above a real file (15 pages); more means the model went wrong, and nothing is saved. */
+export const MAX_IMPORT_EXPENSES = 60;
+
+/** Paid model calls per user: `hit` counts one import and says whether it is still allowed. */
+export interface ImportBudget {
+  hit(userId: string): boolean;
+}
+const UNLIMITED: ImportBudget = { hit: () => true };
 
 /** PDF page tools, behind a port so the use case is tested without a PDF library. */
 export interface PdfPages {
@@ -47,7 +55,13 @@ const clean = (text: string | null | undefined) => {
 const validPages = (pages: readonly number[], pageCount: number) =>
   [...new Set(pages)].filter((n) => Number.isInteger(n) && n >= 1 && n <= pageCount).sort((a, b) => a - b);
 
-export function createInvoiceImport(ports: PettyCashPorts, storage: ImportStorage, extractor: InvoiceExtractor, pdf: PdfPages) {
+export function createInvoiceImport(
+  ports: PettyCashPorts,
+  storage: ImportStorage,
+  extractor: InvoiceExtractor,
+  pdf: PdfPages,
+  budget: ImportBudget = UNLIMITED,
+) {
   const discard = (paths: string[]) =>
     paths.length === 0
       ? Promise.resolve()
@@ -146,7 +160,10 @@ export function createInvoiceImport(ports: PettyCashPorts, storage: ImportStorag
         throw new PettyCashError("El archivo no es válido. Súbelo de nuevo.");
       }
       try {
-        // Inside the try: a stale ledger id must not leave the temporary object behind.
+        // Inside the try: neither a spent budget nor a stale ledger id may leave the temporary object behind.
+        if (!budget.hit(userId)) {
+          throw new PettyCashError("Hiciste muchas importaciones seguidas. Espera un rato e intenta de nuevo.");
+        }
         if (!(await ports.findLedger(userId, ledgerId))) throw new PettyCashError(NO_LEDGER);
         const data = await storage.get(upload.path);
         if (!data) throw new PettyCashError("No se encontró el archivo subido. Intenta de nuevo.");
@@ -168,6 +185,10 @@ export function createInvoiceImport(ports: PettyCashPorts, storage: ImportStorag
 
         const file: InvoiceFile = { kind: type.kind, fileName: upload.fileName, mimeType: type.mimeType, data };
         const { output, owners, fleet } = await extract(file, type.kind === "pdf" ? pageCount : null);
+        if (output.expenses.length > MAX_IMPORT_EXPENSES) {
+          console.error("petty cash import: model returned too many expenses", output.expenses.length);
+          throw new PettyCashError(`No se pudo leer bien el archivo: salieron más de ${MAX_IMPORT_EXPENSES} gastos. Revísalo o súbelo por partes.`);
+        }
         const suppliers = await ports.listSuppliers();
         const source = { ...file, pageCount };
 

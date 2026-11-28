@@ -16,6 +16,7 @@ import { ledgerSlug } from "../domain/ledger-slug";
 import { openAiInvoiceExtractor } from "../infrastructure/openai-invoice-extractor";
 import { pdfLibPages } from "../infrastructure/pdf-lib-pages";
 import { pettyCashRepository } from "../infrastructure/petty-cash-repository";
+import { createRateLimiter } from "@/lib/rate-limit";
 import { createInvoiceImport } from "./invoice-import";
 import { createPettyCashCommands, PettyCashError, type AttachmentUpload } from "./petty-cash-commands";
 import { expenseIdSchema, expenseSchema, ledgerIdSchema, ledgerSchema } from "./petty-cash-schemas";
@@ -26,6 +27,8 @@ const invoiceImport = createInvoiceImport(
   { ...supabaseFileStorage, createUploadUrl: createSignedUploadUrl },
   openAiInvoiceExtractor,
   pdfLibPages,
+  // Each import is a paid model call: 20 an hour per user covers a day's invoices and caps a runaway loop.
+  createRateLimiter({ windowMs: 60 * 60_000, max: 20 }),
 );
 
 const formValues = (fd: FormData) => Object.fromEntries(fd.entries());
