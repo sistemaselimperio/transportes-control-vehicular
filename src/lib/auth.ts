@@ -42,6 +42,13 @@ export const auth = betterAuth({
       canEnturn: { type: "boolean", required: true, defaultValue: false, input: false },
     },
   },
+  rateLimit: {
+    // The default sign-in rule (3 per 10 s) still allows ~1,000 guesses an hour per IP. This caps it
+    // at 20 per 15 min, room for an office sharing one IP. In memory: the app runs as one container.
+    customRules: {
+      "/sign-in/username": { window: 15 * 60, max: 20 },
+    },
+  },
   plugins: [
     username(),
     nextCookies(), // must be the last plugin
