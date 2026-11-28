@@ -219,6 +219,7 @@ export function VehicleGrid({
           classes={classes}
           classNames={classNames}
           onToggleClass={toggleClass}
+          onClearClasses={() => updateFleetParams({ classNames: [] })}
           sortValue={sortToValue(sorting)}
           onSortChange={(value) => {
             const [id, dir] = value.split(":");

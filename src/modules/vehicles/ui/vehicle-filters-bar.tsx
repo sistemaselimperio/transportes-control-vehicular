@@ -1,13 +1,13 @@
 "use client";
 
-import { Check, Search, SlidersHorizontal } from "lucide-react";
+import { Search, SlidersHorizontal } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { SlideOver } from "@/components/app/slide-over";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
-import { cn } from "@/lib/utils";
+import { ClassMultiSelect } from "./class-multi-select";
 import { NO_OWNER, THIRD_PARTY_OWNER, type OwnerOption, type VehicleFilters } from "../domain/vehicle-filters";
 
 export const SORT_OPTIONS = [
@@ -30,6 +30,7 @@ interface Props {
   /** Selected classes (empty = all), kept in the URL by the grid. */
   classNames: readonly string[];
   onToggleClass: (className: string) => void;
+  onClearClasses: () => void;
   sortValue: string;
   onSortChange: (value: string) => void;
 }
@@ -54,6 +55,7 @@ export function VehicleFiltersBar({
   classes,
   classNames,
   onToggleClass,
+  onClearClasses,
   sortValue,
   onSortChange,
 }: Props) {
@@ -78,6 +80,15 @@ export function VehicleFiltersBar({
           <option value={THIRD_PARTY_OWNER}>Terceros</option>
           <option value={NO_OWNER}>Sin propietario</option>
         </NativeSelect>
+      </Field>
+      <Field label="Clase" htmlFor={`filter-class${suffix}`}>
+        <ClassMultiSelect
+          id={`filter-class${suffix}`}
+          classes={classes}
+          selected={classNames}
+          onToggle={onToggleClass}
+          onClear={onClearClasses}
+        />
       </Field>
       <Field label="Ordenar por" htmlFor={`filter-sort${suffix}`}>
         <NativeSelect
@@ -136,30 +147,6 @@ export function VehicleFiltersBar({
             Limpiar
           </Button>
         )}
-      </div>
-
-      <div role="group" aria-label="Clase" className="flex flex-wrap items-center gap-2">
-        <span className="micro-label mr-1">Clase</span>
-        {classes.map((c) => {
-          const on = classNames.includes(c);
-          return (
-            <button
-              key={c}
-              type="button"
-              aria-pressed={on}
-              onClick={() => onToggleClass(c)}
-              className={cn(
-                "inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring/70 active:scale-[0.98] md:h-8",
-                on
-                  ? "border-brand bg-secondary text-secondary-foreground"
-                  : "bg-card text-muted-foreground hover:bg-muted hover:text-foreground",
-              )}
-            >
-              <Check className={cn("size-3.5", !on && "hidden")} aria-hidden />
-              {c}
-            </button>
-          );
-        })}
       </div>
 
       <SlideOver open={sheetOpen} onOpenChange={setSheetOpen} title="Filtros y orden">
