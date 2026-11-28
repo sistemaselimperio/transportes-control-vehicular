@@ -1,8 +1,8 @@
 /**
- * The 16 grid columns, grouped the way people read a vehicle:
- * who/what it is, who is behind it, its papers, and its upkeep.
+ * The 17 grid columns, grouped the way people read a vehicle:
+ * who/what it is, how much it carries, who is behind it, its papers, and its upkeep.
  */
-export type ColumnGroupKey = "vehicle" | "people" | "documents" | "maintenance";
+export type ColumnGroupKey = "vehicle" | "capacity" | "people" | "documents" | "maintenance";
 
 export interface ColumnGroupDef {
   key: ColumnGroupKey;
@@ -20,6 +20,7 @@ export const COLUMN_GROUPS: readonly ColumnGroupDef[] = [
     columns: ["className", "plate", "municipality", "service", "technical", "files"],
     pinned: true,
   },
+  { key: "capacity", label: "Capacidad", columns: ["capacity"] },
   { key: "people", label: "Personas", columns: ["owner", "driver", "phone"] },
   { key: "documents", label: "Documentos", columns: ["policy", "soat", "tecno", "tax"] },
   { key: "maintenance", label: "Mantenimiento", columns: ["lastOil", "km", "nextChange"] },

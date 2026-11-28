@@ -16,6 +16,7 @@ function row(p: Partial<FilterableRow> & { plate: string }): FilterableRow {
     driverName: null,
     vehicleStatus: "ACTIVE",
     overall: "ok",
+    capacity: null,
     ...p,
   };
 }

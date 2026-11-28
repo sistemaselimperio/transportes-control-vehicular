@@ -18,6 +18,7 @@ import {
   updateTechnicalDataAction,
 } from "../application/vehicle-actions";
 import type { VehicleActionContext } from "../application/vehicle-queries";
+import { capacityInputText as capacityInputValue } from "../domain/capacity";
 import { FUEL_TYPE_SUGGESTIONS, type VehicleTechnicalData } from "../domain/technical-data";
 import { formatKm } from "../domain/vehicle-row";
 
@@ -359,9 +360,6 @@ export function TechnicalFields({ values }: { values: VehicleTechnicalData }) {
     </>
   );
 }
-
-/** The capacity as typed in a form: tons with a decimal comma, blank when unknown. */
-const capacityInputValue = (tons: number | null) => (tons == null ? "" : String(tons).replace(".", ","));
 
 /** Edits only the capacity in tons (open to staff); blank clears it. */
 export function CapacityForm({

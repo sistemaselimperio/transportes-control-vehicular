@@ -45,6 +45,14 @@ function input(overrides: Partial<VehicleRowInput> = {}): VehicleRowInput {
   };
 }
 
+describe("buildVehicleRow capacity", () => {
+  it("exposes the technical capacity on the row", () => {
+    expect(buildVehicleRow(input()).capacity).toBeNull();
+    const technical = { ...EMPTY_TECHNICAL_DATA, capacity: 34 };
+    expect(buildVehicleRow(input({ technical })).capacity).toBe(34);
+  });
+});
+
 describe("buildVehicleRow", () => {
   it("builds display text and statuses for a healthy vehicle", () => {
     const row = buildVehicleRow(input());

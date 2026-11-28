@@ -5,6 +5,7 @@ import { ChevronDown, ChevronUp, ChevronsUpDown } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import type { VehicleGridRow } from "../domain/vehicle-row";
+import { CapacityInput, type CapacityEditing } from "./capacity-input";
 
 /** Multi-select of the fleet list; absent for users who cannot edit vehicles. */
 export interface FleetSelection {
@@ -19,7 +20,16 @@ export interface FleetSelection {
  * Desktop grid: group headers over the Excel headers, sticky class + plate,
  * sortable headers. Rows are keyboard-reachable through the plate link.
  */
-export function VehicleTable({ table, selection }: { table: Table<VehicleGridRow>; selection?: FleetSelection }) {
+export function VehicleTable({
+  table,
+  selection,
+  capacityEditing,
+}: {
+  table: Table<VehicleGridRow>;
+  selection?: FleetSelection;
+  /** "Editar capacidades" mode: the capacity cell becomes an input. */
+  capacityEditing?: CapacityEditing;
+}) {
   const router = useRouter();
   const [groupRow, leafRow] = table.getHeaderGroups();
   const chosen = selection ? selection.selectable.filter((p) => selection.selected.has(p)).length : 0;
@@ -149,6 +159,12 @@ export function VehicleTable({ table, selection }: { table: Table<VehicleGridRow
                         />
                         {flexRender(cell.column.columnDef.cell, cell.getContext())}
                       </div>
+                    ) : capacityEditing && cell.column.id === "capacity" ? (
+                      <CapacityInput
+                        plate={row.original.plate}
+                        current={row.original.capacity}
+                        onSaved={capacityEditing.onSaved}
+                      />
                     ) : (
                       flexRender(cell.column.columnDef.cell, cell.getContext())
                     )}

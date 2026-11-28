@@ -105,6 +105,8 @@ export interface VehicleGridRow {
   overall: AlertStatus;
   notes: string | null;
   technical: VehicleTechnicalData;
+  /** Cargo capacity in tons (same as `technical.capacity`); null when unknown. */
+  capacity: number | null;
   /** Uploaded files of the documents that apply (the fleet list's indicator). */
   files: Progress;
 }
@@ -266,6 +268,7 @@ export function buildVehicleRow(input: VehicleRowInput): VehicleGridRow {
     }),
     notes: vehicle.notes,
     technical: input.technical,
+    capacity: input.technical.capacity,
     files: filesProgress(input.fileCategories, { POLICY: policy, SOAT: soat, TECNO: tecno, TAX: tax }),
   };
 }

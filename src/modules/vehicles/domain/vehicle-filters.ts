@@ -10,6 +10,8 @@ export interface FilterableRow {
   driverName: string | null;
   vehicleStatus: VehicleStatus;
   overall: AlertStatus;
+  /** Cargo capacity in tons; null when unknown. */
+  capacity: number | null;
 }
 
 export type GroupFilter = "" | OwnerGroup | "NONE";
@@ -19,20 +21,32 @@ export type StatusFilter = "NOT_SOLD" | "ALL" | VehicleStatus;
 export interface VehicleFilters {
   group: GroupFilter;
   owner: string;
-  className: string;
+  /** Selected classes; empty means every class. */
+  classNames: readonly string[];
   status: StatusFilter;
   onlyAlerts: boolean;
   search: string;
+  /** Only vehicles whose capacity is still unknown. */
+  onlyNoCapacity: boolean;
+  /** "Editar capacidades" mode of the table. Not a row filter: `filterVehicleRows` ignores it. */
+  editCapacity: boolean;
 }
 
 export const DEFAULT_FILTERS: VehicleFilters = {
   group: "",
   owner: "",
-  className: "",
+  classNames: [],
   status: "NOT_SOLD",
   onlyAlerts: false,
   search: "",
+  onlyNoCapacity: false,
+  editCapacity: false,
 };
+
+export interface FilterOptions {
+  /** Plates that stay visible under `onlyNoCapacity` even though they now have a capacity. */
+  keepPlates?: ReadonlySet<string>;
+}
 
 const fold = (s: string) =>
   s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -41,6 +55,7 @@ const plateKey = (s: string) => fold(s).replace(/[\s-]/g, "");
 export function filterVehicleRows<T extends FilterableRow>(
   rows: readonly T[],
   f: VehicleFilters,
+  options: FilterOptions = {},
 ): T[] {
   const search = fold(f.search).trim();
   const searchPlate = plateKey(f.search);
@@ -60,7 +75,8 @@ export function filterVehicleRows<T extends FilterableRow>(
     } else if (f.owner && row.ownerName !== f.owner) {
       return false;
     }
-    if (f.className && row.className !== f.className) return false;
+    if (f.classNames.length > 0 && !f.classNames.includes(row.className)) return false;
+    if (f.onlyNoCapacity && row.capacity !== null && !options.keepPlates?.has(row.plate)) return false;
     if (f.onlyAlerts && row.overall !== "expired" && row.overall !== "warning") {
       return false;
     }
@@ -101,17 +117,63 @@ const GROUPS: readonly GroupFilter[] = ["IMPERIO", "PAEZ", "THIRD_PARTY", "NONE"
 const STATUSES: readonly StatusFilter[] = ["ALL", "ACTIVE", "IDLE", "IN_WORKSHOP", "SOLD"];
 
 const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+const all = (v: string | string[] | undefined): string[] => (v === undefined ? [] : Array.isArray(v) ? v : [v]);
 
-/** Initial grid filters from URL search params (`grupo`, `estado`, `alertas=1`); bad values are ignored. */
-export function parseFilterParams(
-  params: Record<string, string | string[] | undefined>,
-): VehicleFilters {
-  const group = first(params.grupo);
-  const status = first(params.estado);
+type ParamsInput = Record<string, string | string[] | undefined> | URLSearchParams;
+
+/** Duck-typed so Next's read-only `useSearchParams()` value counts too. */
+const isSearchParams = (p: ParamsInput): p is URLSearchParams =>
+  typeof (p as URLSearchParams).getAll === "function";
+
+function paramsRecord(params: ParamsInput): Record<string, string | string[] | undefined> {
+  if (!isSearchParams(params)) return params;
+  const out: Record<string, string[]> = {};
+  for (const [key, value] of params) (out[key] ??= []).push(value);
+  return out;
+}
+
+/**
+ * Initial grid filters from URL search params; bad values are ignored. `grupo`, `estado`, `alertas=1`,
+ * `clase` (repeatable; a lone old `?clase=X` still works), `capacidades=1` (capacity mode, with the
+ * no-capacity filter on unless `sincap=0`).
+ */
+export function parseFilterParams(params: ParamsInput): VehicleFilters {
+  const p = paramsRecord(params);
+  const group = first(p.grupo);
+  const status = first(p.estado);
+  const editCapacity = first(p.capacidades) === "1";
   return {
     ...DEFAULT_FILTERS,
     group: GROUPS.find((g) => g === group) ?? DEFAULT_FILTERS.group,
     status: STATUSES.find((s) => s === status) ?? DEFAULT_FILTERS.status,
-    onlyAlerts: first(params.alertas) === "1",
+    onlyAlerts: first(p.alertas) === "1",
+    classNames: [...new Set(all(p.clase).filter((c) => c !== ""))],
+    editCapacity,
+    onlyNoCapacity: editCapacity && first(p.sincap) !== "0",
   };
+}
+
+/** Changes of the URL-backed fleet state; omitted keys are left as they are. */
+export interface FleetParamsPatch {
+  classNames?: readonly string[];
+  editCapacity?: boolean;
+  onlyNoCapacity?: boolean;
+}
+
+/** Writes the patch into `params` in place, in the shape `parseFilterParams` reads. */
+export function applyFleetParams(params: URLSearchParams, patch: FleetParamsPatch): void {
+  if (patch.classNames) {
+    params.delete("clase");
+    for (const c of patch.classNames) params.append("clase", c);
+  }
+  if (patch.editCapacity !== undefined) {
+    if (patch.editCapacity) params.set("capacidades", "1");
+    else params.delete("capacidades");
+    // Entering or leaving the mode resets the no-capacity filter to its default (on inside the mode).
+    params.delete("sincap");
+  }
+  if (patch.onlyNoCapacity !== undefined) {
+    if (patch.onlyNoCapacity) params.delete("sincap");
+    else params.set("sincap", "0");
+  }
 }

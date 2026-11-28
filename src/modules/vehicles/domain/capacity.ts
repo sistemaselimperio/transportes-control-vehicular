@@ -58,6 +58,27 @@ export function formatCapacityTons(tons: number): string {
   return `${String(tons).replace(".", ",")} t`;
 }
 
+/** The capacity as typed in a form: tons with a decimal comma, blank when unknown. */
+export function capacityInputText(tons: number | null): string {
+  return tons == null ? "" : String(tons).replace(".", ",");
+}
+
+export type CapacityEdit =
+  | { kind: "unchanged" }
+  | { kind: "invalid"; error: string }
+  | { kind: "save"; value: number | null };
+
+/**
+ * What to do with the text typed in an inline capacity input: nothing when it equals the current
+ * value, clear it when blank, save the parsed tons, or reject it.
+ */
+export function resolveCapacityEdit(raw: string, current: number | null): CapacityEdit {
+  const text = raw.trim();
+  const value = text === "" ? null : parseCapacityTons(text);
+  if (text !== "" && value === null) return { kind: "invalid", error: CAPACITY_ERROR };
+  return value === current ? { kind: "unchanged" } : { kind: "save", value };
+}
+
 export function assertCapacityTons(tons: number | null): void {
   if (tons == null) return;
   if (!Number.isFinite(tons) || tons <= 0 || tons > MAX_CAPACITY_TONS) throw new RuleError(CAPACITY_ERROR);

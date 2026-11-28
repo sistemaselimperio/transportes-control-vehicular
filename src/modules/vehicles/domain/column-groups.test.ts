@@ -9,10 +9,17 @@ import {
 } from "./column-groups";
 
 describe("COLUMN_GROUPS", () => {
-  it("keeps all 16 grid columns, each in exactly one group", () => {
+  it("keeps all 17 grid columns, each in exactly one group", () => {
     const ids = COLUMN_GROUPS.flatMap((g) => g.columns);
-    expect(ids).toHaveLength(16);
-    expect(new Set(ids).size).toBe(16);
+    expect(ids).toHaveLength(17);
+    expect(new Set(ids).size).toBe(17);
+  });
+
+  it("offers the read-only capacity as its own hideable group", () => {
+    const group = COLUMN_GROUPS.find((g) => g.key === "capacity");
+    expect(group?.columns).toEqual(["capacity"]);
+    expect(group?.pinned).toBeUndefined();
+    expect(columnVisibility(new Set(["capacity"] as const)).capacity).toBe(false);
   });
 
   it("shows the technical data indicator with the vehicle identity", () => {

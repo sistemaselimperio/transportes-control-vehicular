@@ -5,17 +5,50 @@ import { ProgressBadge } from "./progress-badge";
 import { isTrailerClass } from "../domain/trailer";
 import type { VehicleGridRow } from "../domain/vehicle-row";
 import { PlateText } from "@/components/app/plate-text";
+import { CapacityInput, type CapacityEditing } from "./capacity-input";
 import type { FleetSelection } from "./vehicle-table";
 
 /** Mobile list: one tappable card per vehicle (no horizontal scrolling). */
 export function VehicleCards({
   rows,
   selection,
+  capacityEditing,
 }: {
   rows: readonly VehicleGridRow[];
   selection?: FleetSelection;
+  /** "Editar capacidades" mode: each card shows a capacity input instead of linking to the file. */
+  capacityEditing?: CapacityEditing;
 }) {
   if (rows.length === 0) return null;
+  if (capacityEditing) {
+    return (
+      <ul className="grid gap-3">
+        {rows.map((r) => (
+          <li key={r.id} className="flex items-center justify-between gap-3 rounded-2xl border bg-card p-4">
+            <div className="min-w-0 space-y-1.5">
+              <Link
+                href={`/flota/${encodeURIComponent(r.plate)}`}
+                className="inline-flex rounded-[5px] outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
+              >
+                <span className="plate"><PlateText plate={r.plate} /></span>
+              </Link>
+              <div className="truncate text-sm text-muted-foreground">
+                {[r.className, r.brandLine].filter(Boolean).join(" · ")}
+              </div>
+            </div>
+            <div className="shrink-0">
+              <CapacityInput
+                plate={r.plate}
+                current={r.capacity}
+                onSaved={capacityEditing.onSaved}
+                className="h-11 text-base"
+              />
+            </div>
+          </li>
+        ))}
+      </ul>
+    );
+  }
   return (
     <ul className="grid gap-3">
       {rows.map((r) => (

@@ -6,6 +6,7 @@ import { PlateText } from "@/components/app/plate-text";
 import { formatDisplayDate } from "@/modules/shared/domain/dates";
 import { StatusPill } from "@/modules/alerts/ui/status-pill";
 import { COLUMN_GROUPS, type ColumnGroupKey } from "../domain/column-groups";
+import { formatCapacityTons } from "../domain/capacity";
 import { technicalProgress } from "../domain/technical-data";
 import { ProgressBadge } from "./progress-badge";
 import { formatKm, ownerShortName, type DocCell, type VehicleGridRow } from "../domain/vehicle-row";
@@ -78,6 +79,16 @@ const leaves: Record<string, ColumnDef<VehicleGridRow>> = {
     meta: { className: "w-14 text-center" },
     accessorFn: (r) => (r.files.total === 0 ? 1 : r.files.known / r.files.total),
     cell: ({ row }) => <ProgressBadge subject="Documentos subidos" progress={row.original.files} />,
+  },
+  // Read-only here; "Editar capacidades" swaps this cell for an input (see VehicleTable).
+  capacity: {
+    id: "capacity",
+    header: "Capacidad",
+    accessorFn: (r) => r.capacity ?? undefined,
+    sortUndefined: "last",
+    meta: { align: "right" },
+    cell: ({ row }) =>
+      row.original.capacity != null ? <span className="num">{formatCapacityTons(row.original.capacity)}</span> : dash,
   },
   owner: {
     id: "owner",
@@ -183,7 +194,7 @@ const statusSort: ColumnDef<VehicleGridRow> = {
   sortDescFirst: true,
 };
 
-/** Same 15 columns, nested under their four group headers, plus the hidden urgency sort. */
+/** The grid columns, nested under their four group headers, plus the hidden urgency sort. */
 export const vehicleColumns: ColumnDef<VehicleGridRow>[] = [
   ...COLUMN_GROUPS.map((group) => ({
     id: `group-${group.key}`,

@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { assertCapacityTons, formatCapacityTons, parseCapacityTons, parseLegacyCapacityTons } from "./capacity";
+import {
+  assertCapacityTons,
+  CAPACITY_ERROR,
+  capacityInputText,
+  formatCapacityTons,
+  parseCapacityTons,
+  parseLegacyCapacityTons,
+  resolveCapacityEdit,
+} from "./capacity";
 import { RuleError } from "./vehicle-rules";
 
 describe("parseCapacityTons", () => {
@@ -79,5 +87,38 @@ describe("assertCapacityTons", () => {
     for (const bad of [0, -1, Number.NaN, 1_000_000]) {
       expect(() => assertCapacityTons(bad)).toThrow(RuleError);
     }
+  });
+});
+
+describe("resolveCapacityEdit", () => {
+  it("saves a changed value, parsing the typed text", () => {
+    expect(resolveCapacityEdit("34", null)).toEqual({ kind: "save", value: 34 });
+    expect(resolveCapacityEdit("8,5", 34)).toEqual({ kind: "save", value: 8.5 });
+    expect(resolveCapacityEdit(" 34 t ", null)).toEqual({ kind: "save", value: 34 });
+  });
+
+  it("does nothing when the value did not change", () => {
+    expect(resolveCapacityEdit("34", 34)).toEqual({ kind: "unchanged" });
+    expect(resolveCapacityEdit("8,5 t", 8.5)).toEqual({ kind: "unchanged" });
+    expect(resolveCapacityEdit("", null)).toEqual({ kind: "unchanged" });
+    expect(resolveCapacityEdit("  ", null)).toEqual({ kind: "unchanged" });
+  });
+
+  it("clears the capacity when the text is blank", () => {
+    expect(resolveCapacityEdit("", 34)).toEqual({ kind: "save", value: null });
+  });
+
+  it("rejects text that is not a positive number of tons", () => {
+    for (const raw of ["abc", "0", "-3", "1.000.000"]) {
+      expect(resolveCapacityEdit(raw, null)).toEqual({ kind: "invalid", error: CAPACITY_ERROR });
+    }
+  });
+});
+
+describe("capacityInputText", () => {
+  it("shows tons with a decimal comma and blank when unknown", () => {
+    expect(capacityInputText(null)).toBe("");
+    expect(capacityInputText(34)).toBe("34");
+    expect(capacityInputText(8.5)).toBe("8,5");
   });
 });

@@ -5,6 +5,7 @@ import {
   ownerOptions,
   NO_OWNER,
   THIRD_PARTY_OWNER,
+  applyFleetParams,
   parseFilterParams,
   type FilterableRow,
 } from "./vehicle-filters";
@@ -17,6 +18,7 @@ function r(p: Partial<FilterableRow> & { plate: string }): FilterableRow {
     driverName: null,
     vehicleStatus: "ACTIVE",
     overall: "ok",
+    capacity: null,
     ...p,
   };
 }
@@ -56,8 +58,37 @@ describe("filterVehicleRows", () => {
       plates(filterVehicleRows(rows, { ...DEFAULT_FILTERS, owner: "BANCOLOMBIA" })),
     ).toEqual(["S88490"]);
     expect(
-      plates(filterVehicleRows(rows, { ...DEFAULT_FILTERS, className: "Tractocamión" })),
+      plates(filterVehicleRows(rows, { ...DEFAULT_FILTERS, classNames: ["Tractocamión"] })),
     ).toEqual(["JVK-590"]);
+  });
+
+  it("filters by several classes at once across the fleet", () => {
+    expect(
+      plates(filterVehicleRows(rows, { ...DEFAULT_FILTERS, classNames: ["Tractocamión", "Remolque"] })),
+    ).toEqual(["JVK-590", "S88490"]);
+    expect(filterVehicleRows(rows, { ...DEFAULT_FILTERS, classNames: [] })).toHaveLength(6);
+  });
+
+  it("keeps only vehicles without capacity when asked", () => {
+    const withCap = [
+      r({ plate: "A1", capacity: 34 }),
+      r({ plate: "A2", capacity: null }),
+      r({ plate: "A3", capacity: 8.5 }),
+    ];
+    expect(plates(filterVehicleRows(withCap, { ...DEFAULT_FILTERS, onlyNoCapacity: true }))).toEqual(["A2"]);
+    expect(filterVehicleRows(withCap, DEFAULT_FILTERS)).toHaveLength(3);
+  });
+
+  it("keeps recently edited vehicles visible under the no-capacity filter", () => {
+    const withCap = [r({ plate: "A1", capacity: 34 }), r({ plate: "A2", capacity: null })];
+    const f = { ...DEFAULT_FILTERS, onlyNoCapacity: true };
+    expect(plates(filterVehicleRows(withCap, f, { keepPlates: new Set(["A1"]) }))).toEqual(["A1", "A2"]);
+  });
+
+  it("never brings back sold vehicles through the kept plates", () => {
+    const sold = [r({ plate: "S1", vehicleStatus: "SOLD", capacity: 3 })];
+    const f = { ...DEFAULT_FILTERS, onlyNoCapacity: true };
+    expect(filterVehicleRows(sold, f, { keepPlates: new Set(["S1"]) })).toEqual([]);
   });
 
   it("groups every third-party owner under one owner option", () => {
@@ -114,6 +145,63 @@ describe("ownerOptions", () => {
   it("labels each owner in title case and keeps the stored name as the value", () => {
     const rows = [{ ownerName: "TRANSPORTES EL IMPERIO", ownerGroup: "IMPERIO" as const }];
     expect(ownerOptions(rows)).toEqual([{ value: "TRANSPORTES EL IMPERIO", label: "Transportes El Imperio" }]);
+  });
+});
+
+describe("parseFilterParams capacity and classes", () => {
+  it("reads one or several classes, accepting the old single `clase` param", () => {
+    expect(parseFilterParams({ clase: "Remolque" }).classNames).toEqual(["Remolque"]);
+    expect(parseFilterParams({ clase: ["Remolque", "Camión", "Remolque", ""] }).classNames).toEqual([
+      "Remolque",
+      "Camión",
+    ]);
+  });
+
+  it("turns the capacity mode on with `capacidades=1`, with the no-capacity filter on by default", () => {
+    const f = parseFilterParams({ capacidades: "1" });
+    expect(f.editCapacity).toBe(true);
+    expect(f.onlyNoCapacity).toBe(true);
+    expect(parseFilterParams({ capacidades: "1", sincap: "0" }).onlyNoCapacity).toBe(false);
+  });
+
+  it("ignores the no-capacity filter outside the capacity mode", () => {
+    const f = parseFilterParams({ sincap: "1" });
+    expect(f.editCapacity).toBe(false);
+    expect(f.onlyNoCapacity).toBe(false);
+  });
+});
+
+describe("applyFleetParams", () => {
+  it("writes one `clase` param per class and clears them", () => {
+    const sp = new URLSearchParams("vista=activos&clase=Old");
+    applyFleetParams(sp, { classNames: ["Camión", "Remolque"] });
+    expect(sp.getAll("clase")).toEqual(["Camión", "Remolque"]);
+    expect(sp.get("vista")).toBe("activos");
+    applyFleetParams(sp, { classNames: [] });
+    expect(sp.has("clase")).toBe(false);
+  });
+
+  it("turns the capacity mode on and off, dropping the filter flag with it", () => {
+    const sp = new URLSearchParams();
+    applyFleetParams(sp, { editCapacity: true });
+    expect(sp.toString()).toBe("capacidades=1");
+    applyFleetParams(sp, { onlyNoCapacity: false });
+    expect(sp.toString()).toBe("capacidades=1&sincap=0");
+    applyFleetParams(sp, { onlyNoCapacity: true });
+    expect(sp.toString()).toBe("capacidades=1");
+    applyFleetParams(sp, { onlyNoCapacity: false });
+    applyFleetParams(sp, { editCapacity: false });
+    expect(sp.toString()).toBe("");
+  });
+
+  it("round-trips through parseFilterParams", () => {
+    const sp = new URLSearchParams();
+    applyFleetParams(sp, { editCapacity: true, onlyNoCapacity: false, classNames: ["Camión", "Remolque"] });
+    expect(parseFilterParams(sp)).toMatchObject({
+      editCapacity: true,
+      onlyNoCapacity: false,
+      classNames: ["Camión", "Remolque"],
+    });
   });
 });
 

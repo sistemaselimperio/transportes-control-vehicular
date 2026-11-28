@@ -8,8 +8,10 @@ import {
 } from "@tanstack/react-table";
 import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
+import { Check, Weight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useStoredString } from "@/lib/use-stored-state";
+import { cn } from "@/lib/utils";
 import {
   columnVisibility,
   parseHiddenGroups,
@@ -23,8 +25,17 @@ import {
   parseViewParam,
   type FleetView,
 } from "../domain/fleet-views";
-import { filterVehicleRows, ownerOptions, type GroupFilter, type VehicleFilters } from "../domain/vehicle-filters";
+import {
+  applyFleetParams,
+  filterVehicleRows,
+  ownerOptions,
+  parseFilterParams,
+  type FleetParamsPatch,
+  type GroupFilter,
+  type VehicleFilters,
+} from "../domain/vehicle-filters";
 import type { VehicleGridRow } from "../domain/vehicle-row";
+import type { CapacityEditing } from "./capacity-input";
 import { ColumnGroupToggles } from "./column-group-toggles";
 import { FleetBulkBar } from "./fleet-bulk-bar";
 import { FleetViewTabs } from "./fleet-view-tabs";
@@ -35,44 +46,87 @@ import { VehicleTable, type FleetSelection } from "./vehicle-table";
 
 const STORAGE_KEY = "fleet.hiddenColumnGroups";
 
-type LocalFilters = Pick<VehicleFilters, "search" | "owner" | "className">;
-const NO_LOCAL_FILTERS: LocalFilters = { search: "", owner: "", className: "" };
+/** Search and owner are per-visit; classes and the capacity mode live in the URL. */
+type LocalFilters = Pick<VehicleFilters, "search" | "owner">;
+const NO_LOCAL_FILTERS: LocalFilters = { search: "", owner: "" };
 
 const sortToValue = (s: SortingState) =>
   s[0] ? `${s[0].id}:${s[0].desc ? "desc" : "asc"}` : "status:desc";
 
 /** Interactive fleet list: owns view, filter and sort state; receives all rows as props. */
 export function VehicleGrid({
-  rows,
+  rows: serverRows,
   group,
   canEdit = false,
+  canEditCapacity = false,
 }: {
   rows: VehicleGridRow[];
   /** Whether the user may change statuses: turns on the multi-select. */
   canEdit?: boolean;
+  /** Whether the user may use the "Editar capacidades" mode. */
+  canEditCapacity?: boolean;
   /** Owner group from the sidebar (`?grupo=`). */
   group: GroupFilter;
 }) {
-  // The URL (`?vista=`) is the single source of truth for the active tab.
-  const view = parseViewParam(useSearchParams().get("vista") ?? undefined);
+  // The URL (`?vista=`, `?clase=`, `?capacidades=`, `?sincap=`) is the single source of truth for those filters.
+  const searchParams = useSearchParams();
+  const view = parseViewParam(searchParams.get("vista") ?? undefined);
+  const urlFilters = useMemo(() => parseFilterParams(searchParams), [searchParams]);
+  const { classNames } = urlFilters;
+  const editCapacity = canEditCapacity && urlFilters.editCapacity;
+  const onlyNoCapacity = editCapacity && urlFilters.onlyNoCapacity;
+
   const [local, setLocal] = useState<LocalFilters>(NO_LOCAL_FILTERS);
   const [sorting, setSorting] = useState<SortingState>([{ id: "plate", desc: false }]);
   const [storedHidden, setStoredHidden] = useStoredString(STORAGE_KEY);
   const hidden = useMemo(() => parseHiddenGroups(storedHidden), [storedHidden]);
 
+  // Capacities saved in this visit, shown without reloading; those rows stay listed under "Solo sin capacidad".
+  const [saved, setSaved] = useState<Readonly<Record<string, number | null>>>({});
+  const [edited, setEdited] = useState<ReadonlySet<string>>(new Set());
+  const rows = useMemo(
+    () =>
+      Object.keys(saved).length === 0
+        ? serverRows
+        : serverRows.map((r) =>
+            r.plate in saved
+              ? { ...r, capacity: saved[r.plate], technical: { ...r.technical, capacity: saved[r.plate] } }
+              : r,
+          ),
+    [serverRows, saved],
+  );
+
   const owners = useMemo(() => ownerOptions(rows), [rows]);
   const classes = useMemo(() => [...new Set(rows.map((r) => r.className))].sort(), [rows]);
   const counts = useMemo(() => countByView(rows, group), [rows, group]);
   const filtered = useMemo(
-    () => filterVehicleRows(rows, { ...filtersForView(view), group, ...local }),
-    [rows, view, group, local],
+    () =>
+      filterVehicleRows(
+        rows,
+        { ...filtersForView(view), group, ...local, classNames, onlyNoCapacity },
+        { keepPlates: edited },
+      ),
+    [rows, view, group, local, classNames, onlyNoCapacity, edited],
   );
+
+  const capacityEditing: CapacityEditing | undefined = editCapacity
+    ? {
+        onSaved: (plate, tons) => {
+          setSaved((prev) => ({ ...prev, [plate]: tons }));
+          setEdited((prev) => new Set(prev).add(plate));
+        },
+      }
+    : undefined;
 
   // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Table v8 is not memoizable by the React Compiler
   const table = useReactTable({
     data: filtered,
     columns: vehicleColumns,
-    state: { sorting, columnVisibility: columnVisibility(hidden) },
+    state: {
+      sorting,
+      // The capacity input must be reachable even when the read-only column is hidden.
+      columnVisibility: { ...columnVisibility(hidden), ...(editCapacity ? { capacity: true } : {}) },
+    },
     onSortingChange: setSorting,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
@@ -106,22 +160,39 @@ export function VehicleGrid({
       }
     : undefined;
 
-  function selectView(next: FleetView) {
+  function updateUrl(change: (params: URLSearchParams) => void) {
     // history.replaceState feeds useSearchParams without re-running the server page.
     try {
       const url = new URL(window.location.href);
-      url.searchParams.set("vista", next);
+      change(url.searchParams);
       window.history.replaceState(null, "", url);
     } catch {
-      // The URL is a convenience; the tab still switches.
+      // The URL is a convenience; the filter still applies on the next navigation.
     }
+  }
+
+  const selectView = (next: FleetView) => updateUrl((p) => p.set("vista", next));
+
+  function updateFleetParams(patch: FleetParamsPatch) {
+    // Entering the mode or re-applying the "sin capacidad" filter forgets the rows kept visible.
+    if (patch.editCapacity !== undefined || patch.onlyNoCapacity !== undefined) setEdited(new Set());
+    updateUrl((p) => applyFleetParams(p, patch));
+  }
+
+  function toggleClass(name: string) {
+    const next = new Set(classNames);
+    if (!next.delete(name)) next.add(name);
+    updateFleetParams({ classNames: classes.filter((c) => next.has(c)) });
   }
 
   function toggle(key: ColumnGroupKey) {
     setStoredHidden(serializeHiddenGroups(toggleGroup(hidden, key)));
   }
 
-  const clear = () => setLocal(NO_LOCAL_FILTERS);
+  const clear = () => {
+    setLocal(NO_LOCAL_FILTERS);
+    if (classNames.length > 0) updateFleetParams({ classNames: [] });
+  };
 
   return (
     <div className="space-y-4 md:flex md:min-h-0 md:flex-1 md:flex-col md:gap-4 md:space-y-0">
@@ -139,6 +210,8 @@ export function VehicleGrid({
           onClear={clear}
           owners={owners}
           classes={classes}
+          classNames={classNames}
+          onToggleClass={toggleClass}
           sortValue={sortToValue(sorting)}
           onSortChange={(value) => {
             const [id, dir] = value.split(":");
@@ -150,8 +223,36 @@ export function VehicleGrid({
           <p aria-live="polite" className="num text-sm text-muted-foreground">
             {visible.length} de {counts[view]} vehículos
           </p>
-          <div className="hidden md:block">
-            <ColumnGroupToggles hidden={hidden} onToggle={toggle} />
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            {canEditCapacity && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant={editCapacity ? "default" : "outline"}
+                  aria-pressed={editCapacity}
+                  className="h-9 px-3"
+                  onClick={() => updateFleetParams({ editCapacity: !editCapacity })}
+                >
+                  <Weight aria-hidden />
+                  Editar capacidades
+                </Button>
+                {editCapacity && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    aria-pressed={onlyNoCapacity}
+                    className={cn("h-9 px-3", onlyNoCapacity && "border-brand bg-secondary text-secondary-foreground")}
+                    onClick={() => updateFleetParams({ onlyNoCapacity: !onlyNoCapacity })}
+                  >
+                    <Check className={cn("size-3.5", !onlyNoCapacity && "opacity-0")} aria-hidden />
+                    Solo sin capacidad
+                  </Button>
+                )}
+              </div>
+            )}
+            <div className="hidden md:block">
+              <ColumnGroupToggles hidden={hidden} onToggle={toggle} />
+            </div>
           </div>
         </div>
 
@@ -159,8 +260,12 @@ export function VehicleGrid({
 
         {visible.length === 0 ? (
           <div className="rounded-2xl border border-dashed bg-card/60 px-6 py-12 text-center">
-            <p className="text-sm text-muted-foreground">No hay vehículos en esta vista con estos filtros.</p>
-            {(local.search || local.owner || local.className) && (
+            <p className="text-sm text-muted-foreground">
+              {onlyNoCapacity
+                ? "No hay vehículos sin capacidad en esta vista con estos filtros."
+                : "No hay vehículos en esta vista con estos filtros."}
+            </p>
+            {(local.search || local.owner || classNames.length > 0) && (
               <Button type="button" variant="outline" className="mt-4 h-11" onClick={clear}>
                 Limpiar filtros
               </Button>
@@ -170,10 +275,10 @@ export function VehicleGrid({
           <>
             {/* Fills the remaining viewport so both scrollbars stay on screen. */}
             <div className="hidden md:flex md:min-h-0 md:flex-1 md:flex-col">
-              <VehicleTable table={table} selection={selection} />
+              <VehicleTable table={table} selection={selection} capacityEditing={capacityEditing} />
             </div>
             <div className="md:hidden">
-              <VehicleCards rows={visible} selection={selection} />
+              <VehicleCards rows={visible} selection={selection} capacityEditing={capacityEditing} />
             </div>
           </>
         )}
