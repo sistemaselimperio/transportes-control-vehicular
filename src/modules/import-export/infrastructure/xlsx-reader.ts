@@ -1,6 +1,7 @@
 import ExcelJS from "exceljs";
 import type { CellValue } from "../domain/cell-parsers";
 import type { RawRow, RawSheet } from "../domain/types";
+import { assertSafeXlsx } from "./xlsx-guard";
 
 function columnLetter(index: number): string {
   let n = index;
@@ -36,6 +37,7 @@ export async function readWorkbook(
 ): Promise<RawSheet[]> {
   const workbook = new ExcelJS.Workbook();
   const buffer = data instanceof Uint8Array ? data : new Uint8Array(data);
+  assertSafeXlsx(buffer);
   await workbook.xlsx.load(buffer as unknown as ExcelJS.Buffer);
 
   return workbook.worksheets.map((worksheet) => {

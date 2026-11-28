@@ -1,4 +1,5 @@
 import ExcelJS from "exceljs";
+import { assertSafeXlsx } from "@/modules/import-export/infrastructure/xlsx-guard";
 import type { Cell } from "../domain/voucher-import";
 
 /** Flattens exceljs cell values (formulas, rich text, links) to plain cells. */
@@ -22,7 +23,9 @@ function plainCell(value: ExcelJS.CellValue): Cell {
  */
 export async function readVoucherWorkbook(data: ArrayBuffer): Promise<Cell[][][]> {
   const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load(new Uint8Array(data) as unknown as ExcelJS.Buffer);
+  const bytes = new Uint8Array(data);
+  assertSafeXlsx(bytes);
+  await workbook.xlsx.load(bytes as unknown as ExcelJS.Buffer);
   return workbook.worksheets.map((worksheet) => {
     const grid: Cell[][] = [];
     for (let r = 1; r <= worksheet.rowCount; r++) {
