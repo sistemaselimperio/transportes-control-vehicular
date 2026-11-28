@@ -5,12 +5,14 @@ import { useRef, useState, type ChangeEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { reloadIfStaleDeployment } from "@/lib/stale-deployment";
 import { cn } from "@/lib/utils";
+import { MAX_FILE_BYTES } from "@/modules/documents/domain/vehicle-file-rules";
 import { optimizeFile } from "@/modules/documents/ui/optimize-file";
 import type { ActionResult } from "@/modules/vehicles/application/vehicle-actions";
 import { importExpensesAction, prepareImportUploadAction } from "../application/petty-cash-actions";
 
 /** Same limits as the server (`invoice-import.ts`); checked here first to answer before uploading. */
 const MAX_PDF_PAGES = 15;
+/** Of the file picked, before it is compressed. */
 const MAX_BYTES = 20 * 1024 * 1024;
 const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
@@ -61,6 +63,10 @@ export function useInvoiceImport(ledgerId: number, onResult: (result: ActionResu
     try {
       const ready = await prepare(file, kind);
       if (typeof ready === "string") return onResult({ ok: false, error: ready });
+      // The storage bucket refuses anything bigger, so say why instead of a failed upload.
+      if (ready.size > MAX_FILE_BYTES) {
+        return onResult({ ok: false, error: "Aún comprimido, el archivo pesa más de 4 MB. Súbelo por partes." });
+      }
       const target = await prepareImportUploadAction();
       if (!target.ok) return onResult({ ok: false, error: target.error });
       if (!(await uploadToStorage(target.uploadUrl, ready))) {

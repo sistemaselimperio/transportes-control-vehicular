@@ -5,6 +5,7 @@
  * does not fit in a server-action body); it is read once and always deleted.
  */
 import { randomUUID } from "node:crypto";
+import { MAX_FILE_BYTES } from "@/modules/documents/domain/vehicle-file-rules";
 import { sniffFileKind } from "@/modules/shared/domain/file-kind";
 import { isPossibleDuplicate } from "../domain/invoice";
 import { findSupplierNitByName } from "../domain/matching";
@@ -20,8 +21,8 @@ import {
 import { PettyCashError, type ExpenseValues, type PettyCashPorts, type PettyCashStorage, type StoredAttachment } from "./petty-cash-commands";
 
 export const MAX_PDF_PAGES = 15;
-/** The model takes about 20 MB of file per request. */
-export const MAX_IMPORT_BYTES = 20 * 1024 * 1024;
+/** What the storage bucket accepts (the browser compresses a bigger pick before uploading it). */
+export const MAX_IMPORT_BYTES = MAX_FILE_BYTES;
 /** Far above a real file (15 pages); more means the model went wrong, and nothing is saved. */
 export const MAX_IMPORT_EXPENSES = 60;
 
@@ -167,7 +168,7 @@ export function createInvoiceImport(
         if (!(await ports.findLedger(userId, ledgerId))) throw new PettyCashError(NO_LEDGER);
         const data = await storage.get(upload.path);
         if (!data) throw new PettyCashError("No se encontró el archivo subido. Intenta de nuevo.");
-        if (data.length > MAX_IMPORT_BYTES) throw new PettyCashError("El archivo supera el límite de 20 MB.");
+        if (data.length > MAX_IMPORT_BYTES) throw new PettyCashError("El archivo supera el límite de 4 MB.");
         const type = sniffFileKind(data);
         if (!type) throw new PettyCashError("Sube una foto JPG, PNG o WebP, o un PDF.");
 
