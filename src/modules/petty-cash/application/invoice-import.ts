@@ -36,6 +36,8 @@ export type ImportStorage = PettyCashStorage & {
 };
 
 const NO_LEDGER = "La planilla no existe.";
+/** The random id `prepareUpload` puts after `<userId>/tmp/`. */
+const TEMP_UPLOAD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const clean = (text: string | null | undefined) => {
   const trimmed = (text ?? "").replace(/\s+/g, " ").trim();
   return trimmed === "" ? null : trimmed;
@@ -138,7 +140,9 @@ export function createInvoiceImport(ports: PettyCashPorts, storage: ImportStorag
 
     async importExpenses(userId: string, ledgerId: number, upload: { path: string; fileName: string }): Promise<ImportSummary> {
       // Only an object this user was given may be read (and deleted) here; anything else is never touched.
-      if (!upload.path.startsWith(`${userId}/tmp/`) || upload.path.includes("..")) {
+      // Exact match of the shape prepareUpload issues: a prefix check lets encoded dot segments (`%2e%2e`) through.
+      const prefix = `${userId}/tmp/`;
+      if (!upload.path.startsWith(prefix) || !TEMP_UPLOAD_ID.test(upload.path.slice(prefix.length))) {
         throw new PettyCashError("El archivo no es válido. Súbelo de nuevo.");
       }
       try {

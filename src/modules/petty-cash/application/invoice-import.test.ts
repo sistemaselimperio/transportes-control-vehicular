@@ -4,7 +4,8 @@ import { createInvoiceImport, MAX_PDF_PAGES, type PdfPages } from "./invoice-imp
 import { PettyCashError, type PettyCashPorts, type PettyCashStorage } from "./petty-cash-commands";
 
 const USER = "user-1";
-const TEMP = `${USER}/tmp/abc`;
+const TEMP_ID = "3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b";
+const TEMP = `${USER}/tmp/${TEMP_ID}`;
 
 const PDF_BYTES = Buffer.from("%PDF-1.7 fake");
 const JPEG_BYTES = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
@@ -144,6 +145,9 @@ describe("importExpenses", () => {
     const { cmds, s } = build();
     await expect(cmds.importExpenses(USER, 1, { path: "other-user/tmp/abc", fileName: "x.pdf" })).rejects.toThrow(PettyCashError);
     await expect(cmds.importExpenses(USER, 1, { path: `${USER}/tmp/../other/abc`, fileName: "x.pdf" })).rejects.toThrow(PettyCashError);
+    // The storage URL normalizes percent-encoded dot segments, so they must not pass either.
+    await expect(cmds.importExpenses(USER, 1, { path: `${USER}/tmp/%2e%2e/%2e%2e/other/${TEMP_ID}`, fileName: "x.pdf" })).rejects.toThrow(PettyCashError);
+    await expect(cmds.importExpenses(USER, 1, { path: `${USER}/tmp/${TEMP_ID}/extra`, fileName: "x.pdf" })).rejects.toThrow(PettyCashError);
     expect(s.get).not.toHaveBeenCalled();
     // A path that is not the caller's own is never touched, not even to delete it.
     expect(s.remove).not.toHaveBeenCalled();
