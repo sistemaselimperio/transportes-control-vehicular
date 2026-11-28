@@ -53,6 +53,16 @@ export function parseLegacyCapacityTons(raw: string | number): number | null {
   return null;
 }
 
+/**
+ * Classes that carry cargo, so their capacity matters. Cars, pickups, motorcycles and farm tractors
+ * do not need one and are left out of the capacity editing mode.
+ */
+export const CARGO_CLASS_NAMES: readonly string[] = ["Camión", "Tractocamión", "Remolque", "Turbo"];
+
+export function classNeedsCapacity(className: string): boolean {
+  return CARGO_CLASS_NAMES.includes(className);
+}
+
 /** "34 t", "8,5 t". */
 export function formatCapacityTons(tons: number): string {
   return `${String(tons).replace(".", ",")} t`;

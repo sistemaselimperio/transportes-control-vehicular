@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   assertCapacityTons,
   CAPACITY_ERROR,
+  classNeedsCapacity,
   capacityInputText,
   formatCapacityTons,
   parseCapacityTons,
@@ -120,5 +121,14 @@ describe("capacityInputText", () => {
     expect(capacityInputText(null)).toBe("");
     expect(capacityInputText(34)).toBe("34");
     expect(capacityInputText(8.5)).toBe("8,5");
+  });
+});
+
+describe("classNeedsCapacity", () => {
+  it("is true only for cargo classes", () => {
+    for (const c of ["Camión", "Tractocamión", "Remolque", "Turbo"]) expect(classNeedsCapacity(c)).toBe(true);
+    for (const c of ["Camioneta", "Campero", "Automóvil", "Motocicleta", "Motocarro", "Tractor"]) {
+      expect(classNeedsCapacity(c)).toBe(false);
+    }
   });
 });

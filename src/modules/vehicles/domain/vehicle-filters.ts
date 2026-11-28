@@ -1,4 +1,5 @@
 import type { AlertStatus, VehicleStatus } from "@/modules/alerts/domain/alert-status";
+import { classNeedsCapacity } from "./capacity";
 import { titleCase } from "@/modules/shared/domain/title-case";
 import type { OwnerGroup } from "./vehicle-row";
 
@@ -76,6 +77,7 @@ export function filterVehicleRows<T extends FilterableRow>(
       return false;
     }
     if (f.classNames.length > 0 && !f.classNames.includes(row.className)) return false;
+    if (f.editCapacity && !classNeedsCapacity(row.className)) return false;
     if (f.onlyNoCapacity && row.capacity !== null && !options.keepPlates?.has(row.plate)) return false;
     if (f.onlyAlerts && row.overall !== "expired" && row.overall !== "warning") {
       return false;

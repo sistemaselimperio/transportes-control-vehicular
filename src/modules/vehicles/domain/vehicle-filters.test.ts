@@ -85,6 +85,25 @@ describe("filterVehicleRows", () => {
     expect(plates(filterVehicleRows(withCap, f, { keepPlates: new Set(["A1"]) }))).toEqual(["A1", "A2"]);
   });
 
+  it("shows only cargo classes while editing capacities", () => {
+    const mixed = [
+      r({ plate: "C1", className: "Camión" }),
+      r({ plate: "T1", className: "Tractocamión" }),
+      r({ plate: "R1", className: "Remolque" }),
+      r({ plate: "U1", className: "Turbo" }),
+      r({ plate: "M1", className: "Motocicleta" }),
+      r({ plate: "K1", className: "Camioneta" }),
+      r({ plate: "A1", className: "Automóvil" }),
+    ];
+    expect(plates(filterVehicleRows(mixed, { ...DEFAULT_FILTERS, editCapacity: true }))).toEqual([
+      "C1",
+      "T1",
+      "R1",
+      "U1",
+    ]);
+    expect(filterVehicleRows(mixed, DEFAULT_FILTERS)).toHaveLength(7);
+  });
+
   it("never brings back sold vehicles through the kept plates", () => {
     const sold = [r({ plate: "S1", vehicleStatus: "SOLD", capacity: 3 })];
     const f = { ...DEFAULT_FILTERS, onlyNoCapacity: true };

@@ -35,6 +35,7 @@ import {
   type VehicleFilters,
 } from "../domain/vehicle-filters";
 import type { VehicleGridRow } from "../domain/vehicle-row";
+import { classNeedsCapacity } from "../domain/capacity";
 import type { CapacityEditing } from "./capacity-input";
 import { ColumnGroupToggles } from "./column-group-toggles";
 import { FleetBulkBar } from "./fleet-bulk-bar";
@@ -97,16 +98,22 @@ export function VehicleGrid({
   );
 
   const owners = useMemo(() => ownerOptions(rows), [rows]);
-  const classes = useMemo(() => [...new Set(rows.map((r) => r.className))].sort(), [rows]);
+  const classes = useMemo(
+    () =>
+      [...new Set(rows.map((r) => r.className))]
+        .filter((c) => !editCapacity || classNeedsCapacity(c))
+        .sort(),
+    [rows, editCapacity],
+  );
   const counts = useMemo(() => countByView(rows, group), [rows, group]);
   const filtered = useMemo(
     () =>
       filterVehicleRows(
         rows,
-        { ...filtersForView(view), group, ...local, classNames, onlyNoCapacity },
+        { ...filtersForView(view), group, ...local, classNames, onlyNoCapacity, editCapacity },
         { keepPlates: edited },
       ),
-    [rows, view, group, local, classNames, onlyNoCapacity, edited],
+    [rows, view, group, local, classNames, onlyNoCapacity, editCapacity, edited],
   );
 
   const capacityEditing: CapacityEditing | undefined = editCapacity
