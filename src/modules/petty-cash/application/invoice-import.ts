@@ -42,7 +42,12 @@ export interface PdfPages {
 export type ImportStorage = PettyCashStorage & {
   /** A URL the browser can PUT one file to, without credentials. */
   createUploadUrl(path: string): Promise<string>;
+  /** The objects directly inside a folder, to clean up temporary uploads an interrupted import left. */
+  listFolder?(folder: string): Promise<Array<{ path: string; createdAt: Date }>>;
 };
+
+/** An upload older than this was never imported (the browser imports right after uploading). */
+const STALE_UPLOAD_MS = 60 * 60_000;
 
 const NO_LEDGER = "La planilla no existe.";
 /** The random id `prepareUpload` puts after `<userId>/tmp/`. */
@@ -149,6 +154,14 @@ export function createInvoiceImport(
   return {
     /** Where the browser uploads the file to read, before calling `importExpenses`. */
     async prepareUpload(userId: string): Promise<{ path: string; uploadUrl: string }> {
+      // A closed tab or a failed upload leaves its object behind; the user's next import sweeps it.
+      try {
+        const stale = (await storage.listFolder?.(`${userId}/tmp`)) ?? [];
+        const cutoff = Date.now() - STALE_UPLOAD_MS;
+        await discard(stale.filter((o) => o.createdAt.getTime() < cutoff).map((o) => o.path));
+      } catch (e) {
+        console.error("petty cash temporary upload cleanup failed", e);
+      }
       const path = `${userId}/tmp/${randomUUID()}`;
       return { path, uploadUrl: await storage.createUploadUrl(path) };
     },

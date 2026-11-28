@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { ExtractionFailedError, ExtractorNotConfiguredError, type ExtractedExpense, type ExtractionOutput, type InvoiceExtractor } from "./invoice-extractor";
-import { createInvoiceImport, MAX_IMPORT_EXPENSES, MAX_PDF_PAGES, type PdfPages } from "./invoice-import";
+import { createInvoiceImport, MAX_IMPORT_EXPENSES, MAX_PDF_PAGES, type ImportStorage, type PdfPages } from "./invoice-import";
 import { PettyCashError, type PettyCashPorts, type PettyCashStorage } from "./petty-cash-commands";
 
 const USER = "user-1";
@@ -74,7 +74,7 @@ const extractor = (output: ExtractionOutput | Error): InvoiceExtractor => ({
 const upload = { path: TEMP, fileName: "scan.pdf" };
 
 function build(
-  over: { p?: PettyCashPorts; s?: ReturnType<typeof storage>; x?: InvoiceExtractor; f?: PdfPages; budget?: { hit(key: string): boolean } } = {},
+  over: { p?: PettyCashPorts; s?: ReturnType<typeof storage> & Pick<ImportStorage, "listFolder">; x?: InvoiceExtractor; f?: PdfPages; budget?: { hit(key: string): boolean } } = {},
 ) {
   const p = over.p ?? ports();
   const s = over.s ?? storage();
@@ -110,6 +110,26 @@ describe("prepareUpload", () => {
     expect(target.path).toMatch(new RegExp(`^${USER}/tmp/[0-9a-f-]{36}$`));
     expect(target.uploadUrl).toContain(target.path);
     expect(s.createUploadUrl).toHaveBeenCalledWith(target.path);
+  });
+
+  it("deletes the user's temporary objects an interrupted import left behind, keeping recent ones", async () => {
+    const s = storage();
+    const old = { path: `${USER}/tmp/old`, createdAt: new Date(Date.now() - 2 * 60 * 60_000) };
+    const recent = { path: `${USER}/tmp/recent`, createdAt: new Date() };
+    const listFolder = vi.fn(async () => [old, recent]);
+    const { cmds } = build({ s: { ...s, listFolder } });
+    await cmds.prepareUpload(USER);
+    expect(listFolder).toHaveBeenCalledWith(`${USER}/tmp`);
+    expect(s.remove).toHaveBeenCalledWith([old.path]);
+  });
+
+  it("still gives the URL when the cleanup fails", async () => {
+    const s = storage();
+    const listFolder = vi.fn(async () => {
+      throw new Error("storage down");
+    });
+    const { cmds } = build({ s: { ...s, listFolder } });
+    await expect(cmds.prepareUpload(USER)).resolves.toMatchObject({ uploadUrl: expect.any(String) });
   });
 });
 

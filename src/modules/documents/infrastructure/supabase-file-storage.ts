@@ -28,6 +28,13 @@ export async function createSignedUploadUrl(path: string): Promise<string> {
   return data.signedUrl;
 }
 
+/** The files directly inside a folder (sub-folders, which have no timestamps, are skipped); oldest first, at most 100. */
+export async function listFolder(folder: string): Promise<Array<{ path: string; createdAt: Date }>> {
+  const { data, error } = await bucket().list(folder, { limit: 100, sortBy: { column: "created_at", order: "asc" } });
+  if (error) throw new Error(`Storage list failed: ${error.message}`, { cause: error });
+  return data.flatMap((o) => (o.id && o.created_at ? [{ path: `${folder}/${o.name}`, createdAt: new Date(o.created_at) }] : []));
+}
+
 export const supabaseFileStorage: VehicleFileStorage = {
   async put(path, data, mimeType) {
     const { error } = await bucket().upload(path, data, { contentType: mimeType, upsert: false });

@@ -9,7 +9,7 @@ import { redirect } from "next/navigation";
 import { z, ZodError } from "zod";
 import { ForbiddenError } from "@/lib/permissions";
 import { requirePettyCash } from "@/lib/session";
-import { createSignedUploadUrl, supabaseFileStorage } from "@/modules/documents/infrastructure/supabase-file-storage";
+import { createSignedUploadUrl, listFolder, supabaseFileStorage } from "@/modules/documents/infrastructure/supabase-file-storage";
 import type { ActionResult } from "@/modules/vehicles/application/vehicle-actions";
 import { importMessage } from "../domain/import-message";
 import { ledgerSlug } from "../domain/ledger-slug";
@@ -24,7 +24,7 @@ import { expenseIdSchema, expenseSchema, ledgerIdSchema, ledgerSchema } from "./
 const commands = createPettyCashCommands(pettyCashRepository, supabaseFileStorage);
 const invoiceImport = createInvoiceImport(
   pettyCashRepository,
-  { ...supabaseFileStorage, createUploadUrl: createSignedUploadUrl },
+  { ...supabaseFileStorage, createUploadUrl: createSignedUploadUrl, listFolder },
   openAiInvoiceExtractor,
   pdfLibPages,
   // Each import is a paid model call: 20 an hour per user covers a day's invoices and caps a runaway loop.
