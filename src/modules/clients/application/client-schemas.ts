@@ -2,7 +2,9 @@
 import { z } from "zod";
 import { normalizeNit } from "@/modules/petty-cash/domain/nit";
 import { collapseWhitespace, searchKey } from "@/modules/shared/domain/search-key";
-import { isHttpUrl, parseMapsCoordinates } from "../domain/maps-link";
+import { isGoogleMapsLink, parseMapsCoordinates } from "../domain/maps-link";
+
+export const MAPS_LINK_ERROR = "El link no es de Google Maps. Cópialo desde la app de Maps.";
 
 export const CLIENT_NAME_MAX = 120;
 export const LOCATION_NAME_MAX = 80;
@@ -55,8 +57,8 @@ export const locationSchema = z
     name: nameField("Ingresa el nombre de la finca.", "El nombre de la finca no puede pasar de 80 caracteres.", LOCATION_NAME_MAX),
     address: optionalText(200, "La dirección no puede pasar de 200 caracteres."),
     mapsUrl: optionalText(2000, "El link de Maps es demasiado largo.").refine(
-      (v) => v === null || isHttpUrl(v),
-      "El link de Maps no es válido: debe empezar por http:// o https://.",
+      (v) => v === null || isGoogleMapsLink(v),
+      MAPS_LINK_ERROR,
     ),
   })
   .transform((v) => {

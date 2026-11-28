@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clientIdSchema, clientSchema, locationSchema } from "./client-schemas";
+import { MAPS_LINK_ERROR, clientIdSchema, clientSchema, locationSchema } from "./client-schemas";
 
 const valid = { name: "AGROPECUARIA  la esperanza", nit: "900.123.456-7", phone: " 3101234567 ", notes: "" };
 
@@ -92,7 +92,24 @@ describe("locationSchema", () => {
 
   it("rejects a maps link that is not http(s)", () => {
     const r = locationSchema.safeParse({ ...finca, mapsUrl: "javascript:alert(1)" });
-    expect(!r.success && r.error.issues[0]?.message).toBe("El link de Maps no es válido: debe empezar por http:// o https://.");
+    expect(!r.success && r.error.issues[0]?.message).toBe(MAPS_LINK_ERROR);
+  });
+
+  it("rejects a link that is not Google Maps: it is shared with drivers as is", () => {
+    for (const mapsUrl of [
+      "https://evil.example/maps/place/x",
+      "https://maps.google.evil.com/x",
+      "https://www.google.biz/maps/place/x",
+      "https://www.google.com/search?q=x",
+    ]) {
+      expect(locationSchema.safeParse({ ...finca, mapsUrl }).success, mapsUrl).toBe(false);
+    }
+  });
+
+  it("accepts Google Maps links from country domains and short links", () => {
+    for (const mapsUrl of ["https://www.google.com.co/maps/place/x", "https://maps.google.es/?q=1,2", "https://goo.gl/maps/abc"]) {
+      expect(locationSchema.safeParse({ ...finca, mapsUrl }).success, mapsUrl).toBe(true);
+    }
   });
 });
 

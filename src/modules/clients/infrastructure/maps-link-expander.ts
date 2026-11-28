@@ -3,16 +3,16 @@
  * without downloading the Maps page. Only https hops to Google hosts are followed, so a pasted link
  * can never make the server call anything else. Any failure gives null: the finca is saved anyway.
  */
-import { parseMapsCoordinates } from "../domain/maps-link";
+import { GOOGLE_HOST, parseMapsCoordinates } from "../domain/maps-link";
 
 const MAX_HOPS = 5;
 const TIMEOUT_MS = 5000;
-const GOOGLE_HOST = /(?:^|\.)(?:goo\.gl|google\.[a-z]{2,3}(?:\.[a-z]{2})?)$/;
+const isGoogleHost = (host: string) => host === "goo.gl" || host.endsWith(".goo.gl") || GOOGLE_HOST.test(host);
 
 function isAllowed(url: string): boolean {
   try {
     const { protocol, hostname } = new URL(url);
-    return protocol === "https:" && GOOGLE_HOST.test(hostname.toLowerCase());
+    return protocol === "https:" && isGoogleHost(hostname.toLowerCase());
   } catch {
     return false;
   }

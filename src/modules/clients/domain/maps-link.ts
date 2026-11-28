@@ -121,7 +121,8 @@ export type MapsLinkCheck =
   | { kind: "maps" }
   | { kind: "invalid" };
 
-const GOOGLE_HOST = /(?:^|\.)google\.[a-z]{2,3}(?:\.[a-z]{2})?$/;
+/** google.com, a country domain (google.es) or its .com / .co form (google.com.co, google.co.uk). */
+export const GOOGLE_HOST = /(?:^|\.)google\.(?:com|(?:com\.|co\.)?[a-z]{2})$/;
 
 /**
  * What a pasted link is, for live feedback while typing: coordinates found, a short link (kept as is),
@@ -139,4 +140,10 @@ export function classifyMapsLink(url: string): MapsLinkCheck {
   if (!isMaps) return { kind: "invalid" };
   const coordinates = parseMapsCoordinates(text);
   return coordinates ? { kind: "coordinates", lat: coordinates.latitude, lng: coordinates.longitude } : { kind: "maps" };
+}
+
+/** Saved links are shared with drivers as they are, so only a Google Maps link may be stored. */
+export function isGoogleMapsLink(url: string): boolean {
+  const { kind } = classifyMapsLink(url);
+  return kind === "short" || kind === "maps" || kind === "coordinates";
 }
