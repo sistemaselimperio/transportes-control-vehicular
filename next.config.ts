@@ -13,6 +13,23 @@ const nextConfig: NextConfig = {
       bodySizeLimit: "4.5mb",
     },
   },
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          // `frame-ancestors 'self'`, not X-Frame-Options DENY: the petty-cash viewer frames same-origin attachments.
+          { key: "Content-Security-Policy", value: "frame-ancestors 'self'" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          // No includeSubDomains: the parent domain may host other apps that are not ours to force.
+          { key: "Strict-Transport-Security", value: "max-age=31536000" },
+          // Camera stays allowed: inspection forms take photos from the phone.
+          { key: "Permissions-Policy", value: "microphone=(), geolocation=(), payment=()" },
+        ],
+      },
+    ];
+  },
   async redirects() {
     // The maintenance placeholder became the logbook; keep old links (and their query) working.
     return [
