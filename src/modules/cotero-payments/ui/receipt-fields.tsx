@@ -4,6 +4,7 @@ import { Field } from "@/components/app/action-form";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import type { CorrectedFields } from "../domain/fleet-matching";
+import type { CoteroPayUnit } from "../domain/pay-unit";
 import type { DraftField, DraftIssue, ReceiptDraft } from "../domain/receipt-rules";
 import { FleetInput, type FleetInputKind } from "./fleet-input";
 import type { FleetControl } from "./use-fleet";
@@ -13,7 +14,7 @@ const CONTROL = "h-10 md:h-9";
 export const COTERO_DOCUMENT_HINT = "Junto a la firma; identifica al cotero aunque el nombre cambie.";
 
 /**
- * The fields of a receipt (eleven, twelve when it is paid per bag; nine with `hideCotero`), controlled; a field with an issue is marked and says what is wrong. The
+ * The fields of a receipt (eleven, twelve when it is paid per bag, nine when it is a fixed value; nine with `hideCotero`), controlled; a field with an issue is marked and says what is wrong. The
  * plates and the driver are tied to the fleet (`fleet`): they suggest while typing and say when one is not
  * in it; `corrected` holds what the AI read for the ones the fleet corrected. A private vehicle turns the fleet
  * off: those three become plain inputs and the driver optional.
@@ -26,6 +27,7 @@ export function ReceiptFields({
   fleet,
   corrected = {},
   hideCotero = false,
+  unitWhenNotFixed,
   dateWarning,
   amountWarning,
   compact = false,
@@ -44,11 +46,14 @@ export function ReceiptFields({
   corrected?: CorrectedFields;
   /** The cotero is set once for the whole import (its header), not per receipt. */
   hideCotero?: boolean;
+  /** The unit the receipt is paid by when "Valor fijo" is unchecked (the import header's, or the stored one). */
+  unitWhenNotFixed: CoteroPayUnit;
 }) {
   const issueOf = (field: DraftField) => issues.find((i) => i.field === field);
 
   const isPrivate = draft.privateVehicle;
 
+  const fixed = draft.payUnit === "fixed";
   const perBag = draft.payUnit === "bag";
 
   function text(
@@ -124,19 +129,29 @@ export function ReceiptFields({
       })}
       {/* What the receipt is paid by was fixed when it was saved (or by the import's header): it travels as a hidden field. */}
       <input type="hidden" name="payUnit" value={draft.payUnit} />
-      {perBag && text("bags", "Bultos", { required: true, inputMode: "decimal", hint: "Admite medio bulto, ej. 350, 153,5 o 1.250.", example: "Ej. 350 o 153,5" })}
-      {text("tons", "Toneladas", {
-        required: !perBag,
-        inputMode: "decimal",
-        hint: perBag ? "Opcional; solo informativo." : "Si está en kg, escribe «12.880 kg».",
-        example: perBag ? "Opcional" : "Ej. 33.213 o 12.880 kg",
-      })}
+      <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium sm:col-span-2 md:min-h-9">
+        <input
+          type="checkbox"
+          className="size-5 shrink-0 accent-brand"
+          checked={fixed}
+          onChange={(e) => onChange({ ...draft, payUnit: e.target.checked ? "fixed" : unitWhenNotFixed })}
+        />
+        Valor fijo (sin toneladas ni bultos)
+      </label>
+      {!fixed && perBag && text("bags", "Bultos", { required: true, inputMode: "decimal", hint: "Admite medio bulto, ej. 350, 153,5 o 1.250.", example: "Ej. 350 o 153,5" })}
+      {!fixed &&
+        text("tons", "Toneladas", {
+          required: !perBag,
+          inputMode: "decimal",
+          hint: perBag ? "Opcional; solo informativo." : "Si está en kg, escribe «12.880 kg».",
+          example: perBag ? "Opcional" : "Ej. 33.213 o 12.880 kg",
+        })}
       {text("amount", "Liquidación ($)", {
         required: true,
         inputMode: "numeric",
         hint: "El valor escrito en el recibo.",
         warning: amountWarning,
-        className: perBag ? "sm:col-span-2" : undefined,
+        className: perBag || fixed ? "sm:col-span-2" : undefined,
       })}
       <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium sm:col-span-2 md:min-h-9">
         <input

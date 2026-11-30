@@ -2,7 +2,7 @@
 import ExcelJS from "exceljs";
 import { formatDisplayDate } from "@/modules/shared/domain/dates";
 import { pesosInWords } from "../domain/number-words";
-import { formatQuantities, PAY_UNIT_LABELS } from "../domain/pay-unit";
+import { formatQuantities, RECEIPT_PAY_UNIT_LABELS } from "../domain/pay-unit";
 import { formatVehiclePlate } from "../domain/plates";
 import { totalsOfReceipts, type ReceiptRow } from "../domain/receipt-rules";
 import type { SettlementRow } from "../domain/settlement-rows";
@@ -66,10 +66,16 @@ export async function buildSettlementWorkbook(settlement: SettlementRow, receipt
   lines.forEach((line, i) => {
     const r = first + i;
     sheet.getCell(r, 2).value = line.day;
-    sheet.getCell(r, 3).value = line.quantity;
-    sheet.getCell(r, 3).numFmt = line.unit === "bag" ? BAGS_LINE : TONS_LINE;
-    sheet.getCell(r, 4).value = line.unitPrice;
-    sheet.getCell(r, 4).numFmt = PESOS;
+    // A fixed value has no quantity or unit price: the units cell says so and the price stays empty.
+    if (line.unit === "fixed") {
+      sheet.getCell(r, 3).value = RECEIPT_PAY_UNIT_LABELS.fixed;
+      sheet.getCell(r, 3).alignment = { horizontal: "right" };
+    } else {
+      sheet.getCell(r, 3).value = line.quantity;
+      sheet.getCell(r, 3).numFmt = line.unit === "bag" ? BAGS_LINE : TONS_LINE;
+      sheet.getCell(r, 4).value = line.unitPrice;
+      sheet.getCell(r, 4).numFmt = PESOS;
+    }
     sheet.getCell(r, 5).value = line.total;
     sheet.getCell(r, 5).numFmt = PESOS;
     for (let c = 1; c <= 5; c++) sheet.getCell(r, c).border = BOX;
@@ -86,7 +92,11 @@ export async function buildSettlementWorkbook(settlement: SettlementRow, receipt
   const total = lines.reduce((sum, l) => sum + l.total, 0);
   sheet.getCell(totalRow, 1).value = "TOTAL";
   // Tons and bags are never added together: a settlement of one unit keeps a number, a mixed one says both.
-  if (quantities.bags === 0) {
+  // Fixed-value lines have no quantity: when there are any, the cell says it in words.
+  if (quantities.fixed > 0) {
+    sheet.getCell(totalRow, 3).value = formatQuantities(quantities);
+    sheet.getCell(totalRow, 3).alignment = { wrapText: true, horizontal: "right" };
+  } else if (quantities.bags === 0) {
     sheet.getCell(totalRow, 3).value = quantities.tons;
     sheet.getCell(totalRow, 3).numFmt = TONS_LINE;
   } else if (quantities.tons === 0) {
@@ -158,7 +168,7 @@ export async function buildReceiptsWorkbook(rows: readonly ReceiptRow[]): Promis
       date: formatDisplayDate(r.date),
       destination: r.destination,
       remissions: r.remissions.join(" "),
-      unit: PAY_UNIT_LABELS[r.payUnit],
+      unit: RECEIPT_PAY_UNIT_LABELS[r.payUnit],
       tons: r.tons ?? "",
       bags: r.bags ?? "",
       plate: formatVehiclePlate(r.vehiclePlate),

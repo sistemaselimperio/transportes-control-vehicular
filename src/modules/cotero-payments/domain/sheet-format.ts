@@ -1,5 +1,5 @@
 /** The wording and lines of the settlement sheet ("LIQUIDACIÓN DE CARGUE Y DESCARGUE"). */
-import type { PayUnit } from "./pay-unit";
+import type { ReceiptPayUnit } from "./pay-unit";
 
 const MONTHS = [
   "ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO", "JULIO", "AGOSTO", "SEPTIEMBRE", "OCTUBRE", "NOVIEMBRE", "DICIEMBRE",
@@ -13,10 +13,12 @@ export function formatSheetDay(iso: string): string {
 
 export interface SheetLine {
   day: string;
-  /** What the line is paid by: its quantity is tons or bags accordingly. */
-  unit: PayUnit;
-  quantity: number;
-  unitPrice: number;
+  /** What the line is paid by: its quantity is tons or bags accordingly ("fixed": none). */
+  unit: ReceiptPayUnit;
+  /** Null for a fixed value. */
+  quantity: number | null;
+  /** Null for a fixed value: there is no price per unit. */
+  unitPrice: number | null;
   /** What the receipt says: the amount that gets paid. */
   total: number;
 }
@@ -28,7 +30,7 @@ export interface SheetLine {
 export function settlementSheetLines(
   receipts: ReadonlyArray<{
     date: string;
-    payUnit: PayUnit;
+    payUnit: ReceiptPayUnit;
     tons: number | null;
     bags: number | null;
     tariffPerTon: number | null;
@@ -37,6 +39,7 @@ export function settlementSheetLines(
   }>,
 ): SheetLine[] {
   return receipts.map((r) => {
+    if (r.payUnit === "fixed") return { day: formatSheetDay(r.date), unit: "fixed", quantity: null, unitPrice: null, total: r.amount };
     const unit = r.payUnit === "bag" ? "bag" : "ton";
     const quantity = (unit === "bag" ? r.bags : r.tons) ?? 0;
     const snapshot = unit === "bag" ? r.tariffPerBag : r.tariffPerTon;
@@ -50,9 +53,9 @@ export function settlementSheetLines(
   });
 }
 
-/** Tons and bags of the lines, added apart. */
-export function sheetQuantityTotals(lines: readonly SheetLine[]): { tons: number; bags: number } {
-  const tons = lines.filter((l) => l.unit === "ton").reduce((sum, l) => sum + l.quantity, 0);
-  const bags = lines.filter((l) => l.unit === "bag").reduce((sum, l) => sum + l.quantity, 0);
-  return { tons: Math.round(tons * 1000) / 1000, bags: Math.round(bags * 10) / 10 };
+/** Tons and bags of the lines, added apart; the fixed-value lines have no quantity and are only counted. */
+export function sheetQuantityTotals(lines: readonly SheetLine[]): { tons: number; bags: number; fixed: number } {
+  const tons = lines.filter((l) => l.unit === "ton").reduce((sum, l) => sum + (l.quantity ?? 0), 0);
+  const bags = lines.filter((l) => l.unit === "bag").reduce((sum, l) => sum + (l.quantity ?? 0), 0);
+  return { tons: Math.round(tons * 1000) / 1000, bags: Math.round(bags * 10) / 10, fixed: lines.filter((l) => l.unit === "fixed").length };
 }

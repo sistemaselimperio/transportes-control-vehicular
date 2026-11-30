@@ -298,7 +298,11 @@ export function CoteroPaymentsView({
         }}
       />
 
-      <ReceiptEdit row={editing} fleet={fleetControl} onClose={() => setEditing(undefined)} onDone={flash} />
+      <ReceiptEdit
+        row={editing}
+        fleet={fleetControl}
+        profileUnit={profiles.find((p) => p.key === editing?.coteroKey)?.payUnit}
+        onClose={() => setEditing(undefined)} onDone={flash} />
 
       <ConfirmDeleteDialog
         open={deleting !== undefined}

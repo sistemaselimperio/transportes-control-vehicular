@@ -5,7 +5,7 @@
 import { canonicalName, normalizeDocument } from "../domain/cotero-identity";
 import { describeFleetIssue, resolveFleetRefs, type FleetCandidates } from "../domain/fleet-matching";
 import { MAX_PESOS } from "../domain/parse-values";
-import type { PayUnit } from "../domain/pay-unit";
+import type { CoteroPayUnit, ReceiptPayUnit } from "../domain/pay-unit";
 import {
   DRAFT_FIELD_LABELS,
   duplicateNumbers,
@@ -70,7 +70,7 @@ export interface CoteroProfileValues {
   paymentMethod: PaymentMethod | null;
   paymentAccount: string | null;
   /** What the cotero is paid by; left out, a stored profile keeps its own (a new one starts per ton). */
-  payUnit?: PayUnit;
+  payUnit?: CoteroPayUnit;
 }
 
 export interface CoteroPorts {
@@ -84,8 +84,8 @@ export interface CoteroPorts {
   findReceipt(id: number): Promise<{
     id: number;
     status: ReceiptStatus;
-    /** The unit the receipt was saved with: an edit keeps it. */
-    payUnit: PayUnit;
+    /** The unit the receipt was saved with: an edit keeps it (but may turn it into a fixed value, or back). */
+    payUnit: ReceiptPayUnit;
     filePath: string | null;
     pageNumber: number | null;
     settlementId: number | null;
@@ -173,11 +173,13 @@ export function createCoteroCommands(ports: CoteroPorts, storage: CoteroStorage)
 
   /**
    * The unit the saved receipts were paid by becomes the one of their cotero (the last receipt of each wins).
+   * A fixed value is a one-off payment, never the cotero's unit: those receipts leave the profile alone.
    * The receipts are already stored: a profile that cannot be written is logged, never an error for the user.
    */
   async function rememberPayUnits(saved: readonly ReceiptValues[]): Promise<void> {
     const byCotero = new Map<string, CoteroProfileValues>();
     for (const v of saved) {
+      if (v.payUnit === "fixed") continue;
       byCotero.set(v.coteroKey, {
         key: v.coteroKey,
         name: v.coteroName,
@@ -222,13 +224,15 @@ export function createCoteroCommands(ports: CoteroPorts, storage: CoteroStorage)
 
     /**
      * Only a pending receipt; its file and page stay, and so does the unit it was saved with (whatever the
-     * form says). The tariff snapshot is taken again for its (new) date.
+     * form says), except that the form may mark it as a fixed value or, when it was one, give it a unit back.
+     * The tariff snapshot is taken again for its (new) date.
      */
     async updateReceipt(id: number, draft: ReceiptDraft): Promise<void> {
       const current = await ports.findReceipt(id);
       if (!current) throw new CoteroError(RECEIPT_GONE);
       assertCanEditReceipt(current.status);
-      const values = withFleet(parseOrThrow({ ...draft, payUnit: current.payUnit }, "Recibo"), await ports.loadFleet(), "Recibo");
+      const payUnit = draft.payUnit === "fixed" || current.payUnit === "fixed" ? draft.payUnit : current.payUnit;
+      const values = withFleet(parseOrThrow({ ...draft, payUnit }, "Recibo"), await ports.loadFleet(), "Recibo");
       const [existing] = await ports.findExistingNumbers([values.receiptNumber], id);
       if (existing !== undefined) throw new CoteroError(alreadyRegistered(existing));
       const row = toNewReceipt(values, await ports.listTariffs(), { filePath: current.filePath, pageNumber: current.pageNumber });

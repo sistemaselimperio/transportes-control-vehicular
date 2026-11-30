@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ActionForm } from "@/components/app/action-form";
 import { SlideOver } from "@/components/app/slide-over";
 import { formatVehiclePlate } from "../domain/plates";
+import type { CoteroPayUnit } from "../domain/pay-unit";
 import type { ReceiptDraft, ReceiptRow } from "../domain/receipt-rules";
 import { updateReceiptAction } from "../application/cotero-actions";
 import { ReceiptFields } from "./receipt-fields";
@@ -33,11 +34,13 @@ function draftOf(row: ReceiptRow): ReceiptDraft {
 function EditForm({
   row,
   fleet,
+  profileUnit,
   onDone,
   onCancel,
 }: {
   row: ReceiptRow;
   fleet: FleetControl;
+  profileUnit: CoteroPayUnit;
   onDone: (message: string) => void;
   onCancel: () => void;
 }) {
@@ -46,7 +49,14 @@ function EditForm({
   useOnWindowFocus(true, () => void fleet.refresh());
   return (
     <ActionForm action={(fd) => updateReceiptAction(row.id, fd)} submitLabel="Guardar" onDone={onDone} onCancel={onCancel}>
-      <ReceiptFields draft={draft} onChange={setDraft} idPrefix={`edit-${row.id}`} fleet={fleet} />
+      <ReceiptFields
+        draft={draft}
+        onChange={setDraft}
+        idPrefix={`edit-${row.id}`}
+        fleet={fleet}
+        // Unchecking "Valor fijo" gives back the unit the receipt had; one that was fixed takes its cotero's current one.
+        unitWhenNotFixed={row.payUnit === "fixed" ? profileUnit : row.payUnit}
+      />
     </ActionForm>
   );
 }
@@ -55,11 +65,14 @@ function EditForm({
 export function ReceiptEdit({
   row,
   fleet,
+  profileUnit = "ton",
   onClose,
   onDone,
 }: {
   row: ReceiptRow | undefined;
   fleet: FleetControl;
+  /** What the receipt's cotero is paid by now (from their profile); "ton" when unknown. */
+  profileUnit?: CoteroPayUnit;
   onClose: () => void;
   onDone: (message: string) => void;
 }) {
@@ -70,6 +83,7 @@ export function ReceiptEdit({
           key={row.id}
           row={row}
           fleet={fleet}
+          profileUnit={profileUnit}
           onCancel={onClose}
           onDone={(message) => {
             onDone(message);

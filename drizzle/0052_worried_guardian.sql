@@ -1,0 +1,4 @@
+ALTER TABLE "transportes"."cotero_receipts" DROP CONSTRAINT "cotero_receipts_pay_unit_valid";--> statement-breakpoint
+ALTER TABLE "transportes"."cotero_receipts" DROP CONSTRAINT "cotero_receipts_quantity_present";--> statement-breakpoint
+ALTER TABLE "transportes"."cotero_receipts" ADD CONSTRAINT "cotero_receipts_pay_unit_valid" CHECK ("transportes"."cotero_receipts"."pay_unit" in ('ton', 'bag', 'fixed'));--> statement-breakpoint
+ALTER TABLE "transportes"."cotero_receipts" ADD CONSTRAINT "cotero_receipts_quantity_present" CHECK (("transportes"."cotero_receipts"."pay_unit" = 'ton' and "transportes"."cotero_receipts"."tons" is not null) or ("transportes"."cotero_receipts"."pay_unit" = 'bag' and "transportes"."cotero_receipts"."bags" is not null) or "transportes"."cotero_receipts"."pay_unit" = 'fixed');

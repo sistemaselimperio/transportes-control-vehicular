@@ -3,7 +3,7 @@
  * empty for a receipt typed by hand) and forced onto every receipt of the import.
  */
 import { canonicalName, normalizeDocument } from "./cotero-identity";
-import type { PayUnit } from "./pay-unit";
+import type { PayUnit, ReceiptPayUnit } from "./pay-unit";
 import { isRealIsoDate, type DraftIssue, type ReceiptDraft } from "./receipt-rules";
 import type { CoteroProfileRow } from "./settlement-rows";
 
@@ -40,12 +40,15 @@ export function resolveImportCotero(
   return { name: profile ? profile.name : read, document, known: profile !== null, payUnit: profile ? profile.payUnit : sheetUnit };
 }
 
-/** The draft with the import's cotero (and the unit it is paid by) written over whatever it had. */
+/**
+ * The draft with the import's cotero (and the unit it is paid by) written over whatever it had. A receipt
+ * marked as a fixed value keeps it: the header's unit is the cotero's, and that receipt is paid apart from it.
+ */
 export const applyImportCotero = (draft: ReceiptDraft, cotero: ImportCotero): ReceiptDraft => ({
   ...draft,
   coteroName: cotero.name,
   coteroDocument: cotero.document,
-  payUnit: cotero.payUnit,
+  payUnit: draft.payUnit === "fixed" ? "fixed" : cotero.payUnit,
 });
 
 export interface ReadUnitWarning {
@@ -57,10 +60,11 @@ export interface ReadUnitWarning {
 
 /**
  * A sheet whose unit box says one thing while the header says another is worth a (non-blocking) warning
- * with a way to switch the header. A sheet that shows no unit never warns.
+ * with a way to switch the header. A sheet that shows no unit (or a fixed value) never warns.
  */
-export function readUnitWarning(readUnit: PayUnit | null, headerUnit: PayUnit): ReadUnitWarning | null {
-  if (readUnit === null || readUnit === headerUnit) return null;
+export function readUnitWarning(readUnit: ReceiptPayUnit | null, headerUnit: PayUnit): ReadUnitWarning | null {
+  // A fixed value is no unit of the sheet to compare with the cotero's.
+  if (readUnit === null || readUnit === "fixed" || readUnit === headerUnit) return null;
   return readUnit === "bag"
     ? { message: "La hoja dice bultos; este cotero cobra por tonelada.", switchLabel: "Cobra por bultos", switchTo: "bag" }
     : { message: "La hoja dice toneladas; este cotero cobra por bultos.", switchLabel: "Cobra por toneladas", switchTo: "ton" };

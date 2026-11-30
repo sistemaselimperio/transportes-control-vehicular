@@ -86,6 +86,14 @@ describe("buildSettlementVoucher", () => {
     expect(v.totalAmount).toBe("$ 945.028");
   });
 
+  it("writes a fixed-value line as such, with no unit price, and keeps its money in the total", () => {
+    const withFixed = [...receipts, receipt({ date: "2026-11-19", payUnit: "fixed", tons: null, bags: null, tariffPerTon: null, amount: 250000 })];
+    const v = buildSettlementVoucher(settlement, withFixed);
+    expect(v.lines[2]).toEqual({ day: "19 DE NOVIEMBRE", units: "Valor fijo", unitPrice: "", total: "$ 250.000" });
+    expect(v.totalUnits).toBe("80,35 t · 1 de valor fijo");
+    expect(v.totalAmount).toBe("$ 1.037.528");
+  });
+
   it("totals only bags when every line is in bags", () => {
     const bags = [receipt({ payUnit: "bag", tons: null, bags: 350, tariffPerTon: null, tariffPerBag: 450, amount: 157500 })];
     expect(buildSettlementVoucher(settlement, bags).totalUnits).toBe("350 bultos");

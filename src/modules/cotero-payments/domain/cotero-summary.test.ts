@@ -44,8 +44,8 @@ describe("summarizeCoteros", () => {
       row({ id: 4, amount: 400, status: "paid" }),
     ]);
     expect(juan.count).toBe(4);
-    expect(juan.pending).toEqual({ count: 2, tons: 20, bags: 0, amount: 400 });
-    expect(juan.all).toEqual({ count: 4, tons: 40, bags: 0, amount: 1000 });
+    expect(juan.pending).toEqual({ count: 2, tons: 20, bags: 0, fixed: 0, amount: 400 });
+    expect(juan.all).toEqual({ count: 4, tons: 40, bags: 0, fixed: 0, amount: 1000 });
   });
 
   it("lists each cotero's receipts newest first and reports the last date", () => {

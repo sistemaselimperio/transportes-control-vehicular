@@ -63,6 +63,11 @@ describe("resolveImportCotero", () => {
     expect(resolveImportCotero([draft(), draft({ payUnit: "bag" })], []).payUnit).toBe("bag");
     expect(resolveImportCotero([draft(), draft()], []).payUnit).toBe("ton");
   });
+
+  it("never takes fixed as the unit of the cotero", () => {
+    expect(resolveImportCotero([draft({ payUnit: "fixed" })], []).payUnit).toBe("ton");
+    expect(resolveImportCotero([draft({ payUnit: "fixed" }), draft({ payUnit: "bag" })], []).payUnit).toBe("bag");
+  });
 });
 
 describe("applyImportCotero", () => {
@@ -75,6 +80,11 @@ describe("applyImportCotero", () => {
     const cotero = { name: "Juan", document: "", payUnit: "bag" as const };
     expect(applyImportCotero(draft({ payUnit: "ton" }), cotero).payUnit).toBe("bag");
     expect(applyImportCotero(draft({ payUnit: "bag" }), { ...cotero, payUnit: "ton" }).payUnit).toBe("ton");
+  });
+
+  it("leaves a fixed-value receipt fixed, whatever the header charges by", () => {
+    const cotero = { name: "Juan", document: "", payUnit: "bag" as const };
+    expect(applyImportCotero(draft({ payUnit: "fixed" }), cotero)).toMatchObject({ payUnit: "fixed", coteroName: "Juan" });
   });
 });
 
@@ -111,6 +121,11 @@ describe("readUnitWarning", () => {
     expect(readUnitWarning(null, "ton")).toBeNull();
     expect(readUnitWarning("ton", "ton")).toBeNull();
     expect(readUnitWarning("bag", "bag")).toBeNull();
+  });
+
+  it("never warns about a sheet read as a fixed value", () => {
+    expect(readUnitWarning("fixed", "ton")).toBeNull();
+    expect(readUnitWarning("fixed", "bag")).toBeNull();
   });
 
   it("says the sheet reads bags while the cotero is paid per ton, and offers the switch", () => {

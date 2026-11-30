@@ -31,6 +31,7 @@ describe("receiptDraftSchema payUnit and bags", () => {
 
   it("refuses an unknown unit", () => {
     expect(() => receiptDraftSchema.parse({ payUnit: "kg" })).toThrow();
+    expect(receiptDraftSchema.parse({ payUnit: "fixed" })).toMatchObject({ payUnit: "fixed" });
   });
 });
 
@@ -57,6 +58,7 @@ describe("coteroPayUnitSchema", () => {
 
   it("refuses an unknown unit or a missing cotero", () => {
     expect(() => coteroPayUnitSchema.parse({ coteroKey: "doc:1", name: "Juan", payUnit: "kg" })).toThrow();
+    expect(() => coteroPayUnitSchema.parse({ coteroKey: "doc:1", name: "Juan", payUnit: "fixed" })).toThrow();
     expect(() => coteroPayUnitSchema.parse({ coteroKey: "", name: "Juan", payUnit: "ton" })).toThrow();
   });
 });

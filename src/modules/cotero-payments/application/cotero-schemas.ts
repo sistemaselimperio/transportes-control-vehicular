@@ -3,7 +3,7 @@ import { z } from "zod";
 import { dateField } from "@/modules/vehicles/application/vehicle-action-schemas";
 import { parseCop } from "../domain/parse-values";
 import { isProofPath, isReceiptFilePath } from "../domain/receipt-files";
-import { PAY_UNITS } from "../domain/pay-unit";
+import { PAY_UNITS, RECEIPT_PAY_UNITS } from "../domain/pay-unit";
 import { PAYMENT_METHODS } from "../domain/settlement-rules";
 
 const text = (max: number, label: string) =>
@@ -22,7 +22,7 @@ export const receiptDraftSchema = z.object({
   remissions: text(300, "Las remisiones"),
   tons: text(30, "Las toneladas"),
   bags: text(30, "Los bultos"),
-  payUnit: z.enum(PAY_UNITS).default("ton"),
+  payUnit: z.enum(RECEIPT_PAY_UNITS).default("ton"),
   vehiclePlate: text(20, "La placa"),
   trailerPlate: text(20, "La placa del trailer"),
   coteroName: text(120, "El nombre del cotero"),

@@ -5,7 +5,7 @@
 import { matchesQuery } from "@/modules/shared/domain/search-key";
 import { canonicalName, coteroKey, normalizeDocument } from "./cotero-identity";
 import { parseBags, parseCop, parseTons } from "./parse-values";
-import { DEFAULT_PAY_UNIT, type PayUnit } from "./pay-unit";
+import { DEFAULT_PAY_UNIT, type ReceiptPayUnit } from "./pay-unit";
 import { resolveFleetRefs, type FleetCandidates } from "./fleet-matching";
 import { normalizeVehiclePlate } from "./plates";
 import { normalizeReceiptNumber } from "./receipt-number";
@@ -19,10 +19,10 @@ export interface ReceiptRow {
   destination: string;
   remissions: string[];
   /** What the receipt was paid by when it was saved; changing the cotero's unit later never rewrites it. */
-  payUnit: PayUnit;
-  /** Required when paid per ton; optional information when paid per bag. */
+  payUnit: ReceiptPayUnit;
+  /** Required when paid per ton; optional information when paid per bag; null for a fixed value. */
   tons: number | null;
-  /** Required (whole, positive) when paid per bag; null when paid per ton. */
+  /** Required (whole, positive) when paid per bag; null when paid per ton or a fixed value. */
   bags: number | null;
   /** Stored form ("ABC123"); shown with `formatVehiclePlate`. */
   vehiclePlate: string;
@@ -56,8 +56,8 @@ export interface ReceiptDraft {
   remissions: string;
   tons: string;
   bags: string;
-  /** What the receipt is paid by: decides which of `tons` and `bags` is required. */
-  payUnit: PayUnit;
+  /** What the receipt is paid by: decides which of `tons` and `bags` is required ("fixed": neither). */
+  payUnit: ReceiptPayUnit;
   vehiclePlate: string;
   trailerPlate: string;
   coteroName: string;
@@ -85,7 +85,7 @@ export interface ReceiptValues {
   date: string;
   destination: string;
   remissions: string[];
-  payUnit: PayUnit;
+  payUnit: ReceiptPayUnit;
   tons: number | null;
   bags: number | null;
   vehiclePlate: string;
@@ -160,11 +160,13 @@ export function parseDraft(draft: ReceiptDraft): { values: ReceiptValues | null;
   if (date === "") issues.push({ field: "date", kind: "missing" });
   else if (!isRealIsoDate(date)) issues.push({ field: "date", kind: "invalid" });
 
-  // The unit of the receipt decides what is required: tons (per ton) or bags (per bag, tons then optional).
+  // The unit of the receipt decides what is required: tons (per ton), bags (per bag, tons then optional) or
+  // nothing (a fixed value: whatever was typed as a quantity is ignored).
+  const fixed = draft.payUnit === "fixed";
   const perBag = draft.payUnit === "bag";
   const tonsText = draft.tons.trim();
-  const tons = tonsText === "" ? null : parseTons(tonsText);
-  if (tonsText === "" ? !perBag : tons === null) issues.push({ field: "tons", kind: tonsText === "" ? "missing" : "invalid" });
+  const tons = fixed || tonsText === "" ? null : parseTons(tonsText);
+  if (!fixed && (tonsText === "" ? !perBag : tons === null)) issues.push({ field: "tons", kind: tonsText === "" ? "missing" : "invalid" });
 
   const bagsText = draft.bags.trim();
   const bags = perBag && bagsText !== "" ? parseBags(bagsText) : null;
@@ -200,7 +202,7 @@ export function parseDraft(draft: ReceiptDraft): { values: ReceiptValues | null;
       date,
       destination: canonicalName(draft.destination),
       remissions: parseRemissions(draft.remissions),
-      payUnit: perBag ? "bag" : "ton",
+      payUnit: draft.payUnit,
       tons,
       bags,
       vehiclePlate,
@@ -269,8 +271,9 @@ export function draftIssues(
   const amount = parseCop(draft.amount);
   const date = draft.date.trim();
   const quantity = draft.payUnit === "bag" ? bags : tons;
+  // A fixed value has no quantity to price: it never has an expected amount or a mismatch.
   const figures =
-    quantity !== null && amount !== null && isRealIsoDate(date)
+    draft.payUnit !== "fixed" && quantity !== null && amount !== null && isRealIsoDate(date)
       ? receiptFigures({ date, payUnit: draft.payUnit, tons, bags, amount }, context.tariffs)
       : null;
   const mismatch = figures?.amountMismatch ?? false;
@@ -311,10 +314,12 @@ export interface ReceiptTotals {
   count: number;
   tons: number;
   bags: number;
+  /** How many receipts are a fixed value: they have no quantity, only money. */
+  fixed: number;
   amount: number;
 }
 
-/** Tons and bags are added apart (never converted); the money is summed. */
+/** Tons and bags are added apart (never converted; a fixed value has neither); the money is summed. */
 export function totalsOfReceipts(rows: readonly ReceiptRow[]): ReceiptTotals {
   const tons = rows.reduce((sum, r) => sum + (r.tons ?? 0), 0);
   return {
@@ -323,6 +328,7 @@ export function totalsOfReceipts(rows: readonly ReceiptRow[]): ReceiptTotals {
     tons: Math.round(tons * 1000) / 1000,
     // Bags carry one decimal (halves): the same tail applies.
     bags: Math.round(rows.reduce((sum, r) => sum + (r.bags ?? 0), 0) * 10) / 10,
+    fixed: rows.filter((r) => r.payUnit === "fixed").length,
     amount: rows.reduce((sum, r) => sum + r.amount, 0),
   };
 }

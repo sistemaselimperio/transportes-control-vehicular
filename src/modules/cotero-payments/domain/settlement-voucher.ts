@@ -1,7 +1,7 @@
 /** The printable voucher of a settlement ("LIQUIDACIÓN DE CARGUE Y DESCARGUE"), as ready-to-print text. */
 import { formatDisplayDate } from "@/modules/shared/domain/dates";
 import { pesosInWords } from "./number-words";
-import { formatBags, formatQuantities, formatTons } from "./pay-unit";
+import { formatBags, formatQuantities, formatTons, RECEIPT_PAY_UNIT_LABELS } from "./pay-unit";
 import type { SettlementRow } from "./settlement-rows";
 import { PAYMENT_METHOD_LABELS } from "./settlement-rules";
 import { settlementSheetLines, sheetQuantityTotals } from "./sheet-format";
@@ -51,8 +51,8 @@ export function buildSettlementVoucher(
     document: formatVoucherDocument(settlement.coteroDocument),
     lines: lines.map((l) => ({
       day: l.day,
-      units: l.unit === "bag" ? formatBags(l.quantity) : formatTons(l.quantity),
-      unitPrice: formatVoucherPesos(l.unitPrice),
+      units: l.unit === "fixed" ? RECEIPT_PAY_UNIT_LABELS.fixed : l.unit === "bag" ? formatBags(l.quantity ?? 0) : formatTons(l.quantity ?? 0),
+      unitPrice: l.unitPrice === null ? "" : formatVoucherPesos(l.unitPrice),
       total: formatVoucherPesos(l.total),
     })),
     totalUnits: formatQuantities(quantities),

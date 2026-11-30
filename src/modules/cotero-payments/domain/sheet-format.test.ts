@@ -38,12 +38,21 @@ describe("settlementSheetLines", () => {
     expect(lines[3]).toEqual({ day: "14 DE NOVIEMBRE", unit: "bag", quantity: 200, unitPrice: 450, total: 90000 });
   });
 
+  it("makes a fixed-value line with no quantity or unit price, and counts it apart in the totals", () => {
+    const lines = settlementSheetLines([
+      ...receipts,
+      { date: "2026-11-13", payUnit: "fixed", tons: null, bags: null, tariffPerTon: null, tariffPerBag: null, amount: 250000 },
+    ]);
+    expect(lines[2]).toEqual({ day: "13 DE NOVIEMBRE", unit: "fixed", quantity: null, unitPrice: null, total: 250000 });
+    expect(sheetQuantityTotals(lines)).toEqual({ tons: 46.093, bags: 0, fixed: 1 });
+  });
+
   it("totals tons and bags apart", () => {
     const lines = settlementSheetLines([
       ...receipts,
       { date: "2026-11-13", payUnit: "bag", tons: null, bags: 350, tariffPerTon: null, tariffPerBag: 450, amount: 157500 },
     ]);
-    expect(sheetQuantityTotals(lines)).toEqual({ tons: 46.093, bags: 350 });
+    expect(sheetQuantityTotals(lines)).toEqual({ tons: 46.093, bags: 350, fixed: 0 });
     const halves = [{ ...lines[0], unit: "bag" as const, quantity: 153.5 }, { ...lines[0], unit: "bag" as const, quantity: 0.1 }, { ...lines[0], unit: "bag" as const, quantity: 0.2 }];
     expect(sheetQuantityTotals(halves).bags).toBe(153.8);
   });

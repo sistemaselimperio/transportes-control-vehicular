@@ -135,6 +135,26 @@ describe("parseDraft", () => {
     expect(result.values).toMatchObject({ payUnit: "ton", tons: 33.213, bags: null });
   });
 
+  describe("fixed value", () => {
+    const fixed = (over: Partial<ReceiptDraft> = {}) => draft({ payUnit: "fixed", tons: "", bags: "", amount: "$ 250.000", ...over });
+
+    it("needs no quantity and stores none", () => {
+      const result = parseDraft(fixed());
+      expect(result.issues).toEqual([]);
+      expect(result.values).toMatchObject({ payUnit: "fixed", tons: null, bags: null, amount: 250000 });
+    });
+
+    it("ignores whatever was typed as tons or bags", () => {
+      const result = parseDraft(fixed({ tons: "33.213", bags: "350" }));
+      expect(result.values).toMatchObject({ payUnit: "fixed", tons: null, bags: null });
+      expect(parseDraft(fixed({ tons: "abc", bags: "abc" })).issues).toEqual([]);
+    });
+
+    it("still requires the amount", () => {
+      expect(parseDraft(fixed({ amount: "" })).issues).toEqual([{ field: "amount", kind: "missing" }]);
+    });
+  });
+
   describe("paid per bag", () => {
     const bagDraft = (over: Partial<ReceiptDraft> = {}) => draft({ payUnit: "bag", bags: "350 bultos", tons: "", ...over });
 
@@ -199,6 +219,12 @@ describe("draftIssues", () => {
     expect(high.expectedAmount).toBeGreaterThan(0);
     expect(high.expectedAmount).not.toBe(500000);
     expect(fine.expectedAmount).toBeNull();
+  });
+
+  it("never compares a fixed-value receipt with a tariff", () => {
+    const context = { existingNumbers: none, batchDuplicates: none, tariffs: TARIFFS };
+    const review = draftIssues(draft({ payUnit: "fixed", tons: "10", amount: "999999" }), context);
+    expect(review).toMatchObject({ mismatch: false, expectedAmount: null, blocked: false });
   });
 
   it("prices a bag receipt with the per-bag tariff", () => {
@@ -330,7 +356,7 @@ describe("filterReceipts", () => {
 describe("totalsOfReceipts", () => {
   it("adds the count, the tons and the amount", () => {
     const totals = totalsOfReceipts([row({ tons: 10.5, amount: 100 }), row({ tons: 0.25, amount: 50 })]);
-    expect(totals).toEqual({ count: 2, tons: 10.75, bags: 0, amount: 150 });
+    expect(totals).toEqual({ count: 2, tons: 10.75, bags: 0, fixed: 0, amount: 150 });
   });
 
   it("adds tons and bags apart, whatever the unit of each receipt", () => {
@@ -339,7 +365,12 @@ describe("totalsOfReceipts", () => {
       row({ payUnit: "bag", tons: null, bags: 350, amount: 50 }),
       row({ payUnit: "bag", tons: 2.5, bags: 900, amount: 70 }),
     ]);
-    expect(totals).toEqual({ count: 3, tons: 12.5, bags: 1250, amount: 220 });
+    expect(totals).toEqual({ count: 3, tons: 12.5, bags: 1250, fixed: 0, amount: 220 });
+  });
+
+  it("counts a fixed-value receipt and its money, but no tons or bags", () => {
+    const totals = totalsOfReceipts([row({ tons: 10, amount: 100 }), row({ payUnit: "fixed", tons: null, bags: null, amount: 250000 })]);
+    expect(totals).toEqual({ count: 2, tons: 10, bags: 0, fixed: 1, amount: 250100 });
   });
 
   it("adds half bags without a floating tail", () => {
@@ -352,6 +383,6 @@ describe("totalsOfReceipts", () => {
   });
 
   it("is zero without receipts", () => {
-    expect(totalsOfReceipts([])).toEqual({ count: 0, tons: 0, bags: 0, amount: 0 });
+    expect(totalsOfReceipts([])).toEqual({ count: 0, tons: 0, bags: 0, fixed: 0, amount: 0 });
   });
 });

@@ -4,7 +4,7 @@
  */
 import { z } from "zod";
 import { parseColombianDate } from "../domain/parse-date";
-import { PAY_UNITS, type PayUnit } from "../domain/pay-unit";
+import { RECEIPT_PAY_UNITS, type ReceiptPayUnit } from "../domain/pay-unit";
 import type { ReceiptDraft } from "../domain/receipt-rules";
 import { CoteroError } from "../domain/settlement-rules";
 
@@ -19,8 +19,11 @@ export const extractedReceiptSchema = z.object({
   tons: z.number().nullable(),
   /** The number of bags when the box says bags ("350 bultos", "153.5 bultos": half bags exist); never converted from or to tons. */
   bags: z.number().nullable(),
-  /** What the TOTAL box counts: "bag" when it says bultos, "ton" when it says tons or kilos, null with no unit word. */
-  unit: z.enum(PAY_UNITS).nullable(),
+  /**
+   * What the TOTAL box counts: "bag" when it says bultos, "ton" when it says tons or kilos, "fixed" when it holds
+   * a money amount instead of a quantity (a flat payment), null with no unit word.
+   */
+  unit: z.enum(RECEIPT_PAY_UNITS).nullable(),
   vehiclePlate: z.string().nullable(),
   trailerPlate: z.string().nullable(),
   coteroName: z.string().nullable(),
@@ -59,9 +62,9 @@ Campos de cada recibo:
 - "date": la fecha (DÍA / MES / AÑO) como DD/MM/AA o DD/MM/AAAA. Copia el año exactamente como está escrito: si dice "26", devuelve "26" (no lo completes ni lo adivines, por ejemplo "27/11/26").
 - "destination": el "DESTINO DE DESCARGUE".
 - "remissions": los números de remisión ("NÚMERO DE REMISIÓN"). Puede haber varios, por ejemplo "44092 une 440493-440491" son "44092", "440493" y "440491". Una lista vacía si no hay.
-- "tons": el "TOTAL DE TONELADAS" como número en TONELADAS. En este formato el punto separa los decimales de las toneladas ("33.213" es 33.213 toneladas). Si está escrito en kilos (por ejemplo "12.880 Kg"), conviértelo a toneladas (12.88). Si el recuadro dice bultos, "tons" es null.
+- "tons": el "TOTAL DE TONELADAS" como número en TONELADAS. En este formato el punto separa los decimales de las toneladas ("33.213" es 33.213 toneladas). Si está escrito en kilos (por ejemplo "12.880 Kg"), conviértelo a toneladas (12.88). Si el recuadro dice bultos, "tons" es null. Si el recuadro trae un valor en pesos en lugar de una cantidad (por ejemplo "$ 250.000"), "tons" es null.
 - "bags": si el recuadro de total dice bultos (por ejemplo "350 bultos", "350 Bto" o "350 B"), el número de bultos; puede traer media unidad ("153.5 bultos" o "153 ½" es 153.5). Si hay un solo punto o coma seguido de exactamente tres dígitos, separa miles ("1.250" es 1250); si lo siguen uno o dos dígitos, es el decimal ("153.5" es 153.5). Null en cualquier otro caso. Nunca conviertas bultos a toneladas ni toneladas a bultos.
-- "unit": la unidad que trae el recuadro de total: "bag" si dice bultos (Bto, B), "ton" si dice toneladas, ton, t, kilos o kg, y null si el número viene sin ninguna palabra de unidad (entonces léelo como toneladas, como siempre).
+- "unit": la unidad que trae el recuadro de total: "bag" si dice bultos (Bto, B), "ton" si dice toneladas, ton, t, kilos o kg, "fixed" si el recuadro trae un valor en pesos (por ejemplo "$ 250.000", con el signo $ o escrito como dinero) en lugar de una cantidad, es decir un pago fijo por un trabajo puntual (a menudo con placa "Particular"), y null si el número viene sin ninguna palabra de unidad (entonces léelo como toneladas, como siempre). Con "fixed", "tons" y "bags" son null.
 - "vehiclePlate": la "PLACA DEL VEHÍCULO": 3 letras y 3 números ("ABC123").
 - "trailerPlate": la "PLACA DEL TRAILER", por ejemplo "R 21396". Null si está vacía.
 - "coteroName": el "NOMBRE COTERO".
@@ -78,15 +81,17 @@ const optional = (text: string | null) => text ?? "";
 
 /** What the model read as the text of the review form (the same strings a person would type). */
 export function toDraft(item: ExtractedReceipt): ReceiptDraft {
+  // A flat payment has no quantity: whatever the model put in the tons or bags is dropped.
+  const fixed = item.unit === "fixed";
   return {
     receiptNumber: optional(item.receiptNumber),
     date: parseColombianDate(optional(item.date)),
     destination: optional(item.destination),
     remissions: item.remissions.join(" "),
-    tons: item.tons === null ? "" : String(item.tons),
-    bags: item.bags === null ? "" : String(item.bags),
-    // What the sheet shows; the import header has the last word (see `resolveImportCotero`).
-    payUnit: item.unit === "bag" ? "bag" : "ton",
+    tons: fixed || item.tons === null ? "" : String(item.tons),
+    bags: fixed || item.bags === null ? "" : String(item.bags),
+    // What the sheet shows; the import header has the last word, except over a fixed value (see `applyImportCotero`).
+    payUnit: item.unit === "bag" ? "bag" : fixed ? "fixed" : "ton",
     vehiclePlate: optional(item.vehiclePlate),
     trailerPlate: optional(item.trailerPlate),
     coteroName: optional(item.coteroName),
@@ -101,12 +106,12 @@ export function toDraft(item: ExtractedReceipt): ReceiptDraft {
 /**
  * Reads the receipts of one page image; failures become messages meant for the user. `readUnits` says, per
  * draft, the unit its sheet showed (null when the total box had no unit word), to warn when the import's
- * header unit disagrees.
+ * header unit disagrees (never for a fixed value).
  */
 export async function extractReceiptDrafts(
   extractor: ReceiptExtractor,
   image: ReceiptImage,
-): Promise<{ drafts: ReceiptDraft[]; readUnits: Array<PayUnit | null> }> {
+): Promise<{ drafts: ReceiptDraft[]; readUnits: Array<ReceiptPayUnit | null> }> {
   try {
     const output = await extractor.extract(image);
     return { drafts: output.receipts.map(toDraft), readUnits: output.receipts.map((r) => r.unit) };

@@ -3,7 +3,7 @@ import { db, schema } from "@/db";
 import type { CoteroPorts, NewReceipt } from "../application/cotero-commands";
 import { toFleetCandidates, type FleetCandidates } from "../domain/fleet-matching";
 import type { ReceiptRow } from "../domain/receipt-rules";
-import { isPayUnit } from "../domain/pay-unit";
+import { isPayUnit, isReceiptPayUnit } from "../domain/pay-unit";
 import type { BagTariffRow, CoteroProfileRow, SettlementRow, TariffRow } from "../domain/settlement-rows";
 import { isPaymentMethod, settlementTotal, type PaymentMethod } from "../domain/settlement-rules";
 
@@ -33,7 +33,7 @@ export async function loadReceiptRows(): Promise<ReceiptRow[]> {
     date: r.date,
     destination: r.destination,
     remissions: r.remissions,
-    payUnit: isPayUnit(r.payUnit) ? r.payUnit : "ton",
+    payUnit: isReceiptPayUnit(r.payUnit) ? r.payUnit : "ton",
     tons: r.tons,
     bags: r.bags,
     vehiclePlate: r.vehiclePlate,
@@ -230,7 +230,7 @@ export const coteroRepository: CoteroPorts = {
       .from(receipts)
       .where(eq(receipts.id, id))
       .limit(1);
-    return row ? { ...row, payUnit: isPayUnit(row.payUnit) ? row.payUnit : "ton" } : null;
+    return row ? { ...row, payUnit: isReceiptPayUnit(row.payUnit) ? row.payUnit : "ton" } : null;
   },
 
   async updateReceipt(id, row) {

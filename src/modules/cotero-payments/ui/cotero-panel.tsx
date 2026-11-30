@@ -18,13 +18,13 @@ import { PayUnitToggle } from "./pay-unit-toggle";
 const CELL = "max-md:flex max-md:items-baseline max-md:justify-between max-md:gap-3 md:whitespace-nowrap md:px-3 md:py-2.5 md:align-middle";
 const LABEL = "text-xs text-muted-foreground md:hidden";
 
-function Stat({ title, count, tons, bags, amount }: { title: string } & ReceiptTotals) {
+function Stat({ title, count, tons, bags, fixed, amount }: { title: string } & ReceiptTotals) {
   return (
     <div className="rounded-xl border bg-card px-4 py-3">
       <p className="text-xs text-muted-foreground">{title}</p>
       <p className="num text-lg font-semibold">{formatCop(amount)}</p>
       <p className="num text-sm text-muted-foreground">
-        {count} {count === 1 ? "recibo" : "recibos"} · {formatQuantities({ tons, bags })}
+        {count} {count === 1 ? "recibo" : "recibos"} · {formatQuantities({ tons, bags, fixed })}
       </p>
     </div>
   );

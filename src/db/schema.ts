@@ -1089,7 +1089,7 @@ export const coteroReceipts = transportes.table(
     remissions: text().array().notNull().default(sql`'{}'::text[]`),
     /** Required when paid per ton; optional information when paid per bag. */
     tons: numeric({ precision: 10, scale: 3, mode: "number" }),
-    /** What the receipt was paid by when it was saved ("ton" or "bag"); never rewritten afterwards. */
+    /** What the receipt was paid by when it was saved ("ton", "bag" or "fixed": a flat amount with no quantity); only an edit of the receipt changes it. */
     payUnit: text("pay_unit").notNull().default("ton"),
     /** Bags with at most one decimal (half bags exist), required when paid per bag. */
     bags: numeric({ precision: 10, scale: 1, mode: "number" }),
@@ -1129,11 +1129,11 @@ export const coteroReceipts = transportes.table(
     index("cotero_receipts_settlement_idx").on(t.settlementId),
     check("cotero_receipts_amount_positive", sql`${t.amount} > 0`),
     check("cotero_receipts_tons_positive", sql`${t.tons} > 0`),
-    check("cotero_receipts_pay_unit_valid", sql`${t.payUnit} in ('ton', 'bag')`),
+    check("cotero_receipts_pay_unit_valid", sql`${t.payUnit} in ('ton', 'bag', 'fixed')`),
     check("cotero_receipts_bags_positive", sql`${t.bags} > 0`),
     check(
       "cotero_receipts_quantity_present",
-      sql`(${t.payUnit} = 'ton' and ${t.tons} is not null) or (${t.payUnit} = 'bag' and ${t.bags} is not null)`,
+      sql`(${t.payUnit} = 'ton' and ${t.tons} is not null) or (${t.payUnit} = 'bag' and ${t.bags} is not null) or ${t.payUnit} = 'fixed'`,
     ),
   ],
 );

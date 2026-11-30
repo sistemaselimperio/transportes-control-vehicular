@@ -21,7 +21,7 @@ import {
   resolveImportCotero,
   type ImportCotero,
 } from "../domain/import-cotero";
-import type { PayUnit } from "../domain/pay-unit";
+import type { ReceiptPayUnit } from "../domain/pay-unit";
 import { emptyDraft, type ReceiptDraft } from "../domain/receipt-rules";
 import type { CoteroProfileRow } from "../domain/settlement-rows";
 import type { Tariffs } from "../domain/tariff";
@@ -43,13 +43,13 @@ async function uploadToStorage(uploadUrl: string, file: File, signal: AbortSigna
 }
 
 /** `readUnits`: per draft, the unit its sheet showed (null when the total box had no unit word). */
-type ReadResult = { ok: true; drafts: ReceiptDraft[]; readUnits: Array<PayUnit | null> } | { ok: false; error: string };
+type ReadResult = { ok: true; drafts: ReceiptDraft[]; readUnits: Array<ReceiptPayUnit | null> } | { ok: false; error: string };
 
 /** Sends one page rendition to the reader; nothing is saved by this call. A cancelled read throws. */
 async function readPage(blob: Blob, signal: AbortSignal): Promise<ReadResult> {
   try {
     const res = await fetch("/api/pagos-coteros/leer", { method: "POST", body: blob, headers: { "Content-Type": "image/jpeg" }, signal });
-    const data = (await res.json().catch(() => null)) as { drafts?: ReceiptDraft[]; readUnits?: Array<PayUnit | null>; error?: string } | null;
+    const data = (await res.json().catch(() => null)) as { drafts?: ReceiptDraft[]; readUnits?: Array<ReceiptPayUnit | null>; error?: string } | null;
     if (!res.ok || !data?.drafts) return { ok: false, error: data?.error ?? "No se pudo leer la hoja." };
     return { ok: true, drafts: data.drafts, readUnits: data.readUnits ?? [] };
   } catch (e) {

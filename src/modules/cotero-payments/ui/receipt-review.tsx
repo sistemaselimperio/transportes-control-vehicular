@@ -26,7 +26,7 @@ import { formatDisplayDate } from "@/modules/shared/domain/dates";
 import { isFarFromToday } from "../domain/date-distance";
 import type { CorrectedFields, FleetField } from "../domain/fleet-matching";
 import { applyImportCotero, importCoteroIssues, importDateRange, readUnitWarning, type ImportCotero } from "../domain/import-cotero";
-import type { PayUnit } from "../domain/pay-unit";
+import type { ReceiptPayUnit } from "../domain/pay-unit";
 import { draftIssues, duplicateNumbers, type ReceiptDraft } from "../domain/receipt-rules";
 import { normalizeReceiptNumber } from "../domain/receipt-number";
 import type { Tariffs } from "../domain/tariff";
@@ -49,7 +49,7 @@ export interface ReviewItem {
   /** The plates and driver the fleet corrected, with what the AI had read; an entry goes when that field is edited. */
   corrected: CorrectedFields;
   /** The unit the sheet's total box showed (null: no unit word, or typed by hand); the import's header decides what is saved. */
-  readUnit: PayUnit | null;
+  readUnit: ReceiptPayUnit | null;
 }
 
 const FLEET_FIELDS: readonly FleetField[] = ["vehiclePlate", "trailerPlate", "driverName"];
@@ -208,7 +208,8 @@ export function ReceiptReview({
 
   const toFix = review ? review.issues.length + (review.duplicate ? 1 : 0) : 0;
   const farDate = item ? isFarFromToday(item.draft.date, today) : false;
-  const unitWarning = item ? readUnitWarning(item.readUnit, cotero.payUnit) : null;
+  // A receipt marked as a fixed value has no unit to compare with the header's.
+  const unitWarning = item && item.draft.payUnit !== "fixed" ? readUnitWarning(item.readUnit, cotero.payUnit) : null;
 
   return (
     <Dialog.Root open={open} onOpenChange={(next) => !next && !saving && onCancel()}>
@@ -461,7 +462,8 @@ export function ReceiptReview({
                     onBlur={(e) => e.target instanceof HTMLInputElement && e.target.name === "receiptNumber" && onCheckNumber(item.draft)}
                   >
                     <ReceiptFields
-                      draft={{ ...item.draft, payUnit: cotero.payUnit }}
+                      draft={{ ...item.draft, payUnit: item.draft.payUnit === "fixed" ? "fixed" : cotero.payUnit }}
+                      unitWhenNotFixed={cotero.payUnit}
                       onChange={update}
                       issues={review.issues}
                       idPrefix={`review-${item.key}`}

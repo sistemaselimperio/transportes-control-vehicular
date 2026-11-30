@@ -1,5 +1,5 @@
 /** Tariffs (per ton and per bag) with history, and what a receipt should be worth under the tariff of its day. */
-import type { PayUnit } from "./pay-unit";
+import type { ReceiptPayUnit } from "./pay-unit";
 
 /** The price of one unit from a day on; `T` carries the price field of its unit. */
 interface DatedTariff {
@@ -64,12 +64,13 @@ const NO_FIGURES: ReceiptFigures = { tariffPerTon: null, tariffPerBag: null, exp
 /**
  * The tariff snapshot of a receipt: what it should be worth (its quantity in its own unit times the tariff
  * of that unit in force on its date) and whether the written amount agrees. The tons of a bag receipt are
- * information only: they never price it.
+ * information only: they never price it. A fixed value has no quantity or tariff: nothing to compare.
  */
 export function receiptFigures(
-  receipt: { date: string; payUnit: PayUnit; tons: number | null; bags: number | null; amount: number },
+  receipt: { date: string; payUnit: ReceiptPayUnit; tons: number | null; bags: number | null; amount: number },
   tariffs: Tariffs,
 ): ReceiptFigures {
+  if (receipt.payUnit === "fixed") return NO_FIGURES;
   const quantity = receipt.payUnit === "bag" ? receipt.bags : receipt.tons;
   const price =
     receipt.payUnit === "bag" ? tariffInForce(tariffs.perBag, receipt.date)?.pricePerBag : tariffInForce(tariffs.perTon, receipt.date)?.pricePerTon;

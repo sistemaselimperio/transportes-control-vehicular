@@ -124,6 +124,11 @@ describe("receiptFigures", () => {
     expect(figures).toEqual({ tariffPerTon: null, tariffPerBag: null, expectedAmount: null, amountMismatch: false });
   });
 
+  it("has no tariff, expectation or mismatch for a fixed-value receipt, whatever tariffs exist", () => {
+    const fixed = { date: "2026-11-11", payUnit: "fixed" as const, tons: null, bags: null, amount: 250000 };
+    expect(receiptFigures(fixed, ALL)).toEqual({ tariffPerTon: null, tariffPerBag: null, expectedAmount: null, amountMismatch: false });
+  });
+
   it("has no expectation while the quantity of its unit is missing", () => {
     expect(receiptFigures(bag({ bags: null }), ALL).expectedAmount).toBeNull();
     expect(receiptFigures(ton({ tons: null }), ALL).expectedAmount).toBeNull();

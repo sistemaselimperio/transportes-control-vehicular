@@ -19,6 +19,11 @@ describe("EXTRACTION_PROMPT", () => {
     expect(EXTRACTION_PROMPT).toMatch(/nunca[\s\S]*convier/i);
     expect(EXTRACTION_PROMPT).toMatch(/153\.5/);
   });
+
+  it("tells the model to answer unit fixed when the total box holds a money amount instead of a quantity", () => {
+    expect(EXTRACTION_PROMPT).toMatch(/"fixed"/);
+    expect(EXTRACTION_PROMPT).toMatch(/250\.000/);
+  });
 });
 
 const extracted = (over: Partial<ExtractedReceipt> = {}): ExtractedReceipt => ({
@@ -51,6 +56,11 @@ describe("extractionSchema", () => {
   it("accepts the unit and the bags the model read", () => {
     const parsed = extractionSchema.parse({ receipts: [{ ...extracted(), tons: null, bags: 350, unit: "bag" }] });
     expect(parsed.receipts[0]).toMatchObject({ bags: 350, unit: "bag" });
+  });
+
+  it("accepts a fixed value unit", () => {
+    const parsed = extractionSchema.parse({ receipts: [{ ...extracted(), tons: null, bags: null, unit: "fixed" }] });
+    expect(parsed.receipts[0].unit).toBe("fixed");
   });
 
   it("rejects a unit that is neither tons nor bags", () => {
@@ -106,6 +116,11 @@ describe("toDraft", () => {
     expect(toDraft(extracted({ unit: null })).payUnit).toBe("ton");
   });
 
+  it("reads a flat payment: unit fixed, no quantity even if the model returned one", () => {
+    const draft = toDraft(extracted({ unit: "fixed", tons: 250, bags: 3, amount: 250000, vehiclePlate: "Particular" }));
+    expect(draft).toMatchObject({ payUnit: "fixed", tons: "", bags: "", amount: "250000" });
+  });
+
   it("drops a date that is not a real day", () => {
     expect(toDraft(extracted({ date: "99/99/2026" })).date).toBe("");
   });
@@ -128,6 +143,13 @@ describe("extractReceiptDrafts", () => {
     };
     const { readUnits } = await extractReceiptDrafts(extractor, image);
     expect(readUnits).toEqual(["bag", "ton", null]);
+  });
+
+  it("reports a fixed value sheet with its unit", async () => {
+    const extractor: ReceiptExtractor = { extract: vi.fn(async () => ({ receipts: [extracted({ unit: "fixed", tons: null })] })) };
+    const { drafts, readUnits } = await extractReceiptDrafts(extractor, image);
+    expect(readUnits).toEqual(["fixed"]);
+    expect(drafts[0].payUnit).toBe("fixed");
   });
 
   it("says the AI is not set up", async () => {
