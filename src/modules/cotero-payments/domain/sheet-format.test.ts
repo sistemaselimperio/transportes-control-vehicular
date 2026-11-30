@@ -44,5 +44,7 @@ describe("settlementSheetLines", () => {
       { date: "2026-11-13", payUnit: "bag", tons: null, bags: 350, tariffPerTon: null, tariffPerBag: 450, amount: 157500 },
     ]);
     expect(sheetQuantityTotals(lines)).toEqual({ tons: 46.093, bags: 350 });
+    const halves = [{ ...lines[0], unit: "bag" as const, quantity: 153.5 }, { ...lines[0], unit: "bag" as const, quantity: 0.1 }, { ...lines[0], unit: "bag" as const, quantity: 0.2 }];
+    expect(sheetQuantityTotals(halves).bags).toBe(153.8);
   });
 });

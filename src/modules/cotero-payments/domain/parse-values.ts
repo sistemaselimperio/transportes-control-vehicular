@@ -52,13 +52,21 @@ const BAG_UNIT = /\s*(bultos?|bto?s?|bls?|b)\.?\s*$/i;
 export const MAX_BAGS = 1_000_000;
 
 /**
- * The bags of a cotero receipt: a whole positive number, with or without its unit ("350", "350 bultos",
- * "350 Bto", "1.250"). Dots or commas only group thousands, so "12.5" is not a number of bags. `null` when
- * blank, zero, with decimals or above `MAX_BAGS`.
+ * The bags of a cotero receipt: a positive number with at most one decimal (sheets count halves), with or
+ * without its unit ("350", "350 bultos", "153.5", "153,5", "153 ½", "1.250", "1.250,5"). A lone dot or comma
+ * followed by exactly three digits groups thousands ("1.250" is 1250); otherwise it is the decimal mark.
+ * `null` when blank, zero, with more than one decimal digit or above `MAX_BAGS`.
  */
 export function parseBags(raw: string): number | null {
-  const text = raw.replace(BAG_UNIT, "").replace(/\s+/g, "");
-  if (!/^(\d+|\d{1,3}([.,]\d{3})+)$/.test(text)) return null;
-  const value = Number(text.replace(/[.,]/g, ""));
+  let text = raw.replace(BAG_UNIT, "").replace(/\s+/g, "");
+  text = text.replace("½", ".5");
+  if (text.startsWith(".")) text = `0${text}`;
+  const match = /^(\d{1,3}(?:[.,]\d{3})+|\d+)(?:([.,])(\d))?$/.exec(text);
+  if (match === null) return null;
+  const [, whole, decimalMark, tenth] = match;
+  const groupMarks = new Set(whole.match(/[.,]/g) ?? []);
+  // One kind of thousands separator, and not the same one as the decimal mark ("1.250.5").
+  if (groupMarks.size > 1 || (decimalMark !== undefined && groupMarks.has(decimalMark))) return null;
+  const value = Number(`${whole.replace(/[.,]/g, "")}${tenth === undefined ? "" : `.${tenth}`}`);
   return value > 0 && value <= MAX_BAGS ? value : null;
 }

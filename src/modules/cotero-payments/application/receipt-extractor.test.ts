@@ -17,6 +17,7 @@ describe("EXTRACTION_PROMPT", () => {
     expect(EXTRACTION_PROMPT).toMatch(/"unit"/);
     expect(EXTRACTION_PROMPT).toMatch(/"bags"/);
     expect(EXTRACTION_PROMPT).toMatch(/nunca[\s\S]*convier/i);
+    expect(EXTRACTION_PROMPT).toMatch(/153\.5/);
   });
 });
 
@@ -52,9 +53,14 @@ describe("extractionSchema", () => {
     expect(parsed.receipts[0]).toMatchObject({ bags: 350, unit: "bag" });
   });
 
-  it("rejects a unit that is neither tons nor bags, and fractional bags", () => {
+  it("rejects a unit that is neither tons nor bags", () => {
     expect(extractionSchema.safeParse({ receipts: [{ ...extracted(), unit: "kg" }] }).success).toBe(false);
-    expect(extractionSchema.safeParse({ receipts: [{ ...extracted(), bags: 3.5 }] }).success).toBe(false);
+  });
+
+  it("accepts half bags", () => {
+    const parsed = extractionSchema.parse({ receipts: [{ ...extracted(), tons: null, bags: 153.5, unit: "bag" }] });
+    expect(parsed.receipts[0]).toMatchObject({ bags: 153.5, unit: "bag" });
+    expect(toDraft(extracted({ tons: null, bags: 153.5, unit: "bag" }))).toMatchObject({ bags: "153.5" });
   });
 
   it("rejects an answer of the wrong shape", () => {

@@ -21,6 +21,13 @@ describe("formatTons / formatBags", () => {
     expect(formatBags(1250)).toBe("1.250 bultos");
     expect(formatBags(1)).toBe("1 bulto");
   });
+
+  it("writes half bags with a decimal comma and no trailing ,0", () => {
+    expect(formatBags(153.5)).toBe("153,5 bultos");
+    expect(formatBags(1250.5)).toBe("1.250,5 bultos");
+    expect(formatBags(190)).toBe("190 bultos");
+    expect(formatBags(0.5)).toBe("0,5 bultos");
+  });
 });
 
 describe("formatQuantities", () => {

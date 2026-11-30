@@ -12,10 +12,10 @@ import { settlementSheetLines, sheetQuantityTotals } from "../domain/sheet-forma
 
 const PESOS = '"$"#,##0';
 const TONS = "#,##0.000";
-const BAGS = "#,##0";
+const BAGS = "#,##0.#";
 /** A settlement line shows its quantity with its own unit: tons or bags. */
 const TONS_LINE = '#,##0.000" t"';
-const BAGS_LINE = '#,##0" bultos"';
+const BAGS_LINE = '#,##0.#" bultos"';
 const THIN = { style: "thin", color: { argb: "FF444444" } } as const;
 const BOX = { top: THIN, left: THIN, bottom: THIN, right: THIN } as const;
 

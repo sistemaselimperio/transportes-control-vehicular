@@ -124,7 +124,7 @@ export function ReceiptFields({
       })}
       {/* What the receipt is paid by was fixed when it was saved (or by the import's header): it travels as a hidden field. */}
       <input type="hidden" name="payUnit" value={draft.payUnit} />
-      {perBag && text("bags", "Bultos", { required: true, inputMode: "numeric", hint: "Número entero, ej. 350 o 1.250.", example: "Ej. 350 o 1.250" })}
+      {perBag && text("bags", "Bultos", { required: true, inputMode: "decimal", hint: "Admite medio bulto, ej. 350, 153,5 o 1.250.", example: "Ej. 350 o 153,5" })}
       {text("tons", "Toneladas", {
         required: !perBag,
         inputMode: "decimal",

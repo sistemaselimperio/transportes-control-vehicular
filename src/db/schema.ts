@@ -1091,8 +1091,8 @@ export const coteroReceipts = transportes.table(
     tons: numeric({ precision: 10, scale: 3, mode: "number" }),
     /** What the receipt was paid by when it was saved ("ton" or "bag"); never rewritten afterwards. */
     payUnit: text("pay_unit").notNull().default("ton"),
-    /** Whole bags, required when paid per bag. */
-    bags: integer(),
+    /** Bags with at most one decimal (half bags exist), required when paid per bag. */
+    bags: numeric({ precision: 10, scale: 1, mode: "number" }),
     /** Normalized: uppercase, no hyphen ("ABC123"). */
     vehiclePlate: text("vehicle_plate").notNull(),
     trailerPlate: text("trailer_plate"),

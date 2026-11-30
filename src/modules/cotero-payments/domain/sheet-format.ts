@@ -53,5 +53,6 @@ export function settlementSheetLines(
 /** Tons and bags of the lines, added apart. */
 export function sheetQuantityTotals(lines: readonly SheetLine[]): { tons: number; bags: number } {
   const tons = lines.filter((l) => l.unit === "ton").reduce((sum, l) => sum + l.quantity, 0);
-  return { tons: Math.round(tons * 1000) / 1000, bags: lines.filter((l) => l.unit === "bag").reduce((sum, l) => sum + l.quantity, 0) };
+  const bags = lines.filter((l) => l.unit === "bag").reduce((sum, l) => sum + l.quantity, 0);
+  return { tons: Math.round(tons * 1000) / 1000, bags: Math.round(bags * 10) / 10 };
 }

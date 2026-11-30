@@ -17,8 +17,8 @@ export const extractedReceiptSchema = z.object({
   remissions: z.array(z.string()),
   /** Always in tons: kilograms are converted by the model. Null when the box counts bags. */
   tons: z.number().nullable(),
-  /** The number of bags when the box says bags ("350 bultos"); never converted from or to tons. */
-  bags: z.number().int().nullable(),
+  /** The number of bags when the box says bags ("350 bultos", "153.5 bultos": half bags exist); never converted from or to tons. */
+  bags: z.number().nullable(),
   /** What the TOTAL box counts: "bag" when it says bultos, "ton" when it says tons or kilos, null with no unit word. */
   unit: z.enum(PAY_UNITS).nullable(),
   vehiclePlate: z.string().nullable(),
@@ -28,7 +28,7 @@ export const extractedReceiptSchema = z.object({
   coteroDocument: z.string().nullable(),
   driverName: z.string().nullable(),
   /** The LIQUIDACIÓN in whole Colombian pesos. */
-  amount: z.number().int().nullable(),
+  amount: z.number().nullable(),
 });
 
 export const extractionSchema = z.object({ receipts: z.array(extractedReceiptSchema) });
@@ -60,7 +60,7 @@ Campos de cada recibo:
 - "destination": el "DESTINO DE DESCARGUE".
 - "remissions": los números de remisión ("NÚMERO DE REMISIÓN"). Puede haber varios, por ejemplo "44092 une 440493-440491" son "44092", "440493" y "440491". Una lista vacía si no hay.
 - "tons": el "TOTAL DE TONELADAS" como número en TONELADAS. En este formato el punto separa los decimales de las toneladas ("33.213" es 33.213 toneladas). Si está escrito en kilos (por ejemplo "12.880 Kg"), conviértelo a toneladas (12.88). Si el recuadro dice bultos, "tons" es null.
-- "bags": si el recuadro de total dice bultos (por ejemplo "350 bultos", "350 Bto" o "350 B"), el número de bultos como entero (los puntos solo separan miles: "1.250" es 1250). Null en cualquier otro caso. Nunca conviertas bultos a toneladas ni toneladas a bultos.
+- "bags": si el recuadro de total dice bultos (por ejemplo "350 bultos", "350 Bto" o "350 B"), el número de bultos; puede traer media unidad ("153.5 bultos" o "153 ½" es 153.5). Si hay un solo punto o coma seguido de exactamente tres dígitos, separa miles ("1.250" es 1250); si lo siguen uno o dos dígitos, es el decimal ("153.5" es 153.5). Null en cualquier otro caso. Nunca conviertas bultos a toneladas ni toneladas a bultos.
 - "unit": la unidad que trae el recuadro de total: "bag" si dice bultos (Bto, B), "ton" si dice toneladas, ton, t, kilos o kg, y null si el número viene sin ninguna palabra de unidad (entonces léelo como toneladas, como siempre).
 - "vehiclePlate": la "PLACA DEL VEHÍCULO": 3 letras y 3 números ("ABC123").
 - "trailerPlate": la "PLACA DEL TRAILER", por ejemplo "R 21396". Null si está vacía.

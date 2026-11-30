@@ -14,8 +14,8 @@ export const PAY_UNIT_LABELS: Record<PayUnit, string> = { ton: "Toneladas", bag:
 /** "33,213 t": decimal comma, no trailing zeros, up to three decimals. */
 export const formatTons = (tons: number): string => `${formatDecimal(tons, 3)} t`;
 
-/** "1.250 bultos" ("1 bulto"). */
-export const formatBags = (bags: number): string => `${formatDecimal(bags, 0)} ${bags === 1 ? "bulto" : "bultos"}`;
+/** "1.250 bultos", "153,5 bultos" (one decimal at most, no trailing ",0"; "1 bulto"). */
+export const formatBags = (bags: number): string => `${formatDecimal(bags, 1)} ${bags === 1 ? "bulto" : "bultos"}`;
 
 /** Tons and bags are never added together: "480,2 t · 1.250 bultos", a zero part left out ("0 t" when both are). */
 export function formatQuantities({ tons, bags }: { tons: number; bags: number }): string {

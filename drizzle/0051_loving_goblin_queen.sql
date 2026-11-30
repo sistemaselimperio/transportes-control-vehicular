@@ -1,0 +1,1 @@
+ALTER TABLE "transportes"."cotero_receipts" ALTER COLUMN "bags" SET DATA TYPE numeric(10, 1);

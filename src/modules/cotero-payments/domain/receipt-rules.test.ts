@@ -147,7 +147,8 @@ describe("parseDraft", () => {
 
     it("reads thousands and refuses decimals", () => {
       expect(parseDraft(bagDraft({ bags: "1.250" })).values?.bags).toBe(1250);
-      expect(parseDraft(bagDraft({ bags: "12.5" })).issues).toEqual([{ field: "bags", kind: "invalid" }]);
+      expect(parseDraft(bagDraft({ bags: "153,5" })).values?.bags).toBe(153.5);
+      expect(parseDraft(bagDraft({ bags: "12.25" })).issues).toEqual([{ field: "bags", kind: "invalid" }]);
     });
 
     it("keeps the tons when they are given, and never derives them", () => {
@@ -339,6 +340,15 @@ describe("totalsOfReceipts", () => {
       row({ payUnit: "bag", tons: 2.5, bags: 900, amount: 70 }),
     ]);
     expect(totals).toEqual({ count: 3, tons: 12.5, bags: 1250, amount: 220 });
+  });
+
+  it("adds half bags without a floating tail", () => {
+    const totals = totalsOfReceipts([
+      row({ payUnit: "bag", tons: null, bags: 153.5, amount: 50 }),
+      row({ payUnit: "bag", tons: null, bags: 0.1, amount: 50 }),
+      row({ payUnit: "bag", tons: null, bags: 0.2, amount: 50 }),
+    ]);
+    expect(totals.bags).toBe(153.8);
   });
 
   it("is zero without receipts", () => {

@@ -358,6 +358,13 @@
       "when": 1797446400000,
       "tag": "0050_glorious_talkback",
       "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1797532800000,
+      "tag": "0051_loving_goblin_queen",
+      "breakpoints": true
     }
   ]
 }

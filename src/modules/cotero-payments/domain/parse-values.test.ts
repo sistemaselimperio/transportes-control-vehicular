@@ -65,7 +65,7 @@ describe("parseCop", () => {
 });
 
 describe("parseBags", () => {
-  it("reads a whole number of bags with or without a unit", () => {
+  it("reads a number of bags with or without a unit", () => {
     expect(parseBags("350")).toBe(350);
     expect(parseBags("350 bultos")).toBe(350);
     expect(parseBags("350 Bto")).toBe(350);
@@ -78,11 +78,34 @@ describe("parseBags", () => {
     expect(parseBags("1,250 bultos")).toBe(1250);
   });
 
-  it("is null for blank, zero, decimals or text", () => {
+  it("reads half and tenth bags with a decimal point or comma", () => {
+    expect(parseBags("153.5")).toBe(153.5);
+    expect(parseBags("153,5")).toBe(153.5);
+    expect(parseBags("153.5 bultos")).toBe(153.5);
+    expect(parseBags("0.5")).toBe(0.5);
+    expect(parseBags("12.5")).toBe(12.5);
+  });
+
+  it("reads a written half", () => {
+    expect(parseBags("153 ½")).toBe(153.5);
+    expect(parseBags("153½")).toBe(153.5);
+    expect(parseBags("153½ bultos")).toBe(153.5);
+  });
+
+  it("reads thousands together with a decimal", () => {
+    expect(parseBags("1.250,5")).toBe(1250.5);
+    expect(parseBags("1,250.5")).toBe(1250.5);
+    expect(parseBags("250.000")).toBe(250000);
+  });
+
+  it("is null for blank, zero, more than one decimal digit or text", () => {
     expect(parseBags("")).toBeNull();
     expect(parseBags("0")).toBeNull();
-    expect(parseBags("12.5")).toBeNull();
+    expect(parseBags("0.0")).toBeNull();
+    expect(parseBags("153.25")).toBeNull();
     expect(parseBags("12,50")).toBeNull();
+    expect(parseBags("1250.500")).toBeNull();
+    expect(parseBags("1.250.5")).toBeNull();
     expect(parseBags("abc")).toBeNull();
     expect(parseBags("bultos")).toBeNull();
     expect(parseBags("-5")).toBeNull();

@@ -321,7 +321,8 @@ export function totalsOfReceipts(rows: readonly ReceiptRow[]): ReceiptTotals {
     count: rows.length,
     // Tons carry three decimals: summing floats must not leave a tail.
     tons: Math.round(tons * 1000) / 1000,
-    bags: rows.reduce((sum, r) => sum + (r.bags ?? 0), 0),
+    // Bags carry one decimal (halves): the same tail applies.
+    bags: Math.round(rows.reduce((sum, r) => sum + (r.bags ?? 0), 0) * 10) / 10,
     amount: rows.reduce((sum, r) => sum + r.amount, 0),
   };
 }

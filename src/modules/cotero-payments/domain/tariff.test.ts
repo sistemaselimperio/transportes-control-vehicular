@@ -43,6 +43,7 @@ describe("expectedAmount", () => {
     expect(expectedAmount(33.213, 9800)).toBe(325487);
     expect(expectedAmount(12.88, 9800)).toBe(126224);
     expect(expectedAmount(10, 9800)).toBe(98000);
+    expect(expectedAmount(153.5, 350)).toBe(53725);
   });
 });
 
