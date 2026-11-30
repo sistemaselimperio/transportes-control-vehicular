@@ -21,8 +21,8 @@ export async function POST(request: Request) {
   }
 
   try {
-    const drafts = await extractReceiptDrafts(openAiReceiptExtractor, { mimeType: "image/jpeg", data });
-    return Response.json({ drafts });
+    const { drafts, readUnits } = await extractReceiptDrafts(openAiReceiptExtractor, { mimeType: "image/jpeg", data });
+    return Response.json({ drafts, readUnits });
   } catch (e) {
     if (e instanceof CoteroError) return Response.json({ error: e.message }, { status: 502 });
     console.error("cotero read route failed", e);

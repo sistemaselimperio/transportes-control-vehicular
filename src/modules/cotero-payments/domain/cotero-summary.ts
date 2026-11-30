@@ -1,6 +1,6 @@
 /** The receipts of a list grouped per cotero, with what each person is owed, for the cotero list of the page. */
 import { groupByCotero } from "./cotero-identity";
-import { totalsOfReceipts, type ReceiptRow } from "./receipt-rules";
+import { totalsOfReceipts, type ReceiptRow, type ReceiptTotals } from "./receipt-rules";
 
 export interface CoteroSummary {
   key: string;
@@ -12,8 +12,8 @@ export interface CoteroSummary {
   /** Day of the most recent receipt. */
   lastDate: string;
   /** What is still to be settled: the receipts in "pending". */
-  pending: { count: number; tons: number; amount: number };
-  all: { count: number; tons: number; amount: number };
+  pending: ReceiptTotals;
+  all: ReceiptTotals;
 }
 
 const newestFirst = (a: ReceiptRow, b: ReceiptRow) => b.date.localeCompare(a.date) || b.id - a.id;

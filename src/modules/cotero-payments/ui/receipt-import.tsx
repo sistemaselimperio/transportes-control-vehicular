@@ -21,9 +21,10 @@ import {
   resolveImportCotero,
   type ImportCotero,
 } from "../domain/import-cotero";
+import type { PayUnit } from "../domain/pay-unit";
 import { emptyDraft, type ReceiptDraft } from "../domain/receipt-rules";
 import type { CoteroProfileRow } from "../domain/settlement-rows";
-import type { Tariff } from "../domain/tariff";
+import type { Tariffs } from "../domain/tariff";
 import { reloadIfStaleDeployment } from "@/lib/stale-deployment";
 import { renderForReading } from "./page-renditions";
 import { ReadingProgress } from "./reading-progress";
@@ -41,15 +42,16 @@ async function uploadToStorage(uploadUrl: string, file: File, signal: AbortSigna
   return res.ok;
 }
 
-type ReadResult = { ok: true; drafts: ReceiptDraft[] } | { ok: false; error: string };
+/** `readUnits`: per draft, the unit its sheet showed (null when the total box had no unit word). */
+type ReadResult = { ok: true; drafts: ReceiptDraft[]; readUnits: Array<PayUnit | null> } | { ok: false; error: string };
 
 /** Sends one page rendition to the reader; nothing is saved by this call. A cancelled read throws. */
 async function readPage(blob: Blob, signal: AbortSignal): Promise<ReadResult> {
   try {
     const res = await fetch("/api/pagos-coteros/leer", { method: "POST", body: blob, headers: { "Content-Type": "image/jpeg" }, signal });
-    const data = (await res.json().catch(() => null)) as { drafts?: ReceiptDraft[]; error?: string } | null;
+    const data = (await res.json().catch(() => null)) as { drafts?: ReceiptDraft[]; readUnits?: Array<PayUnit | null>; error?: string } | null;
     if (!res.ok || !data?.drafts) return { ok: false, error: data?.error ?? "No se pudo leer la hoja." };
-    return { ok: true, drafts: data.drafts };
+    return { ok: true, drafts: data.drafts, readUnits: data.readUnits ?? [] };
   } catch (e) {
     if (signal.aborted) throw e;
     return { ok: false, error: "No se pudo leer la hoja." };
@@ -82,7 +84,7 @@ export function ReceiptImport({
   onDone,
   onSettle,
 }: {
-  tariffs: readonly Tariff[];
+  tariffs: Tariffs;
   /** The registered coteros: a cédula that belongs to one brings its stored name. */
   profiles: readonly CoteroProfileRow[];
   /** The active fleet the plates and the driver of each receipt are matched against. */
@@ -177,7 +179,7 @@ export function ReceiptImport({
     setCotero(EMPTY_IMPORT_COTERO);
     revoke(itemsRef.current);
     uploadedRef.current = [];
-    setItems([{ key: nextKey(), draft: emptyDraft(today), filePath: null, pageNumber: null, preview: null, source: "A mano", corrected: {} }]);
+    setItems([{ key: nextKey(), draft: emptyDraft(today), filePath: null, pageNumber: null, preview: null, source: "A mano", corrected: {}, readUnit: null }]);
     setNotes([]);
     setExisting(new Set());
     setOpen(true);
@@ -264,7 +266,7 @@ export function ReceiptImport({
           const preview = URL.createObjectURL(page.blob);
           if (!result.ok) {
             problems.push(`${source}: ${result.error} Complétalo a mano mirando la hoja.`);
-            found.push({ key: nextKey(), draft: emptyDraft(today), filePath: target.path, pageNumber: page.page, preview, source, corrected: {} });
+            found.push({ key: nextKey(), draft: emptyDraft(today), filePath: target.path, pageNumber: page.page, preview, source, corrected: {}, readUnit: null });
             readAny = true;
             fileFailed = true;
             continue;
@@ -287,6 +289,7 @@ export function ReceiptImport({
               preview: n === 0 ? preview : URL.createObjectURL(page.blob),
               source,
               corrected: {},
+              readUnit: result.readUnits[n] ?? null,
             });
           });
         }
@@ -314,7 +317,7 @@ export function ReceiptImport({
       setExisting(new Set());
       // The cotero of the whole import comes from what was read, in file, page and receipt order.
       const resolved = resolveImportCotero(found.map((i) => i.draft), profiles);
-      setCotero({ name: resolved.name, document: resolved.document });
+      setCotero({ name: resolved.name, document: resolved.document, payUnit: resolved.payUnit });
       setOpen(true);
       await refreshExisting(found.map((i) => i.draft));
     } catch (e) {
@@ -457,7 +460,10 @@ export function ReceiptImport({
         onCoteroChange={setCotero}
         onChange={setItems}
         onAddManual={() =>
-          setItems((current) => [...current, { key: nextKey(), draft: emptyDraft(today), filePath: null, pageNumber: null, preview: null, source: "A mano", corrected: {} }])
+          setItems((current) => [
+            ...current,
+            { key: nextKey(), draft: emptyDraft(today), filePath: null, pageNumber: null, preview: null, source: "A mano", corrected: {}, readUnit: null },
+          ])
         }
         onCheckNumber={(draft) => void refreshExisting([draft])}
         onSave={save}

@@ -46,3 +46,19 @@ export function parseCop(raw: string): number | null {
   const value = Number(digits);
   return value > 0 && value <= MAX_PESOS ? value : null;
 }
+
+const BAG_UNIT = /\s*(bultos?|bto?s?|bls?|b)\.?\s*$/i;
+/** More bags than a column holds (and than any receipt could mean). */
+export const MAX_BAGS = 1_000_000;
+
+/**
+ * The bags of a cotero receipt: a whole positive number, with or without its unit ("350", "350 bultos",
+ * "350 Bto", "1.250"). Dots or commas only group thousands, so "12.5" is not a number of bags. `null` when
+ * blank, zero, with decimals or above `MAX_BAGS`.
+ */
+export function parseBags(raw: string): number | null {
+  const text = raw.replace(BAG_UNIT, "").replace(/\s+/g, "");
+  if (!/^(\d+|\d{1,3}([.,]\d{3})+)$/.test(text)) return null;
+  const value = Number(text.replace(/[.,]/g, ""));
+  return value > 0 && value <= MAX_BAGS ? value : null;
+}

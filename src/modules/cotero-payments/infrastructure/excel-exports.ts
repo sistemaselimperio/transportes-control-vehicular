@@ -2,15 +2,20 @@
 import ExcelJS from "exceljs";
 import { formatDisplayDate } from "@/modules/shared/domain/dates";
 import { pesosInWords } from "../domain/number-words";
+import { formatQuantities, PAY_UNIT_LABELS } from "../domain/pay-unit";
 import { formatVehiclePlate } from "../domain/plates";
 import { totalsOfReceipts, type ReceiptRow } from "../domain/receipt-rules";
 import type { SettlementRow } from "../domain/settlement-rows";
 import { PAYMENT_METHOD_LABELS, RECEIPT_STATUS_LABELS } from "../domain/settlement-rules";
 import { formatVoucherDocument } from "../domain/settlement-voucher";
-import { settlementSheetLines } from "../domain/sheet-format";
+import { settlementSheetLines, sheetQuantityTotals } from "../domain/sheet-format";
 
 const PESOS = '"$"#,##0';
 const TONS = "#,##0.000";
+const BAGS = "#,##0";
+/** A settlement line shows its quantity with its own unit: tons or bags. */
+const TONS_LINE = '#,##0.000" t"';
+const BAGS_LINE = '#,##0" bultos"';
 const THIN = { style: "thin", color: { argb: "FF444444" } } as const;
 const BOX = { top: THIN, left: THIN, bottom: THIN, right: THIN } as const;
 
@@ -47,7 +52,7 @@ export async function buildSettlementWorkbook(settlement: SettlementRow, receipt
   header(5, "NIT / C.C.:", settlement.coteroDocument ? formatDocument(settlement.coteroDocument) : "");
 
   const headRow = 7;
-  ["DESCRIPCIÓN", "FECHA", "TONELADAS", "VALOR UNITARIO", "VALOR TOTAL"].forEach((label, i) => {
+  ["DESCRIPCIÓN", "FECHA", "UNIDADES", "VALOR UNITARIO", "VALOR TOTAL"].forEach((label, i) => {
     const cell = sheet.getCell(headRow, i + 1);
     cell.value = label;
     cell.font = { bold: true };
@@ -61,8 +66,8 @@ export async function buildSettlementWorkbook(settlement: SettlementRow, receipt
   lines.forEach((line, i) => {
     const r = first + i;
     sheet.getCell(r, 2).value = line.day;
-    sheet.getCell(r, 3).value = line.tons;
-    sheet.getCell(r, 3).numFmt = TONS;
+    sheet.getCell(r, 3).value = line.quantity;
+    sheet.getCell(r, 3).numFmt = line.unit === "bag" ? BAGS_LINE : TONS_LINE;
     sheet.getCell(r, 4).value = line.unitPrice;
     sheet.getCell(r, 4).numFmt = PESOS;
     sheet.getCell(r, 5).value = line.total;
@@ -77,11 +82,20 @@ export async function buildSettlementWorkbook(settlement: SettlementRow, receipt
   for (let r = first; r <= last; r++) sheet.getCell(r, 1).border = BOX;
 
   const totalRow = last + 1;
-  const tons = Math.round(lines.reduce((sum, l) => sum + l.tons, 0) * 1000) / 1000;
+  const quantities = sheetQuantityTotals(lines);
   const total = lines.reduce((sum, l) => sum + l.total, 0);
   sheet.getCell(totalRow, 1).value = "TOTAL";
-  sheet.getCell(totalRow, 3).value = tons;
-  sheet.getCell(totalRow, 3).numFmt = TONS;
+  // Tons and bags are never added together: a settlement of one unit keeps a number, a mixed one says both.
+  if (quantities.bags === 0) {
+    sheet.getCell(totalRow, 3).value = quantities.tons;
+    sheet.getCell(totalRow, 3).numFmt = TONS_LINE;
+  } else if (quantities.tons === 0) {
+    sheet.getCell(totalRow, 3).value = quantities.bags;
+    sheet.getCell(totalRow, 3).numFmt = BAGS_LINE;
+  } else {
+    sheet.getCell(totalRow, 3).value = formatQuantities(quantities);
+    sheet.getCell(totalRow, 3).alignment = { wrapText: true, horizontal: "right" };
+  }
   sheet.getCell(totalRow, 5).value = total;
   sheet.getCell(totalRow, 5).numFmt = PESOS;
   for (let c = 1; c <= 5; c++) {
@@ -119,7 +133,9 @@ export async function buildReceiptsWorkbook(rows: readonly ReceiptRow[]): Promis
     { header: "Fecha", key: "date", width: 12 },
     { header: "Destino", key: "destination", width: 28 },
     { header: "Remisiones", key: "remissions", width: 22 },
+    { header: "Unidad", key: "unit", width: 11 },
     { header: "Toneladas", key: "tons", width: 12 },
+    { header: "Bultos", key: "bags", width: 10 },
     { header: "Placa", key: "plate", width: 11 },
     { header: "Trailer", key: "trailer", width: 11 },
     { header: "Particular", key: "private", width: 11 },
@@ -142,7 +158,9 @@ export async function buildReceiptsWorkbook(rows: readonly ReceiptRow[]): Promis
       date: formatDisplayDate(r.date),
       destination: r.destination,
       remissions: r.remissions.join(" "),
-      tons: r.tons,
+      unit: PAY_UNIT_LABELS[r.payUnit],
+      tons: r.tons ?? "",
+      bags: r.bags ?? "",
       plate: formatVehiclePlate(r.vehiclePlate),
       trailer: r.trailerPlate ? formatVehiclePlate(r.trailerPlate) : "",
       private: r.privateVehicle ? "Sí" : "No",
@@ -157,10 +175,11 @@ export async function buildReceiptsWorkbook(rows: readonly ReceiptRow[]): Promis
     });
   }
   const totals = totalsOfReceipts(rows);
-  const totalRow = sheet.addRow({ number: "TOTAL", destination: `${totals.count} recibos`, tons: totals.tons, amount: totals.amount });
+  const totalRow = sheet.addRow({ number: "TOTAL", destination: `${totals.count} recibos`, tons: totals.tons, bags: totals.bags, amount: totals.amount });
   totalRow.font = { bold: true };
 
   sheet.getColumn("tons").numFmt = TONS;
+  sheet.getColumn("bags").numFmt = BAGS;
   sheet.getColumn("amount").numFmt = PESOS;
   sheet.getColumn("expected").numFmt = PESOS;
   sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: sheet.columnCount } };

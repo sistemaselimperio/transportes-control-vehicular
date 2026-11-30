@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseCop, parseTons } from "./parse-values";
+import { parseBags, parseCop, parseTons } from "./parse-values";
 
 describe("parseTons", () => {
   it("reads tons with a decimal point or comma", () => {
@@ -61,5 +61,34 @@ describe("parseCop", () => {
 
   it("is null above the storable maximum", () => {
     expect(parseCop("99999999999999")).toBeNull();
+  });
+});
+
+describe("parseBags", () => {
+  it("reads a whole number of bags with or without a unit", () => {
+    expect(parseBags("350")).toBe(350);
+    expect(parseBags("350 bultos")).toBe(350);
+    expect(parseBags("350 Bto")).toBe(350);
+    expect(parseBags("350 B")).toBe(350);
+    expect(parseBags(" 1 bulto ")).toBe(1);
+  });
+
+  it("reads dots and commas as thousand separators", () => {
+    expect(parseBags("1.250")).toBe(1250);
+    expect(parseBags("1,250 bultos")).toBe(1250);
+  });
+
+  it("is null for blank, zero, decimals or text", () => {
+    expect(parseBags("")).toBeNull();
+    expect(parseBags("0")).toBeNull();
+    expect(parseBags("12.5")).toBeNull();
+    expect(parseBags("12,50")).toBeNull();
+    expect(parseBags("abc")).toBeNull();
+    expect(parseBags("bultos")).toBeNull();
+    expect(parseBags("-5")).toBeNull();
+  });
+
+  it("is null above what a column holds", () => {
+    expect(parseBags("99999999999")).toBeNull();
   });
 });

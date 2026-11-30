@@ -12,14 +12,14 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { cn } from "@/lib/utils";
 import { ConfirmDeleteDialog } from "@/modules/petty-cash/ui/confirm-delete-dialog";
-import { formatDecimal } from "@/modules/shared/domain/decimal";
 import { deleteReceiptAction } from "../application/cotero-actions";
 import { receiptFiltersToParams } from "../application/export-filters";
 import { summarizeCoteros } from "../domain/cotero-summary";
 import type { FleetCandidates } from "../domain/fleet-matching";
+import { formatQuantities } from "../domain/pay-unit";
 import { filterSettlements } from "../domain/settlement-filter";
 import { filterReceipts, NO_RECEIPT_FILTERS, totalsOfReceipts, type ReceiptFilters, type ReceiptRow } from "../domain/receipt-rules";
-import type { CoteroProfileRow, SettlementRow, TariffRow } from "../domain/settlement-rows";
+import type { BagTariffRow, CoteroProfileRow, SettlementRow, TariffRow } from "../domain/settlement-rows";
 import { RECEIPT_STATUS_LABELS, type ReceiptStatus } from "../domain/settlement-rules";
 import { CoteroList } from "./cotero-list";
 import { CoteroPanel } from "./cotero-panel";
@@ -46,6 +46,7 @@ export function CoteroPaymentsView({
   receipts,
   settlements,
   tariffs,
+  bagTariffs,
   profiles,
   fleet,
   today,
@@ -53,6 +54,7 @@ export function CoteroPaymentsView({
   receipts: readonly ReceiptRow[];
   settlements: readonly SettlementRow[];
   tariffs: readonly TariffRow[];
+  bagTariffs: readonly BagTariffRow[];
   profiles: readonly CoteroProfileRow[];
   /** The active vehicles and drivers a receipt may name, read on the server. */
   fleet: FleetCandidates;
@@ -74,6 +76,7 @@ export function CoteroPaymentsView({
   const { message, flash } = useFlashMessage();
   const fleetControl = useFleet(fleet);
 
+  const allTariffs = useMemo(() => ({ perTon: tariffs, perBag: bagTariffs }), [tariffs, bagTariffs]);
   const shown = useMemo(() => filterReceipts(receipts, filters), [receipts, filters]);
   const totals = useMemo(() => totalsOfReceipts(shown), [shown]);
   const coteros = useMemo(() => summarizeCoteros(shown), [shown]);
@@ -103,7 +106,7 @@ export function CoteroPaymentsView({
         actions={
           <>
             <ReceiptImport
-              tariffs={tariffs}
+              tariffs={allTariffs}
               profiles={profiles}
               today={today}
               fleet={fleetControl}
@@ -168,7 +171,7 @@ export function CoteroPaymentsView({
         items={[
           { key: "recibos", label: "Recibos", count: receipts.length },
           { key: "liquidaciones", label: "Liquidaciones", count: settlements.length },
-          { key: "tarifas", label: "Tarifas", count: tariffs.length },
+          { key: "tarifas", label: "Tarifas", count: tariffs.length + bagTariffs.length },
         ]}
       />
 
@@ -256,7 +259,7 @@ export function CoteroPaymentsView({
           <>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="num text-sm text-muted-foreground" aria-live="polite">
-                {totals.count} de {receipts.length} recibos · {formatDecimal(totals.tons, 3)} t · {formatCop(totals.amount)}
+                {totals.count} de {receipts.length} recibos · {formatQuantities(totals)} · {formatCop(totals.amount)}
               </p>
               <a href={exportHref} className={cn(buttonVariants({ variant: "outline" }), "h-11 px-4 md:h-9")}>
                 <Download aria-hidden />
@@ -276,13 +279,15 @@ export function CoteroPaymentsView({
           />
         )}
 
-        {tab === "tarifas" && <TariffPanel tariffs={tariffs} today={today} onDone={flash} />}
+        {tab === "tarifas" && <TariffPanel tariffs={tariffs} bagTariffs={bagTariffs} today={today} onDone={flash} />}
       </div>
 
       <FlashMessage message={message} />
 
       <CoteroPanel
         cotero={openSummary}
+        payUnit={profiles.find((p) => p.key === openSummary?.key)?.payUnit ?? "ton"}
+        onFlash={flash}
         onClose={() => setOpenCotero(null)}
         onEdit={setEditing}
         onDelete={setDeleting}

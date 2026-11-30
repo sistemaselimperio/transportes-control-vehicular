@@ -2,9 +2,10 @@
  * Commands of the cotero payments: receipts, tariffs and settlements. Rules live in the domain; this
  * layer validates what arrives, talks to the ports and turns a refusal into a `CoteroError`.
  */
-import { normalizeDocument } from "../domain/cotero-identity";
+import { canonicalName, normalizeDocument } from "../domain/cotero-identity";
 import { describeFleetIssue, resolveFleetRefs, type FleetCandidates } from "../domain/fleet-matching";
 import { MAX_PESOS } from "../domain/parse-values";
+import type { PayUnit } from "../domain/pay-unit";
 import {
   DRAFT_FIELD_LABELS,
   duplicateNumbers,
@@ -24,8 +25,8 @@ import {
   type ReceiptStatus,
   type SettlementStatus,
 } from "../domain/settlement-rules";
-import { receiptFigures, type ReceiptFigures, type Tariff } from "../domain/tariff";
-import type { PayInput, ReceiptBatchItem, SettlementInput, TariffInput } from "./cotero-schemas";
+import { receiptFigures, type ReceiptFigures, type Tariffs } from "../domain/tariff";
+import type { BagTariffInput, CoteroPayUnitInput, PayInput, ReceiptBatchItem, SettlementInput, TariffInput } from "./cotero-schemas";
 
 /** A receipt as the repository stores it: the normalized values, the tariff snapshot and the original file. */
 export interface NewReceipt extends ReceiptValues, ReceiptFigures {
@@ -68,17 +69,27 @@ export interface CoteroProfileValues {
   document: string | null;
   paymentMethod: PaymentMethod | null;
   paymentAccount: string | null;
+  /** What the cotero is paid by; left out, a stored profile keeps its own (a new one starts per ton). */
+  payUnit?: PayUnit;
 }
 
 export interface CoteroPorts {
-  listTariffs(): Promise<Tariff[]>;
+  listTariffs(): Promise<Tariffs>;
   /** The active fleet (not sold vehicles, not inactive drivers) a receipt may name. */
   loadFleet(): Promise<FleetCandidates>;
   /** Which of `numbers` are already stored, ignoring receipt `exceptId`. */
   findExistingNumbers(numbers: string[], exceptId?: number): Promise<string[]>;
   /** All or nothing. Returns the new ids, in the order of `rows`. */
   insertReceipts(userId: string, rows: NewReceipt[]): Promise<number[]>;
-  findReceipt(id: number): Promise<{ id: number; status: ReceiptStatus; filePath: string | null; pageNumber: number | null; settlementId: number | null } | null>;
+  findReceipt(id: number): Promise<{
+    id: number;
+    status: ReceiptStatus;
+    /** The unit the receipt was saved with: an edit keeps it. */
+    payUnit: PayUnit;
+    filePath: string | null;
+    pageNumber: number | null;
+    settlementId: number | null;
+  } | null>;
   updateReceipt(id: number, row: NewReceipt): Promise<void>;
   /**
    * In one transaction deletes the receipt in any status. When it belonged to a settlement, that settlement's
@@ -88,6 +99,7 @@ export interface CoteroPorts {
   deleteReceipt(id: number): Promise<{ removedProofPath: string | null } | null>;
   countReceiptsWithFile(path: string): Promise<number>;
   insertTariff(userId: string, tariff: TariffInput): Promise<void>;
+  insertBagTariff(userId: string, tariff: BagTariffInput): Promise<void>;
   findReceiptsForSettlement(ids: number[]): Promise<SettlementCandidate[]>;
   upsertProfile(profile: CoteroProfileValues): Promise<void>;
   /**
@@ -151,13 +163,34 @@ export function createCoteroCommands(ports: CoteroPorts, storage: CoteroStorage)
 
   const toNewReceipt = (
     values: ReceiptValues & Pick<NewReceipt, "vehicleId" | "trailerId" | "driverId">,
-    tariffs: readonly Tariff[],
+    tariffs: Tariffs,
     file: { filePath: string | null; pageNumber: number | null },
   ): NewReceipt => ({
     ...values,
     ...receiptFigures(values, tariffs),
     ...file,
   });
+
+  /**
+   * The unit the saved receipts were paid by becomes the one of their cotero (the last receipt of each wins).
+   * The receipts are already stored: a profile that cannot be written is logged, never an error for the user.
+   */
+  async function rememberPayUnits(saved: readonly ReceiptValues[]): Promise<void> {
+    const byCotero = new Map<string, CoteroProfileValues>();
+    for (const v of saved) {
+      byCotero.set(v.coteroKey, {
+        key: v.coteroKey,
+        name: v.coteroName,
+        document: v.coteroDocument,
+        paymentMethod: null,
+        paymentAccount: null,
+        payUnit: v.payUnit,
+      });
+    }
+    for (const profile of byCotero.values()) {
+      await ports.upsertProfile(profile).catch((err) => console.error("cotero profile pay unit failed", err));
+    }
+  }
 
   /** Removes a settlement's proof file once no settlement points at it; a storage failure never undoes the deletion. */
   async function removeUnreferencedProof(path: string | null): Promise<void> {
@@ -183,15 +216,19 @@ export function createCoteroCommands(ports: CoteroPorts, storage: CoteroStorage)
         userId,
         valuesList.map((values, i) => toNewReceipt(values, tariffs, { filePath: items[i].filePath, pageNumber: items[i].pageNumber })),
       );
+      await rememberPayUnits(valuesList);
       return { count: items.length, ids };
     },
 
-    /** Only a pending receipt; its file and page stay. The tariff snapshot is taken again for its (new) date. */
+    /**
+     * Only a pending receipt; its file and page stay, and so does the unit it was saved with (whatever the
+     * form says). The tariff snapshot is taken again for its (new) date.
+     */
     async updateReceipt(id: number, draft: ReceiptDraft): Promise<void> {
       const current = await ports.findReceipt(id);
       if (!current) throw new CoteroError(RECEIPT_GONE);
       assertCanEditReceipt(current.status);
-      const values = withFleet(parseOrThrow(draft, "Recibo"), await ports.loadFleet(), "Recibo");
+      const values = withFleet(parseOrThrow({ ...draft, payUnit: current.payUnit }, "Recibo"), await ports.loadFleet(), "Recibo");
       const [existing] = await ports.findExistingNumbers([values.receiptNumber], id);
       if (existing !== undefined) throw new CoteroError(alreadyRegistered(existing));
       const row = toNewReceipt(values, await ports.listTariffs(), { filePath: current.filePath, pageNumber: current.pageNumber });
@@ -215,6 +252,24 @@ export function createCoteroCommands(ports: CoteroPorts, storage: CoteroStorage)
 
     async createTariff(userId: string, tariff: TariffInput): Promise<void> {
       await ports.insertTariff(userId, tariff);
+    },
+
+    async createBagTariff(userId: string, tariff: BagTariffInput): Promise<void> {
+      await ports.insertBagTariff(userId, tariff);
+    },
+
+    /** What a cotero is paid by from now on; receipts already saved keep the unit they were saved with. */
+    async setCoteroPayUnit(input: CoteroPayUnitInput): Promise<void> {
+      const name = canonicalName(input.name);
+      if (name === "") throw new CoteroError("Falta el nombre del cotero.");
+      await ports.upsertProfile({
+        key: input.coteroKey,
+        name,
+        document: normalizeDocument(input.document),
+        paymentMethod: null,
+        paymentAccount: null,
+        payUnit: input.payUnit,
+      });
     },
 
     /** Settles and pays the chosen pending receipts of one cotero; remembers the cotero's cédula and payment details. */

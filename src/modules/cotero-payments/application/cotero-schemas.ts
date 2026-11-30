@@ -3,6 +3,7 @@ import { z } from "zod";
 import { dateField } from "@/modules/vehicles/application/vehicle-action-schemas";
 import { parseCop } from "../domain/parse-values";
 import { isProofPath, isReceiptFilePath } from "../domain/receipt-files";
+import { PAY_UNITS } from "../domain/pay-unit";
 import { PAYMENT_METHODS } from "../domain/settlement-rules";
 
 const text = (max: number, label: string) =>
@@ -20,6 +21,8 @@ export const receiptDraftSchema = z.object({
   destination: text(200, "El destino"),
   remissions: text(300, "Las remisiones"),
   tons: text(30, "Las toneladas"),
+  bags: text(30, "Los bultos"),
+  payUnit: z.enum(PAY_UNITS).default("ton"),
   vehiclePlate: text(20, "La placa"),
   trailerPlate: text(20, "La placa del trailer"),
   coteroName: text(120, "El nombre del cotero"),
@@ -65,6 +68,30 @@ export const tariffSchema = z.object({
 });
 
 export type TariffInput = z.infer<typeof tariffSchema>;
+
+const BAG_PRICE_INVALID = "Ingresa el valor por bulto en pesos.";
+
+export const bagTariffSchema = z.object({
+  validFrom: dateField("La fecha desde la que rige"),
+  pricePerBag: z
+    .string(BAG_PRICE_INVALID)
+    .default("")
+    .transform((v) => parseCop(v))
+    .refine((v): v is number => v !== null, BAG_PRICE_INVALID)
+    .transform((v) => v as number),
+});
+
+export type BagTariffInput = z.infer<typeof bagTariffSchema>;
+
+/** What a cotero is paid by; the name and cédula are only used when the cotero has no profile yet. */
+export const coteroPayUnitSchema = z.object({
+  coteroKey: z.string().min(1, "Elige el cotero.").max(200),
+  name: z.string().min(1, "Falta el nombre del cotero.").max(120),
+  document: z.string().max(30).default(""),
+  payUnit: z.enum(PAY_UNITS, "Elige cómo cobra el cotero."),
+});
+
+export type CoteroPayUnitInput = z.infer<typeof coteroPayUnitSchema>;
 
 const paymentMethod = z.enum(PAYMENT_METHODS, "Elige cómo se paga.");
 

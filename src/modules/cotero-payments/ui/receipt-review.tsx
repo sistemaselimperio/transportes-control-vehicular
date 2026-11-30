@@ -14,6 +14,7 @@ import {
   Plus,
   RotateCw,
   Trash2,
+  TriangleAlert,
   X,
 } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -24,12 +25,14 @@ import { cn } from "@/lib/utils";
 import { formatDisplayDate } from "@/modules/shared/domain/dates";
 import { isFarFromToday } from "../domain/date-distance";
 import type { CorrectedFields, FleetField } from "../domain/fleet-matching";
-import { applyImportCotero, importCoteroIssues, importDateRange, type ImportCotero } from "../domain/import-cotero";
+import { applyImportCotero, importCoteroIssues, importDateRange, readUnitWarning, type ImportCotero } from "../domain/import-cotero";
+import type { PayUnit } from "../domain/pay-unit";
 import { draftIssues, duplicateNumbers, type ReceiptDraft } from "../domain/receipt-rules";
 import { normalizeReceiptNumber } from "../domain/receipt-number";
-import type { Tariff } from "../domain/tariff";
+import type { Tariffs } from "../domain/tariff";
 import { BADGE, DuplicateBadge, KnownCoteroBadge, MismatchBadge } from "./badges";
 import { formatCop } from "./format";
+import { PayUnitToggle } from "./pay-unit-toggle";
 import { ReceiptFields } from "./receipt-fields";
 import type { FleetControl } from "./use-fleet";
 
@@ -45,6 +48,8 @@ export interface ReviewItem {
   source: string;
   /** The plates and driver the fleet corrected, with what the AI had read; an entry goes when that field is edited. */
   corrected: CorrectedFields;
+  /** The unit the sheet's total box showed (null: no unit word, or typed by hand); the import's header decides what is saved. */
+  readUnit: PayUnit | null;
 }
 
 const FLEET_FIELDS: readonly FleetField[] = ["vehiclePlate", "trailerPlate", "driverName"];
@@ -96,7 +101,7 @@ export function ReceiptReview({
   items: readonly ReviewItem[];
   /** Normalized numbers already stored. */
   existingNumbers: ReadonlySet<string>;
-  tariffs: readonly Tariff[];
+  tariffs: Tariffs;
   fleet: FleetControl;
   /** Things that went wrong while reading (a file or a page that could not be read). */
   notes: readonly string[];
@@ -203,6 +208,7 @@ export function ReceiptReview({
 
   const toFix = review ? review.issues.length + (review.duplicate ? 1 : 0) : 0;
   const farDate = item ? isFarFromToday(item.draft.date, today) : false;
+  const unitWarning = item ? readUnitWarning(item.readUnit, cotero.payUnit) : null;
 
   return (
     <Dialog.Root open={open} onOpenChange={(next) => !next && !saving && onCancel()}>
@@ -255,6 +261,12 @@ export function ReceiptReview({
                   value={cotero.document}
                   onChange={(e) => onCoteroChange({ ...cotero, document: e.target.value })}
                 />
+              </div>
+              <div className="space-y-1">
+                <span id="review-cotero-unit-label" className="block text-xs text-muted-foreground">
+                  Cobra por
+                </span>
+                <PayUnitToggle value={cotero.payUnit} onChange={(payUnit) => onCoteroChange({ ...cotero, payUnit })} label="Cobra por" />
               </div>
               <p className="num pb-2 text-sm whitespace-nowrap text-muted-foreground" aria-live="polite">
                 {summary}
@@ -427,6 +439,21 @@ export function ReceiptReview({
                     </Button>
                   </div>
 
+                  {unitWarning && (
+                    <div role="status" className="mx-4 mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-warn px-3 py-2 text-sm text-warn-foreground">
+                      <TriangleAlert className="size-4 shrink-0" aria-hidden />
+                      <span className="min-w-0 flex-1">{unitWarning.message}</span>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="h-11 shrink-0 px-3 md:h-8"
+                        onClick={() => onCoteroChange({ ...cotero, payUnit: unitWarning.switchTo })}
+                      >
+                        {unitWarning.switchLabel}
+                      </Button>
+                    </div>
+                  )}
+
                   <div
                     id={FORM_ID}
                     key={item.key}
@@ -434,7 +461,7 @@ export function ReceiptReview({
                     onBlur={(e) => e.target instanceof HTMLInputElement && e.target.name === "receiptNumber" && onCheckNumber(item.draft)}
                   >
                     <ReceiptFields
-                      draft={item.draft}
+                      draft={{ ...item.draft, payUnit: cotero.payUnit }}
                       onChange={update}
                       issues={review.issues}
                       idPrefix={`review-${item.key}`}

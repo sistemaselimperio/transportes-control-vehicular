@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  EXTRACTION_PROMPT,
   extractionSchema,
   extractReceiptDrafts,
   ExtractionFailedError,
@@ -9,6 +10,15 @@ import {
   type ReceiptExtractor,
 } from "./receipt-extractor";
 import { CoteroError } from "../domain/settlement-rules";
+
+describe("EXTRACTION_PROMPT", () => {
+  it("tells the model to return bags as bags, with unit bag, and never to convert them to tons", () => {
+    expect(EXTRACTION_PROMPT).toMatch(/bultos/i);
+    expect(EXTRACTION_PROMPT).toMatch(/"unit"/);
+    expect(EXTRACTION_PROMPT).toMatch(/"bags"/);
+    expect(EXTRACTION_PROMPT).toMatch(/nunca[\s\S]*convier/i);
+  });
+});
 
 const extracted = (over: Partial<ExtractedReceipt> = {}): ExtractedReceipt => ({
   receiptNumber: "T 0248",
@@ -22,6 +32,8 @@ const extracted = (over: Partial<ExtractedReceipt> = {}): ExtractedReceipt => ({
   coteroDocument: "1056507092",
   driverName: "Pedro Gomez",
   amount: 325498,
+  bags: null,
+  unit: null,
   ...over,
 });
 
@@ -33,6 +45,16 @@ describe("extractionSchema", () => {
       ],
     });
     expect(parsed.receipts).toHaveLength(1);
+  });
+
+  it("accepts the unit and the bags the model read", () => {
+    const parsed = extractionSchema.parse({ receipts: [{ ...extracted(), tons: null, bags: 350, unit: "bag" }] });
+    expect(parsed.receipts[0]).toMatchObject({ bags: 350, unit: "bag" });
+  });
+
+  it("rejects a unit that is neither tons nor bags, and fractional bags", () => {
+    expect(extractionSchema.safeParse({ receipts: [{ ...extracted(), unit: "kg" }] }).success).toBe(false);
+    expect(extractionSchema.safeParse({ receipts: [{ ...extracted(), bags: 3.5 }] }).success).toBe(false);
   });
 
   it("rejects an answer of the wrong shape", () => {
@@ -49,6 +71,8 @@ describe("toDraft", () => {
       destination: "Finca La Esperanza",
       remissions: "44092 440493-440491",
       tons: "33.213",
+      bags: "",
+      payUnit: "ton",
       vehiclePlate: "ABC 123",
       trailerPlate: "R 21396",
       coteroName: "Juan Perez",
@@ -66,6 +90,16 @@ describe("toDraft", () => {
     expect(draft).toMatchObject({ receiptNumber: "", date: "", tons: "", amount: "", coteroName: "", vehiclePlate: "", remissions: "" });
   });
 
+  it("reads a sheet in bags: the count goes to the bags, never converted to tons", () => {
+    const draft = toDraft(extracted({ tons: null, bags: 350, unit: "bag" }));
+    expect(draft).toMatchObject({ payUnit: "bag", bags: "350", tons: "" });
+  });
+
+  it("keeps the unit as ton when the box says tons or no unit at all", () => {
+    expect(toDraft(extracted({ unit: "ton" })).payUnit).toBe("ton");
+    expect(toDraft(extracted({ unit: null })).payUnit).toBe("ton");
+  });
+
   it("drops a date that is not a real day", () => {
     expect(toDraft(extracted({ date: "99/99/2026" })).date).toBe("");
   });
@@ -76,8 +110,18 @@ describe("extractReceiptDrafts", () => {
 
   it("returns one draft per receipt found", async () => {
     const extractor: ReceiptExtractor = { extract: vi.fn(async () => ({ receipts: [extracted(), extracted({ receiptNumber: "T 428" })] })) };
-    const drafts = await extractReceiptDrafts(extractor, image);
+    const { drafts } = await extractReceiptDrafts(extractor, image);
     expect(drafts.map((d) => d.receiptNumber)).toEqual(["T 0248", "T 428"]);
+  });
+
+  it("returns, apart, the unit each sheet showed (null when its box had no unit word)", async () => {
+    const extractor: ReceiptExtractor = {
+      extract: vi.fn(async () => ({
+        receipts: [extracted({ unit: "bag", tons: null, bags: 350 }), extracted({ unit: "ton" }), extracted({ unit: null })],
+      })),
+    };
+    const { readUnits } = await extractReceiptDrafts(extractor, image);
+    expect(readUnits).toEqual(["bag", "ton", null]);
   });
 
   it("says the AI is not set up", async () => {

@@ -10,7 +10,7 @@ import {
   type ReceiptRow,
 } from "./receipt-rules";
 
-const TARIFFS = [{ validFrom: "2026-01-01", pricePerTon: 9800 }];
+const TARIFFS = { perTon: [{ validFrom: "2026-01-01", pricePerTon: 9800 }], perBag: [{ validFrom: "2026-01-01", pricePerBag: 450 }] };
 
 const draft = (over: Partial<ReceiptDraft> = {}): ReceiptDraft => ({
   receiptNumber: "T 0248",
@@ -18,6 +18,8 @@ const draft = (over: Partial<ReceiptDraft> = {}): ReceiptDraft => ({
   destination: "Finca La Esperanza",
   remissions: "44092 une 440493-440491",
   tons: "33.213",
+  bags: "",
+  payUnit: "ton",
   vehiclePlate: "abc 123",
   trailerPlate: "R 21396",
   coteroName: "  Juan   Perez ",
@@ -38,6 +40,8 @@ describe("parseDraft", () => {
       destination: "Finca La Esperanza",
       remissions: ["44092", "440493-440491"],
       tons: 33.213,
+      bags: null,
+      payUnit: "ton",
       vehiclePlate: "ABC123",
       trailerPlate: "R21396",
       coteroName: "Juan Perez",
@@ -124,6 +128,37 @@ describe("parseDraft", () => {
   it("reads kilograms as tons", () => {
     expect(parseDraft(draft({ tons: "12.880 Kg" })).values?.tons).toBe(12.88);
   });
+
+  it("ignores the bags of a ton receipt", () => {
+    const result = parseDraft(draft({ bags: "abc" }));
+    expect(result.issues).toEqual([]);
+    expect(result.values).toMatchObject({ payUnit: "ton", tons: 33.213, bags: null });
+  });
+
+  describe("paid per bag", () => {
+    const bagDraft = (over: Partial<ReceiptDraft> = {}) => draft({ payUnit: "bag", bags: "350 bultos", tons: "", ...over });
+
+    it("requires the bags and not the tons", () => {
+      const result = parseDraft(bagDraft());
+      expect(result.issues).toEqual([]);
+      expect(result.values).toMatchObject({ payUnit: "bag", bags: 350, tons: null });
+      expect(parseDraft(bagDraft({ bags: "" })).issues).toEqual([{ field: "bags", kind: "missing" }]);
+    });
+
+    it("reads thousands and refuses decimals", () => {
+      expect(parseDraft(bagDraft({ bags: "1.250" })).values?.bags).toBe(1250);
+      expect(parseDraft(bagDraft({ bags: "12.5" })).issues).toEqual([{ field: "bags", kind: "invalid" }]);
+    });
+
+    it("keeps the tons when they are given, and never derives them", () => {
+      expect(parseDraft(bagDraft({ tons: "17.5" })).values).toMatchObject({ bags: 350, tons: 17.5 });
+      expect(parseDraft(bagDraft()).values?.tons).toBeNull();
+    });
+
+    it("refuses tons that are written but unreadable", () => {
+      expect(parseDraft(bagDraft({ tons: "abc" })).issues).toEqual([{ field: "tons", kind: "invalid" }]);
+    });
+  });
 });
 
 describe("duplicateNumbers", () => {
@@ -163,6 +198,16 @@ describe("draftIssues", () => {
     expect(high.expectedAmount).toBeGreaterThan(0);
     expect(high.expectedAmount).not.toBe(500000);
     expect(fine.expectedAmount).toBeNull();
+  });
+
+  it("prices a bag receipt with the per-bag tariff", () => {
+    const bag = { payUnit: "bag" as const, bags: "350", tons: "" };
+    const context = { existingNumbers: none, batchDuplicates: none, tariffs: TARIFFS };
+    expect(draftIssues(draft({ ...bag, amount: "157500" }), context)).toMatchObject({ mismatch: false, expectedAmount: null, blocked: false });
+    const off = draftIssues(draft({ ...bag, amount: "300000" }), context);
+    expect(off.mismatch).toBe(true);
+    expect(off.expectedAmount).toBe(157500);
+    expect(draftIssues(draft({ ...bag, bags: "" }), context).blocked).toBe(true);
   });
 
   it("blocks saving on missing fields and on duplicates, never on a mismatch alone", () => {
@@ -216,7 +261,9 @@ const row = (over: Partial<ReceiptRow>): ReceiptRow => ({
   date: "2026-11-01",
   destination: "Finca La Esperanza",
   remissions: [],
+  payUnit: "ton",
   tons: 10,
+  bags: null,
   vehiclePlate: "ABC123",
   trailerPlate: null,
   coteroKey: "doc:111111",
@@ -225,6 +272,7 @@ const row = (over: Partial<ReceiptRow>): ReceiptRow => ({
   driverName: "Pedro",
   amount: 98000,
   tariffPerTon: 9800,
+  tariffPerBag: null,
   expectedAmount: 98000,
   amountMismatch: false,
   filePath: null,
@@ -281,10 +329,19 @@ describe("filterReceipts", () => {
 describe("totalsOfReceipts", () => {
   it("adds the count, the tons and the amount", () => {
     const totals = totalsOfReceipts([row({ tons: 10.5, amount: 100 }), row({ tons: 0.25, amount: 50 })]);
-    expect(totals).toEqual({ count: 2, tons: 10.75, amount: 150 });
+    expect(totals).toEqual({ count: 2, tons: 10.75, bags: 0, amount: 150 });
+  });
+
+  it("adds tons and bags apart, whatever the unit of each receipt", () => {
+    const totals = totalsOfReceipts([
+      row({ tons: 10, amount: 100 }),
+      row({ payUnit: "bag", tons: null, bags: 350, amount: 50 }),
+      row({ payUnit: "bag", tons: 2.5, bags: 900, amount: 70 }),
+    ]);
+    expect(totals).toEqual({ count: 3, tons: 12.5, bags: 1250, amount: 220 });
   });
 
   it("is zero without receipts", () => {
-    expect(totalsOfReceipts([])).toEqual({ count: 0, tons: 0, amount: 0 });
+    expect(totalsOfReceipts([])).toEqual({ count: 0, tons: 0, bags: 0, amount: 0 });
   });
 });

@@ -351,6 +351,13 @@
       "when": 1797360000000,
       "tag": "0049_glossy_makkari",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1797446400000,
+      "tag": "0050_glorious_talkback",
+      "breakpoints": true
     }
   ]
 }

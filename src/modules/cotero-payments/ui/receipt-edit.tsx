@@ -16,7 +16,10 @@ function draftOf(row: ReceiptRow): ReceiptDraft {
     date: row.date,
     destination: row.destination,
     remissions: row.remissions.join(" "),
-    tons: String(row.tons),
+    tons: row.tons === null ? "" : String(row.tons),
+    bags: row.bags === null ? "" : String(row.bags),
+    // The unit the receipt was saved with, not the cotero's current one.
+    payUnit: row.payUnit,
     vehiclePlate: formatVehiclePlate(row.vehiclePlate),
     trailerPlate: row.trailerPlate ? formatVehiclePlate(row.trailerPlate) : "",
     coteroName: row.coteroName,

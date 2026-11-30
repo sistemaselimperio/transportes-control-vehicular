@@ -6,9 +6,9 @@ import { ActionForm } from "@/components/app/action-form";
 import { SlideOver } from "@/components/app/slide-over";
 import { Button } from "@/components/ui/button";
 import { formatDisplayDate } from "@/modules/shared/domain/dates";
-import { formatDecimal } from "@/modules/shared/domain/decimal";
 import { ConfirmDeleteDialog } from "@/modules/petty-cash/ui/confirm-delete-dialog";
 import { annulSettlementAction, deleteSettlementAction } from "../application/cotero-actions";
+import { receiptQuantity } from "../domain/pay-unit";
 import { formatVehiclePlate } from "../domain/plates";
 import type { ReceiptRow } from "../domain/receipt-rules";
 import type { SettlementRow } from "../domain/settlement-rows";
@@ -74,7 +74,7 @@ export function SettlementList({
                     {own.map((r) => (
                       <li key={r.id} className="num flex items-baseline justify-between gap-3 px-2.5 py-1.5">
                         <span className="min-w-0">
-                          <span className="font-semibold">{r.receiptNumber}</span> · {formatDisplayDate(r.date)} · {formatVehiclePlate(r.vehiclePlate)} · {formatDecimal(r.tons, 3)} t
+                          <span className="font-semibold">{r.receiptNumber}</span> · {formatDisplayDate(r.date)} · {formatVehiclePlate(r.vehiclePlate)} · {receiptQuantity(r).main}
                         </span>
                         <span className="shrink-0 font-semibold">{formatCop(r.amount)}</span>
                       </li>

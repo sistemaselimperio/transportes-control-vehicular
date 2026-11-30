@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { FleetCandidates } from "../domain/fleet-matching";
+import type { PayUnit } from "../domain/pay-unit";
 import { CoteroError } from "../domain/settlement-rules";
 import { createCoteroCommands, type CoteroPorts, type CoteroStorage, type SettlementCandidate } from "./cotero-commands";
 import type { ReceiptBatchItem } from "./cotero-schemas";
@@ -13,6 +14,8 @@ const item = (over: Partial<ReceiptBatchItem> = {}): ReceiptBatchItem => ({
   destination: "Finca La Esperanza",
   remissions: "44092",
   tons: "33.213",
+  bags: "",
+  payUnit: "ton",
   vehiclePlate: "ABC-123",
   trailerPlate: "",
   coteroName: "Juan Perez",
@@ -47,14 +50,15 @@ const FLEET: FleetCandidates = {
 function ports(over: Partial<CoteroPorts> = {}): CoteroPorts {
   return {
     loadFleet: vi.fn(async () => FLEET),
-    listTariffs: vi.fn(async () => [{ validFrom: "2026-01-01", pricePerTon: 9800 }]),
+    listTariffs: vi.fn(async () => ({ perTon: [{ validFrom: "2026-01-01", pricePerTon: 9800 }], perBag: [{ validFrom: "2026-01-01", pricePerBag: 450 }] })),
     findExistingNumbers: vi.fn(async () => [] as string[]),
     insertReceipts: vi.fn(async (_userId: string, rows: unknown[]) => rows.map((_, i) => 100 + i)),
-    findReceipt: vi.fn(async () => ({ id: 5, status: "pending" as const, filePath: `recibos/2026/11/${UUID}.jpg` as string | null, pageNumber: 2 as number | null, settlementId: null as number | null })),
+    findReceipt: vi.fn(async () => ({ id: 5, status: "pending" as const, payUnit: "ton" as PayUnit, filePath: `recibos/2026/11/${UUID}.jpg` as string | null, pageNumber: 2 as number | null, settlementId: null as number | null })),
     updateReceipt: vi.fn(async () => undefined),
     deleteReceipt: vi.fn(async () => ({ removedProofPath: null }) as { removedProofPath: string | null } | null),
     countReceiptsWithFile: vi.fn(async () => 0),
     insertTariff: vi.fn(async () => undefined),
+    insertBagTariff: vi.fn(async () => undefined),
     findReceiptsForSettlement: vi.fn(async () => [candidate({ id: 1 }), candidate({ id: 2, amount: 50000 })]),
     upsertProfile: vi.fn(async () => undefined),
     createSettlement: vi.fn(async () => ({ id: 70, number: 7 }) as { id: number; number: number } | null),
@@ -167,9 +171,72 @@ describe("createReceipts", () => {
   });
 
   it("stores no tariff snapshot when none applies", async () => {
-    const p = ports({ listTariffs: vi.fn(async () => []) });
+    const p = ports({ listTariffs: vi.fn(async () => ({ perTon: [], perBag: [] })) });
     await createCoteroCommands(p, storage()).createReceipts(USER, [item()]);
     expect(p.insertReceipts).toHaveBeenCalledWith(USER, [expect.objectContaining({ tariffPerTon: null, expectedAmount: null, amountMismatch: false })]);
+  });
+
+  describe("paid per bag", () => {
+    const bagItem = (over: Partial<ReceiptBatchItem> = {}) => item({ payUnit: "bag", bags: "350 bultos", tons: "", amount: "157500", ...over });
+
+    it("stores the bags, the unit and the per-bag tariff snapshot, with no tons", async () => {
+      const p = ports();
+      await createCoteroCommands(p, storage()).createReceipts(USER, [bagItem()]);
+      expect(p.insertReceipts).toHaveBeenCalledWith(USER, [
+        expect.objectContaining({ payUnit: "bag", bags: 350, tons: null, tariffPerTon: null, tariffPerBag: 450, expectedAmount: 157500, amountMismatch: false }),
+      ]);
+    });
+
+    it("keeps the tons when they are given and flags an amount far from bags times the tariff", async () => {
+      const p = ports();
+      await createCoteroCommands(p, storage()).createReceipts(USER, [bagItem({ tons: "17.5", amount: "300000" })]);
+      expect(p.insertReceipts).toHaveBeenCalledWith(USER, [expect.objectContaining({ bags: 350, tons: 17.5, amountMismatch: true })]);
+    });
+
+    it("refuses a bag receipt without bags, naming the field", async () => {
+      const p = ports();
+      await expect(createCoteroCommands(p, storage()).createReceipts(USER, [bagItem({ bags: "" })])).rejects.toThrow(/Recibo 1.*falta Bultos/);
+      expect(p.insertReceipts).not.toHaveBeenCalled();
+    });
+
+    it("refuses a ton receipt without tons even if it carries bags", async () => {
+      const p = ports();
+      await expect(createCoteroCommands(p, storage()).createReceipts(USER, [item({ tons: "", bags: "350" })])).rejects.toThrow(/falta Toneladas/);
+    });
+  });
+
+  describe("the pay unit of the cotero", () => {
+    it("is remembered in the profile with what was saved", async () => {
+      const p = ports();
+      await createCoteroCommands(p, storage()).createReceipts(USER, [item({ payUnit: "bag", bags: "350", tons: "", amount: "157500" })]);
+      expect(p.upsertProfile).toHaveBeenCalledWith({
+        key: "doc:1056507092",
+        name: "Juan Perez",
+        document: "1056507092",
+        paymentMethod: null,
+        paymentAccount: null,
+        payUnit: "bag",
+      });
+    });
+
+    it("is remembered once per cotero of the batch", async () => {
+      const p = ports();
+      await createCoteroCommands(p, storage()).createReceipts(USER, [item(), item({ receiptNumber: "T 5" })]);
+      expect(p.upsertProfile).toHaveBeenCalledTimes(1);
+    });
+
+    it("is not touched when nothing is saved", async () => {
+      const p = ports({ findExistingNumbers: vi.fn(async () => ["T-0248"]) });
+      await expect(createCoteroCommands(p, storage()).createReceipts(USER, [item()])).rejects.toThrow();
+      expect(p.upsertProfile).not.toHaveBeenCalled();
+    });
+
+    it("never undoes saved receipts when the profile cannot be written", async () => {
+      const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const p = ports({ upsertProfile: vi.fn(async () => Promise.reject(new Error("db down"))) });
+      await expect(createCoteroCommands(p, storage()).createReceipts(USER, [item()])).resolves.toEqual({ count: 1, ids: [100] });
+      spy.mockRestore();
+    });
   });
 });
 
@@ -189,9 +256,21 @@ describe("updateReceipt", () => {
     expect(p.updateReceipt).toHaveBeenCalledWith(5, expect.objectContaining({ vehicleId: 11, trailerId: null, driverId: 21 }));
   });
 
+  it("keeps the unit the receipt was saved with, whatever the form says", async () => {
+    const p = ports({ findReceipt: vi.fn(async () => ({ id: 5, status: "pending" as const, payUnit: "bag" as PayUnit, filePath: null, pageNumber: null, settlementId: null })) });
+    await createCoteroCommands(p, storage()).updateReceipt(5, item({ payUnit: "ton", bags: "350", tons: "33.213", amount: "157500" }));
+    expect(p.updateReceipt).toHaveBeenCalledWith(5, expect.objectContaining({ payUnit: "bag", bags: 350, tons: 33.213, tariffPerBag: 450 }));
+  });
+
+  it("does not change the cotero's unit", async () => {
+    const p = ports();
+    await createCoteroCommands(p, storage()).updateReceipt(5, item());
+    expect(p.upsertProfile).not.toHaveBeenCalled();
+  });
+
   it("refuses a receipt that is settled or paid", async () => {
     for (const status of ["settled", "paid"] as const) {
-      const p = ports({ findReceipt: vi.fn(async () => ({ id: 5, status, filePath: null, pageNumber: null, settlementId: null })) });
+      const p = ports({ findReceipt: vi.fn(async () => ({ id: 5, status, payUnit: "ton" as PayUnit, filePath: null, pageNumber: null, settlementId: null })) });
       await expect(createCoteroCommands(p, storage()).updateReceipt(5, item())).rejects.toThrow(CoteroError);
       expect(p.updateReceipt).not.toHaveBeenCalled();
     }
@@ -225,7 +304,7 @@ describe("deleteReceipt", () => {
 
   it("deletes a receipt that belongs to a settlement, whatever its status", async () => {
     for (const status of ["settled", "paid"] as const) {
-      const p = ports({ findReceipt: vi.fn(async () => ({ id: 5, status, filePath: null, pageNumber: null, settlementId: 3 })) });
+      const p = ports({ findReceipt: vi.fn(async () => ({ id: 5, status, payUnit: "ton" as PayUnit, filePath: null, pageNumber: null, settlementId: 3 })) });
       await createCoteroCommands(p, storage()).deleteReceipt(5);
       expect(p.deleteReceipt).toHaveBeenCalledWith(5);
     }
@@ -290,6 +369,43 @@ describe("createTariff", () => {
     const p = ports();
     await createCoteroCommands(p, storage()).createTariff(USER, { validFrom: "2026-07-01", pricePerTon: 10500 });
     expect(p.insertTariff).toHaveBeenCalledWith(USER, { validFrom: "2026-07-01", pricePerTon: 10500 });
+  });
+});
+
+describe("createBagTariff", () => {
+  it("stores the per-bag tariff apart from the per-ton ones", async () => {
+    const p = ports();
+    await createCoteroCommands(p, storage()).createBagTariff(USER, { validFrom: "2026-07-01", pricePerBag: 480 });
+    expect(p.insertBagTariff).toHaveBeenCalledWith(USER, { validFrom: "2026-07-01", pricePerBag: 480 });
+    expect(p.insertTariff).not.toHaveBeenCalled();
+  });
+});
+
+describe("setCoteroPayUnit", () => {
+  it("remembers the unit of the cotero in its profile without touching how they are paid", async () => {
+    const p = ports();
+    await createCoteroCommands(p, storage()).setCoteroPayUnit({ coteroKey: "doc:1056507092", name: " Juan   Perez ", document: "1.056.507.092", payUnit: "bag" });
+    expect(p.upsertProfile).toHaveBeenCalledWith({
+      key: "doc:1056507092",
+      name: "Juan Perez",
+      document: "1056507092",
+      paymentMethod: null,
+      paymentAccount: null,
+      payUnit: "bag",
+    });
+  });
+
+  it("never rewrites a stored receipt", async () => {
+    const p = ports();
+    await createCoteroCommands(p, storage()).setCoteroPayUnit({ coteroKey: "doc:1056507092", name: "Juan Perez", document: "", payUnit: "bag" });
+    expect(p.updateReceipt).not.toHaveBeenCalled();
+    expect(p.insertReceipts).not.toHaveBeenCalled();
+  });
+
+  it("refuses a name that is blank", async () => {
+    await expect(
+      createCoteroCommands(ports(), storage()).setCoteroPayUnit({ coteroKey: "name:x", name: "  ", document: "", payUnit: "bag" }),
+    ).rejects.toThrow(CoteroError);
   });
 });
 

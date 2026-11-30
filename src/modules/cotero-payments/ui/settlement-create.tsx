@@ -6,9 +6,9 @@ import { SlideOver } from "@/components/app/slide-over";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { formatDisplayDate } from "@/modules/shared/domain/dates";
-import { formatDecimal } from "@/modules/shared/domain/decimal";
 import { createSettlementAction, discardUploadsAction } from "../application/cotero-actions";
 import { groupByCotero } from "../domain/cotero-identity";
+import { formatQuantities, receiptQuantity } from "../domain/pay-unit";
 import { formatVehiclePlate } from "../domain/plates";
 import { totalsOfReceipts, type ReceiptRow } from "../domain/receipt-rules";
 import type { CoteroProfileRow } from "../domain/settlement-rows";
@@ -136,7 +136,7 @@ function Form({
                     <span className="num font-medium">{r.receiptNumber}</span>
                     <span className="num text-muted-foreground">
                       {" "}
-                      · {formatDisplayDate(r.date)} · {formatVehiclePlate(r.vehiclePlate)} · {formatDecimal(r.tons, 3)} t
+                      · {formatDisplayDate(r.date)} · {formatVehiclePlate(r.vehiclePlate)} · {receiptQuantity(r).main}
                     </span>
                   </span>
                   <span className="num shrink-0 font-semibold">{formatCop(r.amount)}</span>
@@ -146,7 +146,7 @@ function Form({
           </ul>
         )}
         <p className="num text-sm font-semibold" aria-live="polite">
-          {totals.count} {totals.count === 1 ? "recibo" : "recibos"} · {formatDecimal(totals.tons, 3)} t · {formatCop(totals.amount)}
+          {totals.count} {totals.count === 1 ? "recibo" : "recibos"} · {formatQuantities(totals)} · {formatCop(totals.amount)}
         </p>
       </fieldset>
 

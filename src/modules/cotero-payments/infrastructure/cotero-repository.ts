@@ -3,13 +3,15 @@ import { db, schema } from "@/db";
 import type { CoteroPorts, NewReceipt } from "../application/cotero-commands";
 import { toFleetCandidates, type FleetCandidates } from "../domain/fleet-matching";
 import type { ReceiptRow } from "../domain/receipt-rules";
-import type { CoteroProfileRow, SettlementRow, TariffRow } from "../domain/settlement-rows";
+import { isPayUnit } from "../domain/pay-unit";
+import type { BagTariffRow, CoteroProfileRow, SettlementRow, TariffRow } from "../domain/settlement-rows";
 import { isPaymentMethod, settlementTotal, type PaymentMethod } from "../domain/settlement-rules";
 
 const {
   coteroReceipts: receipts,
   coteroSettlements: settlements,
   coteroTariffs: tariffs,
+  coteroBagTariffs: bagTariffs,
   coteroProfiles: profiles,
   vehicles,
   vehicleClasses,
@@ -31,7 +33,9 @@ export async function loadReceiptRows(): Promise<ReceiptRow[]> {
     date: r.date,
     destination: r.destination,
     remissions: r.remissions,
+    payUnit: isPayUnit(r.payUnit) ? r.payUnit : "ton",
     tons: r.tons,
+    bags: r.bags,
     vehiclePlate: r.vehiclePlate,
     trailerPlate: r.trailerPlate,
     coteroKey: r.coteroKey,
@@ -41,6 +45,7 @@ export async function loadReceiptRows(): Promise<ReceiptRow[]> {
     privateVehicle: r.privateVehicle,
     amount: r.amount,
     tariffPerTon: r.tariffPerTon,
+    tariffPerBag: r.tariffPerBag,
     expectedAmount: r.expectedAmount,
     amountMismatch: r.amountMismatch,
     filePath: r.filePath,
@@ -88,9 +93,24 @@ export async function loadTariffRows(): Promise<TariffRow[]> {
     .orderBy(desc(tariffs.validFrom));
 }
 
+/** Every per-bag tariff, latest start first. */
+export async function loadBagTariffRows(): Promise<BagTariffRow[]> {
+  return db
+    .select({ id: bagTariffs.id, validFrom: bagTariffs.validFrom, pricePerBag: bagTariffs.pricePerBag })
+    .from(bagTariffs)
+    .orderBy(desc(bagTariffs.validFrom));
+}
+
 export async function loadProfileRows(): Promise<CoteroProfileRow[]> {
   const rows = await db.select().from(profiles).orderBy(asc(profiles.name));
-  return rows.map((p) => ({ key: p.key, name: p.name, document: p.document, paymentMethod: asMethod(p.paymentMethod), paymentAccount: p.paymentAccount }));
+  return rows.map((p) => ({
+    key: p.key,
+    name: p.name,
+    document: p.document,
+    paymentMethod: asMethod(p.paymentMethod),
+    paymentAccount: p.paymentAccount,
+    payUnit: isPayUnit(p.payUnit) ? p.payUnit : "ton",
+  }));
 }
 
 /** The storage path of a receipt's original file, for the route that serves it. */
@@ -148,7 +168,9 @@ const toColumns = (r: NewReceipt) => ({
   date: r.date,
   destination: r.destination,
   remissions: r.remissions,
+  payUnit: r.payUnit,
   tons: r.tons,
+  bags: r.bags,
   vehiclePlate: r.vehiclePlate,
   trailerPlate: r.trailerPlate,
   coteroKey: r.coteroKey,
@@ -161,6 +183,7 @@ const toColumns = (r: NewReceipt) => ({
   privateVehicle: r.privateVehicle,
   amount: r.amount,
   tariffPerTon: r.tariffPerTon,
+  tariffPerBag: r.tariffPerBag,
   expectedAmount: r.expectedAmount,
   amountMismatch: r.amountMismatch,
 });
@@ -169,7 +192,11 @@ export const coteroRepository: CoteroPorts = {
   loadFleet: loadFleetCandidates,
 
   async listTariffs() {
-    return db.select({ validFrom: tariffs.validFrom, pricePerTon: tariffs.pricePerTon }).from(tariffs);
+    const [perTon, perBag] = await Promise.all([
+      db.select({ validFrom: tariffs.validFrom, pricePerTon: tariffs.pricePerTon }).from(tariffs),
+      db.select({ validFrom: bagTariffs.validFrom, pricePerBag: bagTariffs.pricePerBag }).from(bagTariffs),
+    ]);
+    return { perTon, perBag };
   },
 
   async findExistingNumbers(numbers, exceptId) {
@@ -192,11 +219,18 @@ export const coteroRepository: CoteroPorts = {
 
   async findReceipt(id) {
     const [row] = await db
-      .select({ id: receipts.id, status: receipts.status, filePath: receipts.filePath, pageNumber: receipts.pageNumber, settlementId: receipts.settlementId })
+      .select({
+        id: receipts.id,
+        status: receipts.status,
+        payUnit: receipts.payUnit,
+        filePath: receipts.filePath,
+        pageNumber: receipts.pageNumber,
+        settlementId: receipts.settlementId,
+      })
       .from(receipts)
       .where(eq(receipts.id, id))
       .limit(1);
-    return row ?? null;
+    return row ? { ...row, payUnit: isPayUnit(row.payUnit) ? row.payUnit : "ton" } : null;
   },
 
   async updateReceipt(id, row) {
@@ -236,6 +270,10 @@ export const coteroRepository: CoteroPorts = {
     await db.insert(tariffs).values({ validFrom: tariff.validFrom, pricePerTon: tariff.pricePerTon, createdBy: userId });
   },
 
+  async insertBagTariff(userId, tariff) {
+    await db.insert(bagTariffs).values({ validFrom: tariff.validFrom, pricePerBag: tariff.pricePerBag, createdBy: userId });
+  },
+
   async findReceiptsForSettlement(ids) {
     if (ids.length === 0) return [];
     return db
@@ -253,9 +291,11 @@ export const coteroRepository: CoteroPorts = {
   },
 
   async upsertProfile(profile) {
+    // Without a unit a new profile starts per ton (the column default) and a stored one keeps its own.
+    const { payUnit, ...rest } = profile;
     await db
       .insert(profiles)
-      .values(profile)
+      .values({ ...rest, ...(payUnit ? { payUnit } : {}) })
       .onConflictDoUpdate({
         target: profiles.key,
         set: {
@@ -264,6 +304,7 @@ export const coteroRepository: CoteroPorts = {
           document: sql`coalesce(excluded.document, ${profiles.document})`,
           paymentMethod: sql`coalesce(excluded.payment_method, ${profiles.paymentMethod})`,
           paymentAccount: sql`coalesce(excluded.payment_account, ${profiles.paymentAccount})`,
+          ...(payUnit ? { payUnit } : {}),
           updatedAt: new Date(),
         },
       });

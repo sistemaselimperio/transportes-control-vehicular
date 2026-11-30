@@ -8,7 +8,9 @@ const row = (over: Partial<ReceiptRow>): ReceiptRow => ({
   date: "2026-11-01",
   destination: "",
   remissions: [],
+  payUnit: "ton",
   tons: 10,
+  bags: null,
   vehiclePlate: "ABC123",
   trailerPlate: null,
   coteroKey: "doc:111111",
@@ -17,6 +19,7 @@ const row = (over: Partial<ReceiptRow>): ReceiptRow => ({
   driverName: "Pedro",
   amount: 100,
   tariffPerTon: null,
+  tariffPerBag: null,
   expectedAmount: null,
   amountMismatch: false,
   filePath: null,
@@ -41,8 +44,8 @@ describe("summarizeCoteros", () => {
       row({ id: 4, amount: 400, status: "paid" }),
     ]);
     expect(juan.count).toBe(4);
-    expect(juan.pending).toEqual({ count: 2, tons: 20, amount: 400 });
-    expect(juan.all).toEqual({ count: 4, tons: 40, amount: 1000 });
+    expect(juan.pending).toEqual({ count: 2, tons: 20, bags: 0, amount: 400 });
+    expect(juan.all).toEqual({ count: 4, tons: 40, bags: 0, amount: 1000 });
   });
 
   it("lists each cotero's receipts newest first and reports the last date", () => {
@@ -73,6 +76,16 @@ describe("summarizeCoteros", () => {
     ]);
     expect(cotero.name).toBe("Jhon Peres");
     expect(cotero.document).toBe("111111");
+  });
+
+  it("keeps tons and bags apart", () => {
+    const [cotero] = summarizeCoteros([
+      row({ id: 1, tons: 10 }),
+      row({ id: 2, payUnit: "bag", tons: null, bags: 350 }),
+      row({ id: 3, payUnit: "bag", tons: null, bags: 900, status: "settled" }),
+    ]);
+    expect(cotero.all).toMatchObject({ tons: 10, bags: 1250 });
+    expect(cotero.pending).toMatchObject({ tons: 10, bags: 350 });
   });
 
   it("rounds tons to three decimals", () => {

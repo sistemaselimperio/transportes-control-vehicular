@@ -4,6 +4,7 @@
  */
 import { z } from "zod";
 import { parseColombianDate } from "../domain/parse-date";
+import { PAY_UNITS, type PayUnit } from "../domain/pay-unit";
 import type { ReceiptDraft } from "../domain/receipt-rules";
 import { CoteroError } from "../domain/settlement-rules";
 
@@ -14,8 +15,12 @@ export const extractedReceiptSchema = z.object({
   date: z.string().nullable(),
   destination: z.string().nullable(),
   remissions: z.array(z.string()),
-  /** Always in tons: kilograms are converted by the model. */
+  /** Always in tons: kilograms are converted by the model. Null when the box counts bags. */
   tons: z.number().nullable(),
+  /** The number of bags when the box says bags ("350 bultos"); never converted from or to tons. */
+  bags: z.number().int().nullable(),
+  /** What the TOTAL box counts: "bag" when it says bultos, "ton" when it says tons or kilos, null with no unit word. */
+  unit: z.enum(PAY_UNITS).nullable(),
   vehiclePlate: z.string().nullable(),
   trailerPlate: z.string().nullable(),
   coteroName: z.string().nullable(),
@@ -54,7 +59,9 @@ Campos de cada recibo:
 - "date": la fecha (DÍA / MES / AÑO) como DD/MM/AA o DD/MM/AAAA. Copia el año exactamente como está escrito: si dice "26", devuelve "26" (no lo completes ni lo adivines, por ejemplo "27/11/26").
 - "destination": el "DESTINO DE DESCARGUE".
 - "remissions": los números de remisión ("NÚMERO DE REMISIÓN"). Puede haber varios, por ejemplo "44092 une 440493-440491" son "44092", "440493" y "440491". Una lista vacía si no hay.
-- "tons": el "TOTAL DE TONELADAS" como número en TONELADAS. En este formato el punto separa los decimales de las toneladas ("33.213" es 33.213 toneladas). Si está escrito en kilos (por ejemplo "12.880 Kg"), conviértelo a toneladas (12.88).
+- "tons": el "TOTAL DE TONELADAS" como número en TONELADAS. En este formato el punto separa los decimales de las toneladas ("33.213" es 33.213 toneladas). Si está escrito en kilos (por ejemplo "12.880 Kg"), conviértelo a toneladas (12.88). Si el recuadro dice bultos, "tons" es null.
+- "bags": si el recuadro de total dice bultos (por ejemplo "350 bultos", "350 Bto" o "350 B"), el número de bultos como entero (los puntos solo separan miles: "1.250" es 1250). Null en cualquier otro caso. Nunca conviertas bultos a toneladas ni toneladas a bultos.
+- "unit": la unidad que trae el recuadro de total: "bag" si dice bultos (Bto, B), "ton" si dice toneladas, ton, t, kilos o kg, y null si el número viene sin ninguna palabra de unidad (entonces léelo como toneladas, como siempre).
 - "vehiclePlate": la "PLACA DEL VEHÍCULO": 3 letras y 3 números ("ABC123").
 - "trailerPlate": la "PLACA DEL TRAILER", por ejemplo "R 21396". Null si está vacía.
 - "coteroName": el "NOMBRE COTERO".
@@ -77,6 +84,9 @@ export function toDraft(item: ExtractedReceipt): ReceiptDraft {
     destination: optional(item.destination),
     remissions: item.remissions.join(" "),
     tons: item.tons === null ? "" : String(item.tons),
+    bags: item.bags === null ? "" : String(item.bags),
+    // What the sheet shows; the import header has the last word (see `resolveImportCotero`).
+    payUnit: item.unit === "bag" ? "bag" : "ton",
     vehiclePlate: optional(item.vehiclePlate),
     trailerPlate: optional(item.trailerPlate),
     coteroName: optional(item.coteroName),
@@ -88,11 +98,18 @@ export function toDraft(item: ExtractedReceipt): ReceiptDraft {
   };
 }
 
-/** Reads the receipts of one page image; failures become messages meant for the user. */
-export async function extractReceiptDrafts(extractor: ReceiptExtractor, image: ReceiptImage): Promise<ReceiptDraft[]> {
+/**
+ * Reads the receipts of one page image; failures become messages meant for the user. `readUnits` says, per
+ * draft, the unit its sheet showed (null when the total box had no unit word), to warn when the import's
+ * header unit disagrees.
+ */
+export async function extractReceiptDrafts(
+  extractor: ReceiptExtractor,
+  image: ReceiptImage,
+): Promise<{ drafts: ReceiptDraft[]; readUnits: Array<PayUnit | null> }> {
   try {
     const output = await extractor.extract(image);
-    return output.receipts.map(toDraft);
+    return { drafts: output.receipts.map(toDraft), readUnits: output.receipts.map((r) => r.unit) };
   } catch (e) {
     if (e instanceof ExtractorNotConfiguredError) throw new CoteroError("La lectura con IA no está configurada.");
     console.error("receipt extraction failed", e);

@@ -7,8 +7,15 @@ import { readTags } from "@/lib/cache-tags";
 import { requireCoteroPayments } from "@/lib/session";
 import type { FleetCandidates } from "../domain/fleet-matching";
 import type { ReceiptRow } from "../domain/receipt-rules";
-import type { CoteroProfileRow, SettlementRow, TariffRow } from "../domain/settlement-rows";
-import { loadFleetCandidates, loadProfileRows, loadReceiptRows, loadSettlementRows, loadTariffRows } from "../infrastructure/cotero-repository";
+import type { BagTariffRow, CoteroProfileRow, SettlementRow, TariffRow } from "../domain/settlement-rows";
+import {
+  loadBagTariffRows,
+  loadFleetCandidates,
+  loadProfileRows,
+  loadReceiptRows,
+  loadSettlementRows,
+  loadTariffRows,
+} from "../infrastructure/cotero-repository";
 
 async function cachedReceipts(): Promise<ReceiptRow[]> {
   "use cache";
@@ -32,6 +39,14 @@ async function cachedTariffs(): Promise<TariffRow[]> {
   cacheTag(...readTags("coteroTariffs"));
 
   return loadTariffRows();
+}
+
+async function cachedBagTariffs(): Promise<BagTariffRow[]> {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag(...readTags("coteroTariffs"));
+
+  return loadBagTariffRows();
 }
 
 async function cachedProfiles(): Promise<CoteroProfileRow[]> {
@@ -72,6 +87,12 @@ export async function listSettlementRows(): Promise<SettlementRow[]> {
 export async function listTariffRows(): Promise<TariffRow[]> {
   await requireCoteroPayments();
   return cachedTariffs();
+}
+
+/** Every per-bag tariff, latest start first. */
+export async function listBagTariffRows(): Promise<BagTariffRow[]> {
+  await requireCoteroPayments();
+  return cachedBagTariffs();
 }
 
 /** What is remembered about each cotero (cédula, how they are paid). */

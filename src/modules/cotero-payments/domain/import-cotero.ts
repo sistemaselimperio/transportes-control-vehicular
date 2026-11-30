@@ -3,6 +3,7 @@
  * empty for a receipt typed by hand) and forced onto every receipt of the import.
  */
 import { canonicalName, normalizeDocument } from "./cotero-identity";
+import type { PayUnit } from "./pay-unit";
 import { isRealIsoDate, type DraftIssue, type ReceiptDraft } from "./receipt-rules";
 import type { CoteroProfileRow } from "./settlement-rows";
 
@@ -10,9 +11,11 @@ import type { CoteroProfileRow } from "./settlement-rows";
 export interface ImportCotero {
   name: string;
   document: string;
+  /** What this cotero is paid by: forced onto every receipt of the import and remembered when it is saved. */
+  payUnit: PayUnit;
 }
 
-export const EMPTY_IMPORT_COTERO: ImportCotero = { name: "", document: "" };
+export const EMPTY_IMPORT_COTERO: ImportCotero = { name: "", document: "", payUnit: "ton" };
 
 /** The stored profile of a cédula (its document, or its `doc:` key), or null. */
 export function findProfileByDocument(document: string, profiles: readonly CoteroProfileRow[]): CoteroProfileRow | null {
@@ -23,7 +26,8 @@ export function findProfileByDocument(document: string, profiles: readonly Coter
 
 /**
  * Name: the first receipt's (the first non-blank one when that is blank). Cédula: the first valid one.
- * A cédula that belongs to a known cotero brings that cotero's stored name instead of the one read.
+ * A cédula that belongs to a known cotero brings that cotero's stored name and pay unit instead of what was
+ * read; for an unknown one the unit is the one the sheets show (bags when any receipt was read in bags).
  */
 export function resolveImportCotero(
   drafts: readonly ReceiptDraft[],
@@ -32,15 +36,35 @@ export function resolveImportCotero(
   const read = drafts.map((d) => canonicalName(d.coteroName)).find((name) => name !== "") ?? "";
   const document = drafts.map((d) => normalizeDocument(d.coteroDocument)).find((d) => d !== null) ?? "";
   const profile = findProfileByDocument(document, profiles);
-  return { name: profile ? profile.name : read, document, known: profile !== null };
+  const sheetUnit: PayUnit = drafts.some((d) => d.payUnit === "bag") ? "bag" : "ton";
+  return { name: profile ? profile.name : read, document, known: profile !== null, payUnit: profile ? profile.payUnit : sheetUnit };
 }
 
-/** The draft with the import's cotero written over whatever it had. */
+/** The draft with the import's cotero (and the unit it is paid by) written over whatever it had. */
 export const applyImportCotero = (draft: ReceiptDraft, cotero: ImportCotero): ReceiptDraft => ({
   ...draft,
   coteroName: cotero.name,
   coteroDocument: cotero.document,
+  payUnit: cotero.payUnit,
 });
+
+export interface ReadUnitWarning {
+  message: string;
+  /** The button that makes the header (so the whole import) agree with the sheet. */
+  switchLabel: string;
+  switchTo: PayUnit;
+}
+
+/**
+ * A sheet whose unit box says one thing while the header says another is worth a (non-blocking) warning
+ * with a way to switch the header. A sheet that shows no unit never warns.
+ */
+export function readUnitWarning(readUnit: PayUnit | null, headerUnit: PayUnit): ReadUnitWarning | null {
+  if (readUnit === null || readUnit === headerUnit) return null;
+  return readUnit === "bag"
+    ? { message: "La hoja dice bultos; este cotero cobra por tonelada.", switchLabel: "Cobra por bultos", switchTo: "bag" }
+    : { message: "La hoja dice toneladas; este cotero cobra por bultos.", switchLabel: "Cobra por toneladas", switchTo: "ton" };
+}
 
 /** What is wrong with the header: a missing name or an unreadable (but written) cédula. */
 export function importCoteroIssues(cotero: ImportCotero): DraftIssue[] {

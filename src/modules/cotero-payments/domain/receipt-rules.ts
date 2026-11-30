@@ -4,12 +4,13 @@
  */
 import { matchesQuery } from "@/modules/shared/domain/search-key";
 import { canonicalName, coteroKey, normalizeDocument } from "./cotero-identity";
-import { parseCop, parseTons } from "./parse-values";
+import { parseBags, parseCop, parseTons } from "./parse-values";
+import { DEFAULT_PAY_UNIT, type PayUnit } from "./pay-unit";
 import { resolveFleetRefs, type FleetCandidates } from "./fleet-matching";
 import { normalizeVehiclePlate } from "./plates";
 import { normalizeReceiptNumber } from "./receipt-number";
 import type { ReceiptStatus } from "./settlement-rules";
-import { receiptFigures, type Tariff } from "./tariff";
+import { receiptFigures, type Tariffs } from "./tariff";
 
 export interface ReceiptRow {
   id: number;
@@ -17,7 +18,12 @@ export interface ReceiptRow {
   date: string;
   destination: string;
   remissions: string[];
-  tons: number;
+  /** What the receipt was paid by when it was saved; changing the cotero's unit later never rewrites it. */
+  payUnit: PayUnit;
+  /** Required when paid per ton; optional information when paid per bag. */
+  tons: number | null;
+  /** Required (whole, positive) when paid per bag; null when paid per ton. */
+  bags: number | null;
   /** Stored form ("ABC123"); shown with `formatVehiclePlate`. */
   vehiclePlate: string;
   trailerPlate: string | null;
@@ -28,6 +34,7 @@ export interface ReceiptRow {
   /** What is written on the receipt and gets paid, in whole pesos. */
   amount: number;
   tariffPerTon: number | null;
+  tariffPerBag: number | null;
   expectedAmount: number | null;
   amountMismatch: boolean;
   /** Storage path of the original file; null for a receipt typed by hand without one. */
@@ -48,6 +55,9 @@ export interface ReceiptDraft {
   destination: string;
   remissions: string;
   tons: string;
+  bags: string;
+  /** What the receipt is paid by: decides which of `tons` and `bags` is required. */
+  payUnit: PayUnit;
   vehiclePlate: string;
   trailerPlate: string;
   coteroName: string;
@@ -75,7 +85,9 @@ export interface ReceiptValues {
   date: string;
   destination: string;
   remissions: string[];
-  tons: number;
+  payUnit: PayUnit;
+  tons: number | null;
+  bags: number | null;
   vehiclePlate: string;
   trailerPlate: string | null;
   coteroName: string;
@@ -92,6 +104,8 @@ export const DRAFT_FIELD_LABELS: Record<DraftField, string> = {
   destination: "Destino",
   remissions: "Remisiones",
   tons: "Toneladas",
+  bags: "Bultos",
+  payUnit: "Cobra por",
   vehiclePlate: "Placa",
   trailerPlate: "Placa del trailer",
   coteroName: "Cotero",
@@ -118,6 +132,8 @@ export const emptyDraft = (date = ""): ReceiptDraft => ({
   destination: "",
   remissions: "",
   tons: "",
+  bags: "",
+  payUnit: DEFAULT_PAY_UNIT,
   vehiclePlate: "",
   trailerPlate: "",
   coteroName: "",
@@ -144,10 +160,15 @@ export function parseDraft(draft: ReceiptDraft): { values: ReceiptValues | null;
   if (date === "") issues.push({ field: "date", kind: "missing" });
   else if (!isRealIsoDate(date)) issues.push({ field: "date", kind: "invalid" });
 
+  // The unit of the receipt decides what is required: tons (per ton) or bags (per bag, tons then optional).
+  const perBag = draft.payUnit === "bag";
   const tonsText = draft.tons.trim();
   const tons = tonsText === "" ? null : parseTons(tonsText);
-  if (tonsText === "") issues.push({ field: "tons", kind: "missing" });
-  else if (tons === null) issues.push({ field: "tons", kind: "invalid" });
+  if (tonsText === "" ? !perBag : tons === null) issues.push({ field: "tons", kind: tonsText === "" ? "missing" : "invalid" });
+
+  const bagsText = draft.bags.trim();
+  const bags = perBag && bagsText !== "" ? parseBags(bagsText) : null;
+  if (perBag && (bagsText === "" || bags === null)) issues.push({ field: "bags", kind: bagsText === "" ? "missing" : "invalid" });
 
   const vehiclePlate = normalizeVehiclePlate(draft.vehiclePlate);
   if (vehiclePlate === "") issues.push({ field: "vehiclePlate", kind: "missing" });
@@ -167,7 +188,7 @@ export function parseDraft(draft: ReceiptDraft): { values: ReceiptValues | null;
   const coteroDocument = normalizeDocument(documentText);
   if (documentText !== "" && coteroDocument === null) issues.push({ field: "coteroDocument", kind: "invalid" });
 
-  if (issues.length > 0 || receiptNumber === null || tons === null || amount === null) return { values: null, issues };
+  if (issues.length > 0 || receiptNumber === null || amount === null) return { values: null, issues };
   const key = coteroKey({ name: coteroName, document: coteroDocument });
   if (key === null) return { values: null, issues: [{ field: "coteroName", kind: "missing" }] };
 
@@ -179,7 +200,9 @@ export function parseDraft(draft: ReceiptDraft): { values: ReceiptValues | null;
       date,
       destination: canonicalName(draft.destination),
       remissions: parseRemissions(draft.remissions),
+      payUnit: perBag ? "bag" : "ton",
       tons,
+      bags,
       vehiclePlate,
       trailerPlate: trailerPlate === "" ? null : trailerPlate,
       coteroName,
@@ -222,7 +245,7 @@ export function draftIssues(
   context: {
     existingNumbers: ReadonlySet<string>;
     batchDuplicates: ReadonlySet<string>;
-    tariffs: readonly Tariff[];
+    tariffs: Tariffs;
     /** When given, a plate or a driver that is not in it is an issue that blocks saving. */
     fleet?: FleetCandidates;
   },
@@ -242,9 +265,14 @@ export function draftIssues(
   else if (number !== null && context.batchDuplicates.has(number)) duplicate = "batch";
 
   const tons = parseTons(draft.tons);
+  const bags = parseBags(draft.bags);
   const amount = parseCop(draft.amount);
   const date = draft.date.trim();
-  const figures = tons !== null && amount !== null && isRealIsoDate(date) ? receiptFigures({ date, tons, amount }, context.tariffs) : null;
+  const quantity = draft.payUnit === "bag" ? bags : tons;
+  const figures =
+    quantity !== null && amount !== null && isRealIsoDate(date)
+      ? receiptFigures({ date, payUnit: draft.payUnit, tons, bags, amount }, context.tariffs)
+      : null;
   const mismatch = figures?.amountMismatch ?? false;
   const expectedAmount = mismatch ? (figures?.expectedAmount ?? null) : null;
 
@@ -279,12 +307,21 @@ export function filterReceipts(rows: readonly ReceiptRow[], filters: ReceiptFilt
   });
 }
 
-export function totalsOfReceipts(rows: readonly ReceiptRow[]): { count: number; tons: number; amount: number } {
-  const tons = rows.reduce((sum, r) => sum + r.tons, 0);
+export interface ReceiptTotals {
+  count: number;
+  tons: number;
+  bags: number;
+  amount: number;
+}
+
+/** Tons and bags are added apart (never converted); the money is summed. */
+export function totalsOfReceipts(rows: readonly ReceiptRow[]): ReceiptTotals {
+  const tons = rows.reduce((sum, r) => sum + (r.tons ?? 0), 0);
   return {
     count: rows.length,
     // Tons carry three decimals: summing floats must not leave a tail.
     tons: Math.round(tons * 1000) / 1000,
+    bags: rows.reduce((sum, r) => sum + (r.bags ?? 0), 0),
     amount: rows.reduce((sum, r) => sum + r.amount, 0),
   };
 }

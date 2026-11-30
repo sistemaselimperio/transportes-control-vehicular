@@ -1,29 +1,72 @@
 "use client";
 
 import { ExternalLink, FileText, Pencil, Trash2 } from "lucide-react";
+import { useState, useTransition } from "react";
 import { PlateText } from "@/components/app/plate-text";
 import { SlideOver } from "@/components/app/slide-over";
 import { Button } from "@/components/ui/button";
 import { formatDisplayDate } from "@/modules/shared/domain/dates";
-import { formatDecimal } from "@/modules/shared/domain/decimal";
+import { setCoteroPayUnitAction } from "../application/cotero-actions";
 import type { CoteroSummary } from "../domain/cotero-summary";
+import { formatQuantities, receiptQuantity, type PayUnit } from "../domain/pay-unit";
 import { formatVehiclePlate } from "../domain/plates";
-import type { ReceiptRow } from "../domain/receipt-rules";
+import type { ReceiptRow, ReceiptTotals } from "../domain/receipt-rules";
 import { MismatchAmount, PrivateVehicleBadge, ReceiptStatusBadge } from "./badges";
 import { formatCop } from "./format";
+import { PayUnitToggle } from "./pay-unit-toggle";
 
 const CELL = "max-md:flex max-md:items-baseline max-md:justify-between max-md:gap-3 md:whitespace-nowrap md:px-3 md:py-2.5 md:align-middle";
 const LABEL = "text-xs text-muted-foreground md:hidden";
 
-function Stat({ title, count, tons, amount }: { title: string; count: number; tons: number; amount: number }) {
+function Stat({ title, count, tons, bags, amount }: { title: string } & ReceiptTotals) {
   return (
     <div className="rounded-xl border bg-card px-4 py-3">
       <p className="text-xs text-muted-foreground">{title}</p>
       <p className="num text-lg font-semibold">{formatCop(amount)}</p>
       <p className="num text-sm text-muted-foreground">
-        {count} {count === 1 ? "recibo" : "recibos"} · {formatDecimal(tons, 3)} t
+        {count} {count === 1 ? "recibo" : "recibos"} · {formatQuantities({ tons, bags })}
       </p>
     </div>
+  );
+}
+
+/**
+ * What the cotero is paid by from now on. Saved at once; the receipts already stored keep the unit they were
+ * saved with. Remounted (see its key) when the stored value changes, so it never shows a stale choice.
+ */
+function PayUnitSetting({ cotero, payUnit, onFlash }: { cotero: CoteroSummary; payUnit: PayUnit; onFlash: (message: string) => void }) {
+  const [value, setValue] = useState(payUnit);
+  const [pending, startTransition] = useTransition();
+
+  function change(next: PayUnit) {
+    const previous = value;
+    setValue(next);
+    startTransition(async () => {
+      const result = await setCoteroPayUnitAction({ coteroKey: cotero.key, name: cotero.name, document: cotero.document ?? "", payUnit: next });
+      onFlash(result.ok ? result.message : result.error);
+      if (!result.ok) setValue(previous);
+    });
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+      <span className="text-sm font-medium">
+        Cobra por
+      </span>
+      <PayUnitToggle value={value} onChange={change} disabled={pending} label="Cobra por" />
+      <span className="text-xs text-muted-foreground">Solo afecta a los recibos nuevos; los guardados conservan su unidad.</span>
+    </div>
+  );
+}
+
+/** What the receipt is paid by ("33,213 t" or "350 bultos"); a bag receipt's tons, if it has them, go smaller. */
+function Quantity({ r }: { r: ReceiptRow }) {
+  const { main, extra } = receiptQuantity(r);
+  return (
+    <span className="flex flex-col md:items-end">
+      <span>{main}</span>
+      {extra && <span className="text-xs font-normal text-muted-foreground">{extra}</span>}
+    </span>
   );
 }
 
@@ -68,8 +111,8 @@ function ReceiptTableRow({ r, onEdit, onDelete }: { r: ReceiptRow; onEdit: (row:
         </span>
       </td>
       <td className={`${CELL} num md:text-right`}>
-        <span className={LABEL}>Toneladas</span>
-        {formatDecimal(r.tons, 3)} t
+        <span className={LABEL}>Cantidad</span>
+        <Quantity r={r} />
       </td>
       <td className={`${CELL} num md:text-right`}>
         <span className={LABEL}>Valor</span>
@@ -136,12 +179,17 @@ function ReceiptTableRow({ r, onEdit, onDelete }: { r: ReceiptRow; onEdit: (row:
 /** Side sheet with one cotero's totals and receipts (the ones that match the page's filters). */
 export function CoteroPanel({
   cotero,
+  payUnit,
   onClose,
   onEdit,
   onDelete,
   onSettlements,
+  onFlash,
 }: {
   cotero: CoteroSummary | undefined;
+  /** What the cotero is paid by now (their profile); the receipts keep the unit they were saved with. */
+  payUnit: PayUnit;
+  onFlash: (message: string) => void;
   onClose: () => void;
   onEdit: (row: ReceiptRow) => void;
   onDelete: (row: ReceiptRow) => void;
@@ -157,6 +205,8 @@ export function CoteroPanel({
     >
       {cotero && (
         <div className="space-y-4">
+          <PayUnitSetting key={`${cotero.key}-${payUnit}`} cotero={cotero} payUnit={payUnit} onFlash={onFlash} />
+
           <div className="grid gap-3 sm:grid-cols-2">
             <Stat title="Pendiente por liquidar" {...cotero.pending} />
             <Stat title="Total" {...cotero.all} />
@@ -174,7 +224,7 @@ export function CoteroPanel({
                 <th scope="col" className="px-3 py-2 font-medium">N.º</th>
                 <th scope="col" className="px-3 py-2 font-medium">Fecha</th>
                 <th scope="col" className="px-3 py-2 font-medium">Placa</th>
-                <th scope="col" className="px-3 py-2 text-right font-medium">Toneladas</th>
+                <th scope="col" className="px-3 py-2 text-right font-medium">Cantidad</th>
                 <th scope="col" className="px-3 py-2 text-right font-medium">Valor</th>
                 <th scope="col" className="px-3 py-2 font-medium">Estado</th>
                 <th scope="col" className="px-3 py-2 font-medium"><span className="sr-only">Acciones</span></th>

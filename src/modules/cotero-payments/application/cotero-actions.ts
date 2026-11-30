@@ -20,6 +20,8 @@ import type { FleetCandidates } from "../domain/fleet-matching";
 import { coteroRepository, isFileReferenced, loadFleetCandidates, ReceiptsNotPending } from "../infrastructure/cotero-repository";
 import { createCoteroCommands } from "./cotero-commands";
 import {
+  bagTariffSchema,
+  coteroPayUnitSchema,
   idSchema,
   numberListSchema,
   paySchema,
@@ -36,6 +38,7 @@ const commands = createCoteroCommands(coteroRepository, supabaseFileStorage);
 const UNIQUE = {
   cotero_receipts_number_uq: "Ya existe un recibo con ese número.",
   cotero_tariffs_valid_from_uq: "Ya hay una tarifa que rige desde esa fecha.",
+  cotero_bag_tariffs_valid_from_uq: "Ya hay una tarifa por bulto que rige desde esa fecha.",
   cotero_settlements_number_uq: "Otra liquidación se creó al mismo tiempo. Intenta de nuevo.",
 };
 
@@ -159,6 +162,21 @@ export async function createTariffAction(fd: FormData): Promise<ActionResult> {
   return run(async (userId) => {
     await commands.createTariff(userId, tariffSchema.parse(formValues(fd)));
     return "Tarifa agregada.";
+  });
+}
+
+export async function createBagTariffAction(fd: FormData): Promise<ActionResult> {
+  return run(async (userId) => {
+    await commands.createBagTariff(userId, bagTariffSchema.parse(formValues(fd)));
+    return "Tarifa por bulto agregada.";
+  });
+}
+
+/** Sets what a cotero is paid by from now on; the receipts already saved keep their unit. */
+export async function setCoteroPayUnitAction(input: unknown): Promise<ActionResult> {
+  return run(async () => {
+    await commands.setCoteroPayUnit(coteroPayUnitSchema.parse(input));
+    return "Listo: los recibos nuevos de este cotero se registran con esa unidad.";
   });
 }
 

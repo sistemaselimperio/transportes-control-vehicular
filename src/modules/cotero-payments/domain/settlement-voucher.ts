@@ -1,15 +1,15 @@
 /** The printable voucher of a settlement ("LIQUIDACIÓN DE CARGUE Y DESCARGUE"), as ready-to-print text. */
 import { formatDisplayDate } from "@/modules/shared/domain/dates";
-import { formatDecimal } from "@/modules/shared/domain/decimal";
 import { pesosInWords } from "./number-words";
+import { formatBags, formatQuantities, formatTons } from "./pay-unit";
 import type { SettlementRow } from "./settlement-rows";
 import { PAYMENT_METHOD_LABELS } from "./settlement-rules";
-import { settlementSheetLines } from "./sheet-format";
+import { settlementSheetLines, sheetQuantityTotals } from "./sheet-format";
 
 const withDots = (digits: string) => digits.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
 
 /** "12,36 t": decimal comma, no trailing zeros, up to three decimals. */
-export const formatVoucherUnits = (tons: number): string => `${formatDecimal(tons, 3)} t`;
+export const formatVoucherUnits = formatTons;
 
 /** "$ 121.128". */
 export const formatVoucherPesos = (pesos: number): string => `$ ${withDots(String(Math.round(pesos)))}`;
@@ -42,7 +42,7 @@ export function buildSettlementVoucher(
   receipts: Parameters<typeof settlementSheetLines>[0],
 ): SettlementVoucher {
   const lines = settlementSheetLines(receipts);
-  const tons = Math.round(lines.reduce((sum, l) => sum + l.tons, 0) * 1000) / 1000;
+  const quantities = sheetQuantityTotals(lines);
   const total = lines.reduce((sum, l) => sum + l.total, 0);
   const method = settlement.paymentMethod ? PAYMENT_METHOD_LABELS[settlement.paymentMethod].toUpperCase() : "";
   return {
@@ -51,11 +51,11 @@ export function buildSettlementVoucher(
     document: formatVoucherDocument(settlement.coteroDocument),
     lines: lines.map((l) => ({
       day: l.day,
-      units: formatVoucherUnits(l.tons),
+      units: l.unit === "bag" ? formatBags(l.quantity) : formatTons(l.quantity),
       unitPrice: formatVoucherPesos(l.unitPrice),
       total: formatVoucherPesos(l.total),
     })),
-    totalUnits: formatVoucherUnits(tons),
+    totalUnits: formatQuantities(quantities),
     totalAmount: formatVoucherPesos(total),
     payment: [method, settlement.paymentAccount].filter(Boolean).join(" · "),
     amountInWords: pesosInWords(total),

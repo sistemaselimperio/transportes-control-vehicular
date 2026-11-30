@@ -52,7 +52,8 @@ describe("buildSettlementVoucher", () => {
     hasProof: false,
     receiptCount: 2,
   };
-  const receipt = (over: Partial<ReceiptRow>) => ({ date: "2026-11-16", tons: 12.36, tariffPerTon: 9800, amount: 121128, ...over }) as ReceiptRow;
+  const receipt = (over: Partial<ReceiptRow>) =>
+    ({ date: "2026-11-16", payUnit: "ton", tons: 12.36, bags: null, tariffPerTon: 9800, tariffPerBag: null, amount: 121128, ...over }) as ReceiptRow;
   const receipts = [receipt({}), receipt({ date: "2026-11-17", tons: 67.99, tariffPerTon: 9800, amount: 666400 })];
 
   it("fills the header with the cotero, the date and the grouped cédula", () => {
@@ -75,6 +76,19 @@ describe("buildSettlementVoucher", () => {
     expect(v.totalUnits).toBe("80,35 t");
     expect(v.totalAmount).toBe("$ 787.528");
     expect(v.amountInWords).toBe("SETECIENTOS OCHENTA Y SIETE MIL QUINIENTOS VEINTIOCHO PESOS");
+  });
+
+  it("writes a line in bags with its own unit, and totals tons and bags apart", () => {
+    const mixed = [...receipts, receipt({ date: "2026-11-18", payUnit: "bag", tons: null, bags: 350, tariffPerTon: null, tariffPerBag: 450, amount: 157500 })];
+    const v = buildSettlementVoucher(settlement, mixed);
+    expect(v.lines[2]).toEqual({ day: "18 DE NOVIEMBRE", units: "350 bultos", unitPrice: "$ 450", total: "$ 157.500" });
+    expect(v.totalUnits).toBe("80,35 t · 350 bultos");
+    expect(v.totalAmount).toBe("$ 945.028");
+  });
+
+  it("totals only bags when every line is in bags", () => {
+    const bags = [receipt({ payUnit: "bag", tons: null, bags: 350, tariffPerTon: null, tariffPerBag: 450, amount: 157500 })];
+    expect(buildSettlementVoucher(settlement, bags).totalUnits).toBe("350 bultos");
   });
 
   it("says how it is paid", () => {

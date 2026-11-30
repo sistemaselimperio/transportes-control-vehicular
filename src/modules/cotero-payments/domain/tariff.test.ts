@@ -7,6 +7,13 @@ const TARIFFS = [
   { validFrom: "2026-04-01", pricePerTon: 10000 },
 ];
 
+const BAG_TARIFFS = [
+  { validFrom: "2026-01-01", pricePerBag: 400 },
+  { validFrom: "2026-06-01", pricePerBag: 450 },
+];
+
+const ALL = { perTon: TARIFFS, perBag: BAG_TARIFFS };
+
 describe("tariffInForce", () => {
   it("is the latest tariff that started on or before the date", () => {
     expect(tariffInForce(TARIFFS, "2026-03-31")?.pricePerTon).toBe(9800);
@@ -21,6 +28,11 @@ describe("tariffInForce", () => {
     expect(tariffInForce([], "2026-01-01")).toBeNull();
   });
 
+  it("works for the per-bag history too", () => {
+    expect(tariffInForce(BAG_TARIFFS, "2026-05-31")?.pricePerBag).toBe(400);
+    expect(tariffInForce(BAG_TARIFFS, "2026-06-01")?.pricePerBag).toBe(450);
+  });
+
   it("does not depend on the order of the list", () => {
     expect(tariffInForce([...TARIFFS].reverse(), "2026-05-01")?.pricePerTon).toBe(10000);
   });
@@ -31,6 +43,12 @@ describe("expectedAmount", () => {
     expect(expectedAmount(33.213, 9800)).toBe(325487);
     expect(expectedAmount(12.88, 9800)).toBe(126224);
     expect(expectedAmount(10, 9800)).toBe(98000);
+  });
+});
+
+describe("expectedAmount for bags", () => {
+  it("is the quantity times the price", () => {
+    expect(expectedAmount(350, 400)).toBe(140000);
   });
 });
 
@@ -54,24 +72,59 @@ describe("hasAmountMismatch", () => {
 });
 
 describe("receiptFigures", () => {
-  it("snapshots the tariff of the receipt date and flags a mismatch", () => {
-    expect(receiptFigures({ date: "2026-05-02", tons: 33.213, amount: 325498 }, TARIFFS)).toEqual({
-      tariffPerTon: 10000,
-      expectedAmount: 332130,
-      amountMismatch: true,
-    });
-    expect(receiptFigures({ date: "2026-02-02", tons: 33.213, amount: 325498 }, TARIFFS)).toEqual({
+  const ton = (over: { date?: string; tons?: number | null; amount?: number } = {}) => ({
+    date: "2026-05-02",
+    payUnit: "ton" as const,
+    tons: 33.213 as number | null,
+    bags: null,
+    amount: 325498,
+    ...over,
+  });
+  const bag = (over: { date?: string; bags?: number | null; tons?: number | null; amount?: number } = {}) => ({
+    date: "2026-07-02",
+    payUnit: "bag" as const,
+    tons: null as number | null,
+    bags: 350 as number | null,
+    amount: 157500,
+    ...over,
+  });
+
+  it("snapshots the per-ton tariff of the receipt date and flags a mismatch", () => {
+    expect(receiptFigures(ton(), ALL)).toEqual({ tariffPerTon: 10000, tariffPerBag: null, expectedAmount: 332130, amountMismatch: true });
+    expect(receiptFigures(ton({ date: "2026-02-02" }), ALL)).toEqual({
       tariffPerTon: 9800,
+      tariffPerBag: null,
       expectedAmount: 325487,
       amountMismatch: false,
     });
   });
 
   it("has no expectation, and no mismatch, without a tariff in force", () => {
-    expect(receiptFigures({ date: "2025-01-01", tons: 10, amount: 1 }, TARIFFS)).toEqual({
+    expect(receiptFigures(ton({ date: "2025-01-01", tons: 10, amount: 1 }), ALL)).toEqual({
       tariffPerTon: null,
+      tariffPerBag: null,
       expectedAmount: null,
       amountMismatch: false,
     });
+  });
+
+  it("prices a bag receipt with the per-bag tariff of its date, never the per-ton one", () => {
+    expect(receiptFigures(bag(), ALL)).toEqual({ tariffPerTon: null, tariffPerBag: 450, expectedAmount: 157500, amountMismatch: false });
+    expect(receiptFigures(bag({ date: "2026-03-01" }), ALL)).toEqual({
+      tariffPerTon: null,
+      tariffPerBag: 400,
+      expectedAmount: 140000,
+      amountMismatch: true,
+    });
+  });
+
+  it("does not derive the expectation of a bag receipt from its tons", () => {
+    const figures = receiptFigures(bag({ tons: 17.5 }), { perTon: TARIFFS, perBag: [] });
+    expect(figures).toEqual({ tariffPerTon: null, tariffPerBag: null, expectedAmount: null, amountMismatch: false });
+  });
+
+  it("has no expectation while the quantity of its unit is missing", () => {
+    expect(receiptFigures(bag({ bags: null }), ALL).expectedAmount).toBeNull();
+    expect(receiptFigures(ton({ tons: null }), ALL).expectedAmount).toBeNull();
   });
 });

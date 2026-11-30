@@ -1005,19 +1005,42 @@ export const coteroTariffs = transportes.table(
 );
 
 /**
+ * The global price per bag ("bulto") with its history, parallel to `coteroTariffs` (per ton): a receipt
+ * paid per bag is priced with the tariff in force on its date.
+ */
+export const coteroBagTariffs = transportes.table(
+  "cotero_bag_tariffs",
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    validFrom: date("valid_from", { mode: "string" }).notNull(),
+    /** Whole pesos per bag. */
+    pricePerBag: integer("price_per_bag").notNull(),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("cotero_bag_tariffs_valid_from_uq").on(t.validFrom), check("cotero_bag_tariffs_price_positive", sql`${t.pricePerBag} > 0`)],
+);
+
+/**
  * What is remembered about a cotero, keyed by the grouping key (`doc:<cédula>` or `name:<search key>`):
  * the cédula / NIT and how they are paid, written once and offered again on the next settlement.
  */
-export const coteroProfiles = transportes.table("cotero_profiles", {
-  key: text().primaryKey(),
-  name: text().notNull(),
-  document: text(),
-  /** One of efectivo, transferencia, nequi, daviplata, otro. */
-  paymentMethod: text("payment_method"),
-  /** Account or phone number the payment goes to. */
-  paymentAccount: text("payment_account"),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
+export const coteroProfiles = transportes.table(
+  "cotero_profiles",
+  {
+    key: text().primaryKey(),
+    name: text().notNull(),
+    document: text(),
+    /** One of efectivo, transferencia, nequi, daviplata, otro. */
+    paymentMethod: text("payment_method"),
+    /** Account or phone number the payment goes to. */
+    paymentAccount: text("payment_account"),
+    /** What the cotero is paid by, "ton" or "bag": new receipts take it; the ones saved keep their own. */
+    payUnit: text("pay_unit").notNull().default("ton"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("cotero_profiles_pay_unit_valid", sql`${t.payUnit} in ('ton', 'bag')`)],
+);
 
 /**
  * A settlement (liquidación) of the pending receipts of one cotero. Name, cédula and payment method are
@@ -1064,7 +1087,12 @@ export const coteroReceipts = transportes.table(
     destination: text().notNull().default(""),
     /** Informational remission numbers as written. */
     remissions: text().array().notNull().default(sql`'{}'::text[]`),
-    tons: numeric({ precision: 10, scale: 3, mode: "number" }).notNull(),
+    /** Required when paid per ton; optional information when paid per bag. */
+    tons: numeric({ precision: 10, scale: 3, mode: "number" }),
+    /** What the receipt was paid by when it was saved ("ton" or "bag"); never rewritten afterwards. */
+    payUnit: text("pay_unit").notNull().default("ton"),
+    /** Whole bags, required when paid per bag. */
+    bags: integer(),
     /** Normalized: uppercase, no hyphen ("ABC123"). */
     vehiclePlate: text("vehicle_plate").notNull(),
     trailerPlate: text("trailer_plate"),
@@ -1082,6 +1110,8 @@ export const coteroReceipts = transportes.table(
     privateVehicle: boolean("private_vehicle").notNull().default(false),
     amount: integer().notNull(),
     tariffPerTon: integer("tariff_per_ton"),
+    /** The per-bag tariff in force on the receipt's date, for a receipt paid per bag. */
+    tariffPerBag: integer("tariff_per_bag"),
     expectedAmount: integer("expected_amount"),
     amountMismatch: boolean("amount_mismatch").notNull().default(false),
     filePath: text("file_path"),
@@ -1099,6 +1129,12 @@ export const coteroReceipts = transportes.table(
     index("cotero_receipts_settlement_idx").on(t.settlementId),
     check("cotero_receipts_amount_positive", sql`${t.amount} > 0`),
     check("cotero_receipts_tons_positive", sql`${t.tons} > 0`),
+    check("cotero_receipts_pay_unit_valid", sql`${t.payUnit} in ('ton', 'bag')`),
+    check("cotero_receipts_bags_positive", sql`${t.bags} > 0`),
+    check(
+      "cotero_receipts_quantity_present",
+      sql`(${t.payUnit} = 'ton' and ${t.tons} is not null) or (${t.payUnit} = 'bag' and ${t.bags} is not null)`,
+    ),
   ],
 );
 
