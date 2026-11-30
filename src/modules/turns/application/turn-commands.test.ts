@@ -68,6 +68,7 @@ function fakePorts(seed: Seed = {}) {
     updated: [] as unknown[],
     transitions: [] as Array<{ id: number; expected: TurnStatus; patch: TurnPatch }>,
     deleted: [] as unknown[],
+    updateExpected: [] as unknown[],
   };
   let transitionApplies = true;
   const ports: TurnPorts = {
@@ -91,7 +92,11 @@ function fakePorts(seed: Seed = {}) {
     },
     listFulfilledTrips: async () => seed.trips ?? [],
     insertTurn: async (input) => void calls.inserted.push({ ...input }),
-    updateTurn: async (id, fields) => void calls.updated.push({ id, ...fields }),
+    updateTurn: async (id, expected, fields) => {
+      calls.updated.push({ id, ...fields });
+      calls.updateExpected.push(expected);
+      return transitionApplies;
+    },
     saveTransition: async (id, expected, patch) => {
       calls.transitions.push({ id, expected, patch });
       return transitionApplies;
@@ -279,6 +284,16 @@ describe("updateTurn", () => {
     await expect(commands.updateTurn(admin, 1, { ...fields, remissionNumber: "CEM-1" })).rejects.toThrow(/CEM-1/);
     await commands.updateTurn(admin, 4, { ...fields, remissionNumber: "CEM-1" });
     expect(calls.updated).toHaveLength(1);
+  });
+  it("writes only while the request keeps the status it was checked with", async () => {
+    const { ports, calls } = fakePorts({ turns: queue });
+    await createTurnCommands(ports, () => OPEN).updateTurn(enturner, 1, fields);
+    expect(calls.updateExpected).toEqual(["pendiente"]);
+  });
+  it("refuses the edit when the request was assigned meanwhile", async () => {
+    const { ports, failTransitions } = fakePorts({ turns: queue });
+    failTransitions();
+    await expect(createTurnCommands(ports, () => OPEN).updateTurn(enturner, 1, fields)).rejects.toThrow(/cambió/);
   });
   it("validates the fields", async () => {
     const { ports } = fakePorts({ turns: queue });

@@ -123,8 +123,13 @@ export const turnRepository: TurnPorts = {
     await db.insert(turns).values(input);
   },
 
-  async updateTurn(id, fields) {
-    await db.update(turns).set(fields).where(and(eq(turns.id, id), activeTurn));
+  async updateTurn(id, expected, fields) {
+    const updated = await db
+      .update(turns)
+      .set(fields)
+      .where(and(eq(turns.id, id), activeTurn, eq(turns.status, expected)))
+      .returning({ id: turns.id });
+    return updated.length > 0;
   },
 
   async saveTransition(id, expected, patch: TurnPatch) {

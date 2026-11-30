@@ -96,7 +96,8 @@ export interface TurnPorts {
   /** The most recent fulfilled trips, for the duration estimates. */
   listFulfilledTrips(): Promise<TripRecord[]>;
   insertTurn(input: NewTurn): Promise<void>;
-  updateTurn(id: number, fields: TurnFields): Promise<void>;
+  /** Writes the fields only while the request still has the expected status; false when it changed meanwhile. */
+  updateTurn(id: number, expected: TurnStatus, fields: TurnFields): Promise<boolean>;
   /** Writes the patch only while the request still has the expected status; false when it changed meanwhile. */
   saveTransition(id: number, expected: TurnStatus, patch: TurnPatch): Promise<boolean>;
   /** Removes the request for good. */
@@ -239,7 +240,8 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
       if (!canEditTurn(actor, turn, day, clock())) throw new ForbiddenError();
       const fields = requestFields(input, day);
       await assertRemissionFree(fields.remissionNumber, turn.id);
-      await ports.updateTurn(turn.id, fields);
+      const saved = await ports.updateTurn(turn.id, turn.status, fields);
+      if (!saved) throw new TurnError("La solicitud cambió mientras la editabas. Recarga la página.");
     },
 
     /**
