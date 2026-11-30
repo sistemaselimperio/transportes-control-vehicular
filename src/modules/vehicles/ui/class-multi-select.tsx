@@ -31,7 +31,7 @@ export function ClassMultiSelect({
       <Popover.Trigger
         id={id}
         className={cn(
-          "inline-flex h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-lg border bg-card px-3 text-sm outline-none transition-colors duration-150 hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 data-popup-open:bg-muted md:h-9 md:w-44",
+          "flex h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-lg border bg-card px-3 text-sm outline-none transition-colors duration-150 hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 data-popup-open:bg-muted md:h-9 md:w-44",
           selected.length > 0 && "border-brand",
         )}
       >
