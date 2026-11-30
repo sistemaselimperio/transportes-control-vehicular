@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, CircleAlert, Copy, ExternalLink, Loader2, RefreshCw, Truck, UserRound } from "lucide-react";
+import { CarFront, Check, CircleAlert, Copy, ExternalLink, Loader2, RefreshCw, Truck, UserRound } from "lucide-react";
 import { useId, useMemo, useState, type KeyboardEvent } from "react";
 import { Field } from "@/components/app/action-form";
 import { Input } from "@/components/ui/input";
@@ -88,6 +88,7 @@ export function FleetInput({
   issue,
   corrected,
   className,
+  onMarkPrivate,
 }: {
   id: string;
   name: string;
@@ -101,6 +102,8 @@ export function FleetInput({
   /** The text the AI read, when this value is the fleet's correction of it. */
   corrected?: string;
   className?: string;
+  /** An unknown vehicle plate can be declared as a private vehicle (outside the fleet). */
+  onMarkPrivate?: () => void;
 }) {
   const listId = useId();
   const [focused, setFocused] = useState(false);
@@ -234,6 +237,12 @@ export function FleetInput({
             )}
 
             <div className="flex flex-wrap items-center gap-x-3">
+              {kind === "vehicle" && onMarkPrivate && (
+                <button type="button" onClick={onMarkPrivate} className={cn(SECONDARY_ACTION, "text-foreground")}>
+                  <CarFront className="size-3.5" aria-hidden />
+                  Es particular
+                </button>
+              )}
               {kind === "driver" ? (
                 <a href={DRIVERS_PATH} target="_blank" rel="noopener" className={SECONDARY_ACTION}>
                   <ExternalLink className="size-3.5" aria-hidden />

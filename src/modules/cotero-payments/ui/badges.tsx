@@ -49,6 +49,11 @@ export function CorrectedBadge() {
   );
 }
 
+/** The receipt is for a vehicle outside the company fleet. */
+export function PrivateVehicleBadge() {
+  return <span className={cn(BADGE, "bg-secondary text-secondary-foreground")}>Particular</span>;
+}
+
 export function DuplicateBadge({ where }: { where: "database" | "batch" }) {
   return (
     <span className={cn(BADGE, "bg-danger text-danger-foreground")}>

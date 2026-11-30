@@ -8,6 +8,11 @@ import { PAYMENT_METHODS } from "../domain/settlement-rules";
 const text = (max: number, label: string) =>
   z.string().max(max, `${label} es demasiado largo.`).default("");
 
+/** A checkbox: FormData sends "true"/"false" (or leaves it out), the batch sends a boolean. */
+const flag = z
+  .union([z.boolean(), z.enum(["true", "false"]).transform((v) => v === "true")])
+  .default(false);
+
 /** The text fields of a receipt, as typed or read by the AI. Validation of their content is `parseDraft`'s. */
 export const receiptDraftSchema = z.object({
   receiptNumber: text(30, "El número de recibo"),
@@ -21,6 +26,7 @@ export const receiptDraftSchema = z.object({
   coteroDocument: text(30, "La cédula"),
   driverName: text(120, "El nombre del conductor"),
   amount: text(30, "La liquidación"),
+  privateVehicle: flag,
 });
 
 const FILE_INVALID = "El archivo del recibo no es válido. Súbelo de nuevo.";

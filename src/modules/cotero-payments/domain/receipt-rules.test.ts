@@ -24,6 +24,7 @@ const draft = (over: Partial<ReceiptDraft> = {}): ReceiptDraft => ({
   coteroDocument: "1.056.507.092",
   driverName: "Pedro Gomez",
   amount: "$325'498",
+  privateVehicle: false,
   ...over,
 });
 
@@ -44,7 +45,19 @@ describe("parseDraft", () => {
       coteroKey: "doc:1056507092",
       driverName: "Pedro Gomez",
       amount: 325498,
+      privateVehicle: false,
     });
+  });
+
+  it("does not require the driver of a private vehicle, but still the plate", () => {
+    const result = parseDraft(draft({ privateVehicle: true, driverName: "  " }));
+    expect(result.issues).toEqual([]);
+    expect(result.values).toMatchObject({ privateVehicle: true, driverName: "", vehiclePlate: "ABC123" });
+    expect(parseDraft(draft({ privateVehicle: true, vehiclePlate: "" })).issues).toEqual([{ field: "vehiclePlate", kind: "missing" }]);
+  });
+
+  it("still requires the driver of a fleet vehicle", () => {
+    expect(parseDraft(draft({ driverName: "" })).issues).toEqual([{ field: "driverName", kind: "missing" }]);
   });
 
   it("leaves the optional fields empty", () => {
@@ -174,6 +187,12 @@ describe("draftIssues", () => {
       expect(result.blocked).toBe(true);
     });
 
+    it("skips the fleet for a private vehicle: no not-in-fleet issue, driver optional", () => {
+      const result = draftIssues(draft({ privateVehicle: true, vehiclePlate: "ZZZ-999", trailerPlate: "Q-00000", driverName: "" }), context);
+      expect(result.issues).toEqual([]);
+      expect(result.blocked).toBe(false);
+    });
+
     it("does not report twice a field that is missing", () => {
       const result = draftIssues(draft({ driverName: "" }), context);
       expect(result.issues).toEqual([{ field: "driverName", kind: "missing" }]);
@@ -203,6 +222,7 @@ const row = (over: Partial<ReceiptRow>): ReceiptRow => ({
   status: "pending",
   settlementId: null,
   settlementNumber: null,
+  privateVehicle: false,
   ...over,
 });
 

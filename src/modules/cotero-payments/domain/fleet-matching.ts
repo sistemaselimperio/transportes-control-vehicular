@@ -233,12 +233,16 @@ export interface FleetFields {
   vehiclePlate: string;
   trailerPlate: string;
   driverName: string;
+  /** A vehicle outside the company fleet: its plates and driver are free text, never matched. */
+  privateVehicle?: boolean;
 }
 
 /** What was read, per field, for every field that was auto-corrected. */
 export type CorrectedFields = Partial<Record<FleetField, string>>;
 
 export function matchReceiptFleet(fields: FleetFields, fleet: FleetCandidates): FleetMatch {
+  // A private vehicle is not in the fleet by definition: there is nothing to match, correct or suggest.
+  if (fields.privateVehicle) return { vehicle: { status: "empty" }, trailer: { status: "empty" }, driver: { status: "empty" } };
   return {
     vehicle: matchPlate(fields.vehiclePlate, tractorsOf(fleet)),
     trailer: matchPlate(fields.trailerPlate, trailersOf(fleet)),
@@ -270,9 +274,10 @@ export interface FleetIssue {
 }
 
 export interface FleetRefs {
-  vehicleId: number;
+  /** Null for a private vehicle: nothing of the fleet is referenced. */
+  vehicleId: number | null;
   trailerId: number | null;
-  driverId: number;
+  driverId: number | null;
   /** Snapshots: plates normalized as stored on a receipt, driver name as the app has it. */
   vehiclePlate: string;
   trailerPlate: string | null;
@@ -282,11 +287,14 @@ export interface FleetRefs {
 /**
  * Strict resolution of what a receipt names: each value must be exactly (ignoring case, hyphens, accents)
  * an entry of the active fleet. Used by the review to block saving and by the server as the real check.
+ * A private vehicle skips the fleet: its plate is still required, but plates and driver are taken as written
+ * and no fleet reference is kept.
  */
 export function resolveFleetRefs(
   fields: FleetFields,
   fleet: FleetCandidates,
 ): { ok: true; refs: FleetRefs } | { ok: false; issues: FleetIssue[] } {
+  if (fields.privateVehicle) return resolvePrivateRefs(fields);
   const issues: FleetIssue[] = [];
   const vehicle = matchPlate(fields.vehiclePlate, tractorsOf(fleet));
   const trailer = matchPlate(fields.trailerPlate, trailersOf(fleet));
@@ -310,6 +318,23 @@ export function resolveFleetRefs(
       vehiclePlate: normalizeVehiclePlate(vehicle.item.plate),
       trailerPlate: trailer.status === "exact" ? normalizeVehiclePlate(trailer.item.plate) : null,
       driverName: driver.item.name,
+    },
+  };
+}
+
+function resolvePrivateRefs(fields: FleetFields): { ok: true; refs: FleetRefs } | { ok: false; issues: FleetIssue[] } {
+  const vehiclePlate = normalizeVehiclePlate(fields.vehiclePlate);
+  if (vehiclePlate === "") return { ok: false, issues: [{ field: "vehiclePlate", kind: "missing", value: "" }] };
+  const trailerPlate = normalizeVehiclePlate(fields.trailerPlate);
+  return {
+    ok: true,
+    refs: {
+      vehicleId: null,
+      trailerId: null,
+      driverId: null,
+      vehiclePlate,
+      trailerPlate: trailerPlate === "" ? null : trailerPlate,
+      driverName: fields.driverName.trim(),
     },
   };
 }

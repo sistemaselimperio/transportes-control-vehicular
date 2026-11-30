@@ -23,6 +23,7 @@ function draftOf(row: ReceiptRow): ReceiptDraft {
     coteroDocument: row.coteroDocument ?? "",
     driverName: row.driverName,
     amount: String(row.amount),
+    privateVehicle: row.privateVehicle,
   };
 }
 

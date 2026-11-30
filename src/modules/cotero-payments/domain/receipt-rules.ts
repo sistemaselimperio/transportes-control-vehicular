@@ -36,6 +36,8 @@ export interface ReceiptRow {
   status: ReceiptStatus;
   settlementId: number | null;
   settlementNumber: number | null;
+  /** A vehicle outside the company fleet (its plates and driver are free text). */
+  privateVehicle: boolean;
 }
 
 /** The fields of a receipt as the form (or the AI reading) hands them over: all text. */
@@ -52,6 +54,8 @@ export interface ReceiptDraft {
   coteroDocument: string;
   driverName: string;
   amount: string;
+  /** A vehicle outside the company fleet: the plates and the driver are not matched and the driver is optional. */
+  privateVehicle: boolean;
 }
 
 export type DraftField = keyof ReceiptDraft;
@@ -79,6 +83,7 @@ export interface ReceiptValues {
   coteroKey: string;
   driverName: string;
   amount: number;
+  privateVehicle: boolean;
 }
 
 export const DRAFT_FIELD_LABELS: Record<DraftField, string> = {
@@ -93,6 +98,7 @@ export const DRAFT_FIELD_LABELS: Record<DraftField, string> = {
   coteroDocument: "Cédula",
   driverName: "Conductor",
   amount: "Liquidación",
+  privateVehicle: "Vehículo particular",
 };
 
 export const isRealIsoDate =(value: string) => {
@@ -118,11 +124,12 @@ export const emptyDraft = (date = ""): ReceiptDraft => ({
   coteroDocument: "",
   driverName: "",
   amount: "",
+  privateVehicle: false,
 });
 
 /**
  * Validates and normalizes a draft. `values` is null while any `issues` remain. The destination, the
- * remissions, the trailer and the cédula are optional (that the plates and the driver exist in
+ * remissions, the trailer and the cédula are optional, and so is the driver of a private vehicle (that the plates and the driver exist in
  * the fleet is checked apart, by `resolveFleetRefs`).
  */
 export function parseDraft(draft: ReceiptDraft): { values: ReceiptValues | null; issues: DraftIssue[] } {
@@ -149,7 +156,7 @@ export function parseDraft(draft: ReceiptDraft): { values: ReceiptValues | null;
   if (coteroName === "") issues.push({ field: "coteroName", kind: "missing" });
 
   const driverName = canonicalName(draft.driverName);
-  if (driverName === "") issues.push({ field: "driverName", kind: "missing" });
+  if (driverName === "" && !draft.privateVehicle) issues.push({ field: "driverName", kind: "missing" });
 
   const amountText = draft.amount.trim();
   const amount = amountText === "" ? null : parseCop(amountText);
@@ -180,6 +187,7 @@ export function parseDraft(draft: ReceiptDraft): { values: ReceiptValues | null;
       coteroKey: key,
       driverName,
       amount,
+      privateVehicle: draft.privateVehicle,
     },
   };
 }

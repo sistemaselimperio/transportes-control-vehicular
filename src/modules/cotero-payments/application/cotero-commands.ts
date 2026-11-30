@@ -32,9 +32,9 @@ export interface NewReceipt extends ReceiptValues, ReceiptFigures {
   filePath: string | null;
   pageNumber: number | null;
   /** The fleet entries the receipt names; the plate and driver text on it is their snapshot. */
-  vehicleId: number;
+  vehicleId: number | null;
   trailerId: number | null;
-  driverId: number;
+  driverId: number | null;
 }
 
 /** A receipt as a settlement needs to see it. */

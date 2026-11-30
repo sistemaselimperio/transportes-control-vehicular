@@ -55,6 +55,7 @@ describe("toDraft", () => {
       coteroDocument: "1056507092",
       driverName: "Pedro Gomez",
       amount: "325498",
+      privateVehicle: false,
     });
   });
 

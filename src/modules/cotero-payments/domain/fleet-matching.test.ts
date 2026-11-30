@@ -206,6 +206,49 @@ describe("matchReceiptFleet and applyFleetMatch", () => {
   });
 });
 
+describe("private vehicle", () => {
+  const priv = { vehiclePlate: "ZZZ-999", trailerPlate: "Q-00000", driverName: "Zoila Quintero", privateVehicle: true };
+
+  it("matches nothing against the fleet", () => {
+    const match = matchReceiptFleet(priv, FLEET);
+    expect(match).toEqual({ vehicle: { status: "empty" }, trailer: { status: "empty" }, driver: { status: "empty" } });
+  });
+
+  it("never auto-corrects, even a near miss of a fleet plate", () => {
+    const input = { vehiclePlate: "SWA7T3", trailerPlate: "R-21396", driverName: "Pedro Gomes", privateVehicle: true };
+    const { draft, corrected } = applyFleetMatch(input, matchReceiptFleet(input, FLEET));
+    expect(draft).toEqual(input);
+    expect(corrected).toEqual({});
+  });
+
+  it("resolves with no fleet references and the text as written", () => {
+    const result = resolveFleetRefs(priv, FLEET);
+    expect(result).toEqual({
+      ok: true,
+      refs: { vehicleId: null, trailerId: null, driverId: null, vehiclePlate: "ZZZ999", trailerPlate: "Q00000", driverName: "Zoila Quintero" },
+    });
+  });
+
+  it("keeps null references even when the text is an exact fleet entry", () => {
+    const result = resolveFleetRefs({ vehiclePlate: "SWA-773", trailerPlate: "R-21396", driverName: "Juan Pérez", privateVehicle: true }, FLEET);
+    expect(result).toEqual({
+      ok: true,
+      refs: { vehicleId: null, trailerId: null, driverId: null, vehiclePlate: "SWA773", trailerPlate: "R21396", driverName: "Juan Pérez" },
+    });
+  });
+
+  it("allows an empty trailer and an empty driver, but still requires the plate", () => {
+    expect(resolveFleetRefs({ vehiclePlate: "ZZZ999", trailerPlate: "", driverName: "", privateVehicle: true }, FLEET)).toEqual({
+      ok: true,
+      refs: { vehicleId: null, trailerId: null, driverId: null, vehiclePlate: "ZZZ999", trailerPlate: null, driverName: "" },
+    });
+    expect(resolveFleetRefs({ vehiclePlate: " ", trailerPlate: "", driverName: "", privateVehicle: true }, FLEET)).toEqual({
+      ok: false,
+      issues: [{ field: "vehiclePlate", kind: "missing", value: "" }],
+    });
+  });
+});
+
 describe("resolveFleetRefs", () => {
   it("resolves ids and the snapshot of exact matches", () => {
     const result = resolveFleetRefs({ vehiclePlate: "SWA773", trailerPlate: "R21396", driverName: "pedro gomez" }, FLEET);

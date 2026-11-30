@@ -21,6 +21,7 @@ const item = (over: Partial<ReceiptBatchItem> = {}): ReceiptBatchItem => ({
   amount: "$325'498",
   filePath: `recibos/2026/11/${UUID}.jpg`,
   pageNumber: 1,
+  privateVehicle: false,
   ...over,
 });
 
@@ -95,6 +96,28 @@ describe("createReceipts", () => {
     expect(p.insertReceipts).toHaveBeenCalledWith(USER, [
       expect.objectContaining({ vehicleId: 11, trailerId: 12, driverId: 21, vehiclePlate: "ABC123", trailerPlate: "S88490", driverName: "Pedro" }),
     ]);
+  });
+
+  it("stores a private vehicle with no fleet references and no required driver", async () => {
+    const p = ports();
+    await createCoteroCommands(p, storage()).createReceipts(USER, [
+      item({ privateVehicle: true, vehiclePlate: "zzz 999", trailerPlate: "q-00000", driverName: "" }),
+    ]);
+    expect(p.insertReceipts).toHaveBeenCalledWith(USER, [
+      expect.objectContaining({
+        privateVehicle: true,
+        vehicleId: null,
+        trailerId: null,
+        driverId: null,
+        vehiclePlate: "ZZZ999",
+        trailerPlate: "Q00000",
+        driverName: "",
+      }),
+    ]);
+  });
+
+  it("still refuses a private vehicle without a plate", async () => {
+    await expect(createCoteroCommands(ports(), storage()).createReceipts(USER, [item({ privateVehicle: true, vehiclePlate: "" })])).rejects.toThrow(/falta Placa/);
   });
 
   it("stores no trailer reference when there is no trailer", async () => {

@@ -14,7 +14,8 @@ export const COTERO_DOCUMENT_HINT = "Junto a la firma; identifica al cotero aunq
 /**
  * The fields of a receipt (eleven; nine with `hideCotero`), controlled; a field with an issue is marked and says what is wrong. The
  * plates and the driver are tied to the fleet (`fleet`): they suggest while typing and say when one is not
- * in it; `corrected` holds what the AI read for the ones the fleet corrected.
+ * in it; `corrected` holds what the AI read for the ones the fleet corrected. A private vehicle turns the fleet
+ * off: those three become plain inputs and the driver optional.
  */
 export function ReceiptFields({
   draft,
@@ -42,8 +43,10 @@ export function ReceiptFields({
 }) {
   const issueOf = (field: DraftField) => issues.find((i) => i.field === field);
 
+  const isPrivate = draft.privateVehicle;
+
   function text(
-    field: DraftField,
+    field: Exclude<DraftField, "privateVehicle">,
     label: string,
     options: {
       required?: boolean;
@@ -83,6 +86,8 @@ export function ReceiptFields({
   }
 
   function fleetField(field: "vehiclePlate" | "trailerPlate" | "driverName", label: string, kind: FleetInputKind, required = false, className?: string) {
+    // A private vehicle is outside the fleet: plain inputs, nothing suggested or flagged as unknown.
+    if (isPrivate) return text(field, label, { required, className });
     return (
       <FleetInput
         id={`${idPrefix}-${field}`}
@@ -96,6 +101,7 @@ export function ReceiptFields({
         issue={issueOf(field)}
         corrected={corrected[field]}
         className={className}
+        onMarkPrivate={kind === "vehicle" ? () => onChange({ ...draft, privateVehicle: true }) : undefined}
       />
     );
   }
@@ -112,9 +118,20 @@ export function ReceiptFields({
       })}
       {text("tons", "Toneladas", { required: true, inputMode: "decimal", hint: "Si está en kg, escribe «12.880 kg».", example: "Ej. 33.213 o 12.880 kg" })}
       {text("amount", "Liquidación ($)", { required: true, inputMode: "numeric", hint: "El valor escrito en el recibo." })}
+      <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium sm:col-span-2 md:min-h-9">
+        <input
+          type="checkbox"
+          name="privateVehicle"
+          value="true"
+          className="size-5 shrink-0 accent-brand"
+          checked={isPrivate}
+          onChange={(e) => onChange({ ...draft, privateVehicle: e.target.checked })}
+        />
+        Vehículo particular (no es de la flota)
+      </label>
       {fleetField("vehiclePlate", "Placa del vehículo", "vehicle", true)}
       {fleetField("trailerPlate", "Placa del trailer", "trailer")}
-      {fleetField("driverName", "Conductor", "driver", true, "sm:col-span-2")}
+      {fleetField("driverName", "Conductor", "driver", !isPrivate, "sm:col-span-2")}
       {!hideCotero && text("coteroName", "Nombre del cotero", { required: true, className: "sm:col-span-2", list: "cotero-names" })}
       {!hideCotero && text("coteroDocument", "Cédula del cotero", { className: "sm:col-span-2", inputMode: "numeric", hint: COTERO_DOCUMENT_HINT })}
     </div>

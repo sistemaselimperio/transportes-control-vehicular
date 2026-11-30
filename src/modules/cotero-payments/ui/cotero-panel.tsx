@@ -9,7 +9,7 @@ import { formatDecimal } from "@/modules/shared/domain/decimal";
 import type { CoteroSummary } from "../domain/cotero-summary";
 import { formatVehiclePlate } from "../domain/plates";
 import type { ReceiptRow } from "../domain/receipt-rules";
-import { MismatchBadge, ReceiptStatusBadge } from "./badges";
+import { MismatchBadge, PrivateVehicleBadge, ReceiptStatusBadge } from "./badges";
 import { formatCop } from "./format";
 
 const CELL = "max-md:flex max-md:items-baseline max-md:justify-between max-md:gap-3 md:whitespace-nowrap md:px-3 md:py-2.5 md:align-middle";
@@ -42,8 +42,23 @@ function ReceiptTableRow({ r, onEdit, onDelete }: { r: ReceiptRow; onEdit: (row:
       <td className={CELL}>
         <span className={LABEL}>Placa</span>
         <span className="flex flex-wrap items-center gap-1.5 md:flex-col md:items-start md:gap-1">
-          <span className="plate">
-            <PlateText plate={formatVehiclePlate(r.vehiclePlate)} />
+          <span className="flex flex-wrap items-center gap-1.5">
+            {r.status === "pending" ? (
+              <button
+                type="button"
+                aria-label={`Editar recibo ${r.receiptNumber}`}
+                title="Editar"
+                onClick={() => onEdit(r)}
+                className="plate rounded-md outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/70 max-md:min-h-11"
+              >
+                <PlateText plate={formatVehiclePlate(r.vehiclePlate)} />
+              </button>
+            ) : (
+              <span className="plate">
+                <PlateText plate={formatVehiclePlate(r.vehiclePlate)} />
+              </span>
+            )}
+            {r.privateVehicle && <PrivateVehicleBadge />}
           </span>
           {r.trailerPlate && (
             <span className="plate">

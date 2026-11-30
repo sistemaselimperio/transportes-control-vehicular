@@ -83,6 +83,8 @@ export function toDraft(item: ExtractedReceipt): ReceiptDraft {
     coteroDocument: optional(item.coteroDocument),
     driverName: optional(item.driverName),
     amount: item.amount === null ? "" : String(item.amount),
+    // The model never decides this: a person marks a vehicle as private.
+    privateVehicle: false,
   };
 }
 

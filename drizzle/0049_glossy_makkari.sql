@@ -1,0 +1,1 @@
+ALTER TABLE "transportes"."cotero_receipts" ADD COLUMN "private_vehicle" boolean DEFAULT false NOT NULL;

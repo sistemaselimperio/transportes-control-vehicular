@@ -24,6 +24,7 @@ const row = (over: Partial<ReceiptRow>): ReceiptRow => ({
   status: "pending",
   settlementId: null,
   settlementNumber: null,
+  privateVehicle: false,
   ...over,
 });
 

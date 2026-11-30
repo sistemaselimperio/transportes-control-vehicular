@@ -1078,6 +1078,8 @@ export const coteroReceipts = transportes.table(
     vehicleId: integer("vehicle_id").references(() => vehicles.id, { onDelete: "set null" }),
     trailerId: integer("trailer_id").references(() => vehicles.id, { onDelete: "set null" }),
     driverId: integer("driver_id").references(() => drivers.id, { onDelete: "set null" }),
+    /** A vehicle outside the company fleet: no fleet references, free-text trailer and driver. */
+    privateVehicle: boolean("private_vehicle").notNull().default(false),
     amount: integer().notNull(),
     tariffPerTon: integer("tariff_per_ton"),
     expectedAmount: integer("expected_amount"),

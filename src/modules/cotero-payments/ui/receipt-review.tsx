@@ -175,7 +175,8 @@ export function ReceiptReview({
         if (i.key !== item.key) return i;
         // A field the person edits is theirs again: no longer "corrected".
         const corrected = { ...i.corrected };
-        for (const field of FLEET_FIELDS) if (draft[field] !== i.draft[field]) delete corrected[field];
+        const switched = draft.privateVehicle !== i.draft.privateVehicle;
+        for (const field of FLEET_FIELDS) if (switched || draft[field] !== i.draft[field]) delete corrected[field];
         return { ...i, draft, corrected };
       }),
     );
