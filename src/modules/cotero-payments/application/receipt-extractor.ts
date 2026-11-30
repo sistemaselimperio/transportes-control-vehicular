@@ -51,7 +51,7 @@ export const EXTRACTION_PROMPT = `Eres un asistente administrativo de una empres
 
 Campos de cada recibo:
 - "receiptNumber": el consecutivo impreso o escrito, como "T 0248" o "T 428". Cópialo tal cual.
-- "date": la fecha (DÍA / MES / AÑO) en formato DD/MM/AAAA.
+- "date": la fecha (DÍA / MES / AÑO) como DD/MM/AA o DD/MM/AAAA. Copia el año exactamente como está escrito: si dice "26", devuelve "26" (no lo completes ni lo adivines, por ejemplo "27/11/26").
 - "destination": el "DESTINO DE DESCARGUE".
 - "remissions": los números de remisión ("NÚMERO DE REMISIÓN"). Puede haber varios, por ejemplo "44092 une 440493-440491" son "44092", "440493" y "440491". Una lista vacía si no hay.
 - "tons": el "TOTAL DE TONELADAS" como número en TONELADAS. En este formato el punto separa los decimales de las toneladas ("33.213" es 33.213 toneladas). Si está escrito en kilos (por ejemplo "12.880 Kg"), conviértelo a toneladas (12.88).
