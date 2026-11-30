@@ -16,6 +16,8 @@ const eslintConfig = defineConfig([
     ".agents/**",
     ".claude/**",
     ".atl/**",
+    // Vendored pdf.js decoders copied from node_modules by scripts/copy-pdfjs-wasm.mjs.
+    "public/pdfjs/**",
   ]),
 ]);
 
