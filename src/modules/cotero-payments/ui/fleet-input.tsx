@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Copy, ExternalLink, Loader2, RefreshCw } from "lucide-react";
+import { Check, CircleAlert, Copy, ExternalLink, Loader2, RefreshCw, Truck, UserRound } from "lucide-react";
 import { useId, useMemo, useState, type KeyboardEvent } from "react";
 import { Field } from "@/components/app/action-form";
 import { Input } from "@/components/ui/input";
@@ -27,6 +27,10 @@ interface Option {
 }
 
 const MAX_OPTIONS = 8;
+
+/** A quiet text action under an unknown value: what to do when none of the suggestions is right. */
+const SECONDARY_ACTION =
+  "inline-flex min-h-11 items-center gap-1 rounded-md text-xs font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70 disabled:opacity-60 md:min-h-7";
 const DRIVERS_PATH = "/conductores";
 
 /** What the fleet says about the text: how it matched, the list to pick from while typing, and the closest names. */
@@ -60,11 +64,7 @@ function CopyButton({ text }: { text: string }) {
     }
   }
   return (
-    <button
-      type="button"
-      onClick={copy}
-      className="inline-flex h-8 items-center gap-1 rounded-md border bg-background px-2 text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/70"
-    >
+    <button type="button" onClick={copy} className={SECONDARY_ACTION}>
       {copied ? <Check className="size-3.5" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
       {copied ? "Copiada" : "Copiar placa"}
     </button>
@@ -154,6 +154,7 @@ export function FleetInput({
             aria-autocomplete="list"
             aria-activedescendant={expanded && options[active] ? `${listId}-${options[active].key}` : undefined}
             aria-invalid={invalid ? true : undefined}
+            aria-describedby={unknown ? `${id}-unknown` : undefined}
             autoComplete="off"
             className="h-10 md:h-9"
             value={value}
@@ -200,57 +201,54 @@ export function FleetInput({
         )}
 
         {unknown && (
-          <div className="space-y-2 rounded-lg border border-destructive/30 bg-destructive-soft p-2 text-xs text-destructive">
-            {kind === "driver" ? (
-              <p>
-                <strong className="font-semibold">{value.trim()}</strong> no está en los conductores.
-              </p>
-            ) : (
-              <p>
-                <strong className="num font-semibold">{plate}</strong> no está en flota. Pídele al admin que lo registre.
-              </p>
-            )}
+          <div className="space-y-1.5">
+            <p id={`${id}-unknown`} className="flex items-start gap-1.5 text-xs text-destructive">
+              <CircleAlert className="mt-px size-3.5 shrink-0" aria-hidden />
+              {kind === "driver" ? "No está en los conductores." : "No está en flota; pídele al admin que la registre."}
+            </p>
+
             {closest.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span>¿Quisiste decir?</span>
-                {closest.map((option) => (
-                  <button
-                    key={option.key}
-                    type="button"
-                    onClick={() => choose(option)}
-                    className="h-8 rounded-md border bg-background px-2 text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/70"
-                  >
-                    {option.label}
-                  </button>
-                ))}
+              <div className="rounded-lg border bg-card p-1">
+                <p className="px-2 pt-1 pb-0.5 text-xs text-muted-foreground">¿Quisiste decir?</p>
+                <ul>
+                  {closest.map((option) => (
+                    <li key={option.key}>
+                      <button
+                        type="button"
+                        onClick={() => choose(option)}
+                        title={`Usar ${option.label}`}
+                        className="group flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/70 md:min-h-8"
+                      >
+                        {kind === "driver" ? (
+                          <UserRound className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                        ) : (
+                          <Truck className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                        )}
+                        <span className={cn("min-w-0 flex-1 truncate", kind !== "driver" && "num")}>{option.label}</span>
+                        <span className="shrink-0 text-xs font-medium text-foreground underline-offset-2 group-hover:underline">Usar</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
               </div>
             )}
-            <div className="flex flex-wrap items-center gap-1.5">
+
+            <div className="flex flex-wrap items-center gap-x-3">
               {kind === "driver" ? (
-                <a
-                  href={DRIVERS_PATH}
-                  target="_blank"
-                  rel="noopener"
-                  className="inline-flex h-8 items-center gap-1 rounded-md border bg-background px-2 text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/70"
-                >
+                <a href={DRIVERS_PATH} target="_blank" rel="noopener" className={SECONDARY_ACTION}>
                   <ExternalLink className="size-3.5" aria-hidden />
-                  Ir a conductores
+                  Registrar conductor
                 </a>
               ) : (
                 <CopyButton text={plate} />
               )}
-              <button
-                type="button"
-                onClick={() => void fleet.refresh()}
-                disabled={fleet.refreshing}
-                className="inline-flex h-8 items-center gap-1 rounded-md border bg-background px-2 text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/70 disabled:opacity-60"
-              >
+              <button type="button" onClick={() => void fleet.refresh()} disabled={fleet.refreshing} className={SECONDARY_ACTION}>
                 {fleet.refreshing ? (
                   <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden />
                 ) : (
                   <RefreshCw className="size-3.5" aria-hidden />
                 )}
-                Actualizar sugerencias
+                Actualizar lista
               </button>
             </div>
           </div>

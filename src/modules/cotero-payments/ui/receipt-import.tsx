@@ -26,31 +26,38 @@ import type { CoteroProfileRow } from "../domain/settlement-rows";
 import type { Tariff } from "../domain/tariff";
 import { reloadIfStaleDeployment } from "@/lib/stale-deployment";
 import { renderForReading } from "./page-renditions";
+import { ReadingProgress } from "./reading-progress";
+import { rotateQuarter } from "./rotate-image";
+import { startReading, updateFile, type ReadingState } from "./reading-progress-state";
 import { ReceiptReview, type ReviewItem } from "./receipt-review";
 import { useOnWindowFocus, type FleetControl } from "./use-fleet";
 
 /** Uploads straight to storage: a scanned PDF is bigger than a server-action body may be. */
-async function uploadToStorage(uploadUrl: string, file: File): Promise<boolean> {
+async function uploadToStorage(uploadUrl: string, file: File, signal: AbortSignal): Promise<boolean> {
   const body = new FormData();
   body.append("cacheControl", "3600");
   body.append("", file);
-  const res = await fetch(uploadUrl, { method: "PUT", body, headers: { "x-upsert": "false" } });
+  const res = await fetch(uploadUrl, { method: "PUT", body, headers: { "x-upsert": "false" }, signal });
   return res.ok;
 }
 
 type ReadResult = { ok: true; drafts: ReceiptDraft[] } | { ok: false; error: string };
 
-/** Sends one page rendition to the reader; nothing is saved by this call. */
-async function readPage(blob: Blob): Promise<ReadResult> {
+/** Sends one page rendition to the reader; nothing is saved by this call. A cancelled read throws. */
+async function readPage(blob: Blob, signal: AbortSignal): Promise<ReadResult> {
   try {
-    const res = await fetch("/api/pagos-coteros/leer", { method: "POST", body: blob, headers: { "Content-Type": "image/jpeg" } });
+    const res = await fetch("/api/pagos-coteros/leer", { method: "POST", body: blob, headers: { "Content-Type": "image/jpeg" }, signal });
     const data = (await res.json().catch(() => null)) as { drafts?: ReceiptDraft[]; error?: string } | null;
     if (!res.ok || !data?.drafts) return { ok: false, error: data?.error ?? "No se pudo leer la hoja." };
     return { ok: true, drafts: data.drafts };
-  } catch {
+  } catch (e) {
+    if (signal.aborted) throw e;
     return { ok: false, error: "No se pudo leer la hoja." };
   }
 }
+
+/** Thrown between steps once the reviewer cancels the reading. */
+class ReadingCancelled extends Error {}
 
 /** The item with its plates and driver matched against the fleet: near misses corrected, the rest left as read. */
 function withFleetMatch(item: ReviewItem, fleet: FleetCandidates): ReviewItem {
@@ -88,7 +95,11 @@ export function ReceiptImport({
 }) {
   const input = useRef<HTMLInputElement>(null);
   const keys = useRef(0);
-  const [progress, setProgress] = useState<string | null>(null);
+  const [reading, setReading] = useState<ReadingState | null>(null);
+  /** Aborts the reading in course (upload and AI calls) when the reviewer cancels it. */
+  const abortRef = useRef<AbortController | null>(null);
+  /** The object URL the progress panel shows, released as soon as the next page replaces it. */
+  const previewRef = useRef<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [items, setItems] = useState<ReviewItem[]>([]);
   const [open, setOpen] = useState(false);
@@ -110,7 +121,24 @@ export function ReceiptImport({
   const uploadedRef = useRef<string[]>([]);
 
   // Page images live as object URLs: release them when the screen goes away.
-  useEffect(() => () => revoke(itemsRef.current), []);
+  useEffect(
+    () => () => {
+      abortRef.current?.abort();
+      revoke(itemsRef.current);
+      if (previewRef.current) URL.revokeObjectURL(previewRef.current);
+    },
+    [],
+  );
+
+  /** Shows `blob` as the page being read, releasing the previous one. */
+  function showPreview(blob: Blob | null) {
+    if (previewRef.current) URL.revokeObjectURL(previewRef.current);
+    previewRef.current = blob ? URL.createObjectURL(blob) : null;
+    const preview = previewRef.current;
+    setReading((s) => s && { ...s, preview });
+  }
+
+  const patchFile = (index: number, patch: Parameters<typeof updateFile>[2]) => setReading((s) => s && updateFile(s, index, patch));
 
   const nextKey = () => keys.current++;
 
@@ -158,24 +186,35 @@ export function ReceiptImport({
   async function readFiles(files: File[]) {
     setError(null);
     setSaved(null);
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const { signal } = controller;
+    const stopIfCancelled = () => {
+      if (signal.aborted) throw new ReadingCancelled();
+    };
     const found: ReviewItem[] = [];
     const problems: string[] = [];
     const uploaded: string[] = [];
+    /** The file being uploaded: on a cancel it may already be stored, so it is discarded too. */
+    let uploading: string | null = null;
+    setReading(startReading(files.map((f) => f.name)));
     try {
       // Which files can be stored: the stored copy is the shrunk one, the AI reads another rendition.
-      setProgress("Preparando los archivos…");
-      const ready: Array<{ file: File; stored: File }> = [];
-      for (const file of files) {
+      const ready: Array<{ file: File; stored: File; index: number }> = [];
+      for (const [index, file] of files.entries()) {
         if (!(ALLOWED_MIME as readonly string[]).includes(file.type)) {
           problems.push(`${file.name}: solo se permiten PDF, JPG, PNG o WebP.`);
+          patchFile(index, { status: "failed" });
           continue;
         }
         const stored = await optimizeFile(file);
+        stopIfCancelled();
         if (stored.size > MAX_FILE_BYTES) {
           problems.push(`${file.name}: supera el límite de 4 MB incluso comprimido.`);
+          patchFile(index, { status: "failed" });
           continue;
         }
-        ready.push({ file, stored });
+        ready.push({ file, stored, index });
       }
       if (ready.length === 0) {
         setError(problems.join(" ") || "No hay archivos para leer.");
@@ -183,38 +222,51 @@ export function ReceiptImport({
       }
 
       const targets = await prepareUploadsAction(ready.map((r) => ({ kind: "receipt", mimeType: r.stored.type, size: r.stored.size })));
+      stopIfCancelled();
       if (!targets.ok) {
         setError(targets.error);
         return;
       }
+      setReading((s) => s && { ...s, step: "read" });
 
-      for (const [index, { file, stored }] of ready.entries()) {
-        const target = targets.uploads[index];
-        setProgress(`Subiendo ${file.name}…`);
-        if (!(await uploadToStorage(target.uploadUrl, stored))) {
+      for (const [n, { file, stored, index }] of ready.entries()) {
+        const target = targets.uploads[n];
+        patchFile(index, { status: "uploading" });
+        uploading = target.path;
+        const storedOk = await uploadToStorage(target.uploadUrl, stored, signal);
+        uploading = null;
+        if (!storedOk) {
           problems.push(`${file.name}: no se pudo subir el archivo.`);
+          patchFile(index, { status: "failed" });
           continue;
         }
         uploaded.push(target.path);
+        patchFile(index, { status: "reading" });
 
         let pages;
         try {
           pages = await renderForReading(file);
         } catch (e) {
           problems.push(`${file.name}: ${e instanceof Error && e.message.startsWith("El PDF") ? e.message : "no se pudo abrir el archivo."}`);
+          patchFile(index, { status: "failed" });
           continue;
         }
+        stopIfCancelled();
 
         let readAny = false;
+        let fileFound = 0;
+        let fileFailed = false;
         for (const page of pages) {
-          setProgress(`Leyendo ${file.name} · hoja ${page.page} de ${pages.length}…`);
-          const result = await readPage(page.blob);
+          patchFile(index, { page: page.page, pages: pages.length });
+          showPreview(page.blob);
+          const result = await readPage(page.blob, signal);
           const source = pages.length > 1 ? `${file.name} · hoja ${page.page}` : file.name;
           const preview = URL.createObjectURL(page.blob);
           if (!result.ok) {
             problems.push(`${source}: ${result.error} Complétalo a mano mirando la hoja.`);
             found.push({ key: nextKey(), draft: emptyDraft(today), filePath: target.path, pageNumber: page.page, preview, source, corrected: {} });
             readAny = true;
+            fileFailed = true;
             continue;
           }
           if (result.drafts.length === 0) {
@@ -223,6 +275,8 @@ export function ReceiptImport({
             continue;
           }
           readAny = true;
+          fileFound += result.drafts.length;
+          patchFile(index, { found: fileFound });
           result.drafts.forEach((draft, n) => {
             // Each card owns its own object URL, so removing one never breaks the others of the same page.
             found.push({
@@ -236,6 +290,7 @@ export function ReceiptImport({
             });
           });
         }
+        patchFile(index, { status: fileFound > 0 ? "done" : fileFailed ? "failed" : "empty" });
         if (!readAny) {
           // Nothing of this file will be saved: its stored copy is not needed.
           void discardUploadsAction([target.path]);
@@ -249,7 +304,8 @@ export function ReceiptImport({
         return;
       }
 
-      setProgress("Comprobando números de recibo…");
+      showPreview(null);
+      setReading((s) => s && { ...s, step: "check" });
       revoke(itemsRef.current);
       uploadedRef.current = uploaded;
       // What the AI read is matched with the fleet right away: near misses are corrected and badged.
@@ -262,13 +318,38 @@ export function ReceiptImport({
       setOpen(true);
       await refreshExisting(found.map((i) => i.draft));
     } catch (e) {
+      const stored = uploading ? [...uploaded, uploading] : uploaded;
+      if (stored.length > 0) void discardUploadsAction(stored);
+      revoke(found);
+      // Cancelled by the reviewer: nothing was saved and nothing is left behind, so no message.
+      if (signal.aborted) return;
       if (reloadIfStaleDeployment(e)) return;
       console.error("cotero receipt reading failed", e);
-      if (uploaded.length > 0) void discardUploadsAction(uploaded);
-      revoke(found);
       setError("No se pudieron leer los archivos. Revisa que no estén dañados e intenta de nuevo.");
     } finally {
-      setProgress(null);
+      if (abortRef.current === controller) abortRef.current = null;
+      showPreview(null);
+      setReading(null);
+    }
+  }
+
+  const cancelReading = () => abortRef.current?.abort();
+
+  /** Turns the page image of one receipt upright; the card owns its URL, so the old one is released. */
+  async function rotatePreview(key: number) {
+    const item = itemsRef.current.find((i) => i.key === key);
+    if (!item?.preview) return;
+    try {
+      const url = URL.createObjectURL(await rotateQuarter(item.preview));
+      const still = itemsRef.current.some((i) => i.key === key && i.preview === item.preview);
+      if (!still) {
+        URL.revokeObjectURL(url);
+        return;
+      }
+      setItems((current) => current.map((i) => (i.key === key ? { ...i, preview: url } : i)));
+      URL.revokeObjectURL(item.preview);
+    } catch (e) {
+      console.error("cotero page rotation failed", e);
     }
   }
 
@@ -278,7 +359,7 @@ export function ReceiptImport({
     if (files.length > 0) void readFiles(files);
   };
 
-  const busy = progress !== null;
+  const busy = reading !== null;
 
   async function save(): Promise<string | null> {
     const result = await createReceiptsAction(
@@ -326,16 +407,7 @@ export function ReceiptImport({
         Agregar a mano
       </Button>
 
-      {progress && (
-        <p
-          role="status"
-          aria-live="polite"
-          className="fixed inset-x-4 bottom-4 z-40 mx-auto flex max-w-md items-center gap-2 rounded-xl border bg-card px-4 py-3 text-sm shadow-soft"
-        >
-          <Loader2 className="size-4 shrink-0 animate-spin text-brand motion-reduce:animate-none" aria-hidden />
-          {progress}
-        </p>
-      )}
+      {reading && <ReadingProgress state={reading} onCancel={cancelReading} />}
       {error && (
         <p
           role="alert"
@@ -390,6 +462,8 @@ export function ReceiptImport({
         onCheckNumber={(draft) => void refreshExisting([draft])}
         onSave={save}
         onCancel={() => close(false)}
+        today={today}
+        onRotate={rotatePreview}
       />
     </>
   );
