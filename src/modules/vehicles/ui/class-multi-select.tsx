@@ -31,7 +31,7 @@ export function ClassMultiSelect({
       <Popover.Trigger
         id={id}
         className={cn(
-          "inline-flex h-11 w-full min-w-40 cursor-pointer items-center justify-between gap-2 rounded-lg border bg-card px-3 text-sm outline-none transition-colors duration-150 hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 data-popup-open:bg-muted md:h-9",
+          "inline-flex h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-lg border bg-card px-3 text-sm outline-none transition-colors duration-150 hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 data-popup-open:bg-muted md:h-9 md:w-44",
           selected.length > 0 && "border-brand",
         )}
       >
@@ -40,7 +40,10 @@ export function ClassMultiSelect({
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner side="bottom" align="start" sideOffset={6} className="z-50">
-          <Popover.Popup className="w-[min(16rem,calc(100vw-2rem))] overflow-hidden rounded-xl border bg-popover shadow-soft outline-none transition-[opacity,transform] duration-150 data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0">
+          {/* Mouse/touch keep focus on the trigger: focusing the popup before it is positioned scrolled the page. */}
+          <Popover.Popup
+            initialFocus={(openType) => openType === "keyboard"}
+            className="w-[min(16rem,calc(100vw-2rem))] overflow-hidden rounded-xl border bg-popover shadow-soft outline-none transition-[opacity,transform] duration-150 data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0">
             <Popover.Title className="border-b bg-muted/50 px-3 py-2 text-xs font-medium text-muted-foreground">
               Clases de vehículo
             </Popover.Title>

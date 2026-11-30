@@ -2,6 +2,7 @@ import type { ZodError } from "zod";
 import { auth } from "@/lib/auth";
 import { expireAfterRoute } from "@/lib/cache-invalidation";
 import { canEditVehicles, ForbiddenError, parseRole } from "@/lib/permissions";
+import { isCrossSiteRequest } from "@/lib/same-origin";
 import { todayInBogota } from "@/modules/shared/domain/dates";
 import { createVehicleCommands } from "@/modules/vehicles/application/vehicle-commands";
 import { RuleError } from "@/modules/vehicles/domain/vehicle-rules";
@@ -14,6 +15,8 @@ const forbidden = () => Response.json({ error: new ForbiddenError().message }, {
 
 /** Gate of every write route: the rejection to send (401 signed out, 403 role that cannot edit vehicles), or `null` to go on. */
 export async function rejectUnlessVehicleEditor(request: Request): Promise<Response | null> {
+  // Before the session: a cross-site form must not ride on the user's cookie.
+  if (isCrossSiteRequest(request.headers)) return forbidden();
   const session = await auth.api.getSession({ headers: request.headers });
   if (!session) return unauthorized();
   return canEditVehicles(parseRole(session.user.role)) ? null : forbidden();
