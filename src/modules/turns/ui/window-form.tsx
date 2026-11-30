@@ -4,9 +4,8 @@ import { Field } from "@/components/app/action-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { createDayAction, updateWindowAction } from "../application/turn-actions";
+import { FIELD } from "./turn-styles";
 import { useTurnAction } from "./use-turn-action";
-
-const FIELD = "h-10 md:h-9";
 
 /**
  * The opening and closing hours of a jornada (Bogotá). With `dayId` it edits that jornada (extend, close
