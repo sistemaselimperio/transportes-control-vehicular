@@ -443,6 +443,7 @@ export function ReceiptReview({
                       hideCotero
                       compact
                       dateWarning={farDate ? "El año está lejos de hoy; compáralo con la hoja." : undefined}
+                      amountWarning={review.expectedAmount !== null ? `Según la tarifa: ${formatCop(review.expectedAmount)}` : undefined}
                     />
                   </div>
 

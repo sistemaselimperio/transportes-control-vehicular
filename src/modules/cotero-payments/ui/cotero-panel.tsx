@@ -9,7 +9,7 @@ import { formatDecimal } from "@/modules/shared/domain/decimal";
 import type { CoteroSummary } from "../domain/cotero-summary";
 import { formatVehiclePlate } from "../domain/plates";
 import type { ReceiptRow } from "../domain/receipt-rules";
-import { MismatchBadge, PrivateVehicleBadge, ReceiptStatusBadge } from "./badges";
+import { MismatchAmount, PrivateVehicleBadge, ReceiptStatusBadge } from "./badges";
 import { formatCop } from "./format";
 
 const CELL = "max-md:flex max-md:items-baseline max-md:justify-between max-md:gap-3 md:whitespace-nowrap md:px-3 md:py-2.5 md:align-middle";
@@ -74,8 +74,11 @@ function ReceiptTableRow({ r, onEdit, onDelete }: { r: ReceiptRow; onEdit: (row:
       <td className={`${CELL} num md:text-right`}>
         <span className={LABEL}>Valor</span>
         <span className="flex items-center justify-end gap-1.5 font-semibold">
-          {formatCop(r.amount)}
-          {r.amountMismatch && <MismatchBadge />}
+          {r.amountMismatch ? (
+            <MismatchAmount amount={formatCop(r.amount)} expected={r.expectedAmount !== null ? formatCop(r.expectedAmount) : null} />
+          ) : (
+            formatCop(r.amount)
+          )}
         </span>
       </td>
       <td className={CELL}>

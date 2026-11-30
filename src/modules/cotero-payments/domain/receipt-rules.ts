@@ -210,6 +210,8 @@ export interface DraftReview {
   duplicate: "database" | "batch" | null;
   /** The written amount is far from tons times the tariff of that day. */
   mismatch: boolean;
+  /** Tons times the tariff of that day, only when the written amount is far from it. */
+  expectedAmount: number | null;
   /** Missing, unreadable or duplicate: it cannot be saved until fixed. A mismatch alone does not block. */
   blocked: boolean;
 }
@@ -242,10 +244,11 @@ export function draftIssues(
   const tons = parseTons(draft.tons);
   const amount = parseCop(draft.amount);
   const date = draft.date.trim();
-  const mismatch =
-    tons !== null && amount !== null && isRealIsoDate(date) ? receiptFigures({ date, tons, amount }, context.tariffs).amountMismatch : false;
+  const figures = tons !== null && amount !== null && isRealIsoDate(date) ? receiptFigures({ date, tons, amount }, context.tariffs) : null;
+  const mismatch = figures?.amountMismatch ?? false;
+  const expectedAmount = mismatch ? (figures?.expectedAmount ?? null) : null;
 
-  return { issues, duplicate, mismatch, blocked: issues.length > 0 || duplicate !== null };
+  return { issues, duplicate, mismatch, expectedAmount, blocked: issues.length > 0 || duplicate !== null };
 }
 
 export interface ReceiptFilters {

@@ -29,12 +29,26 @@ export function SettlementStatusBadge({ status }: { status: SettlementStatus }) 
   return <span className={cn(BADGE, SETTLEMENT_TONES[status])}>{SETTLEMENT_STATUS_LABELS[status]}</span>;
 }
 
-/** The written amount is far from tons times the tariff of that day. */
+const MISMATCH_LABEL = "Valor distinto a la tarifa";
+
+/** The written amount is far from tons times the tariff of that day: the icon alone, its meaning on hover. */
 export function MismatchBadge() {
   return (
-    <span className={cn(BADGE, "bg-warn text-warn-foreground")}>
+    <span className={cn(BADGE, "bg-warn text-warn-foreground")} title={MISMATCH_LABEL}>
       <AlertTriangle className="size-3" aria-hidden />
-      Valor distinto a la tarifa
+      <span className="sr-only">{MISMATCH_LABEL}</span>
+    </span>
+  );
+}
+
+/** An amount far from the tariff, highlighted in place: the value on a yellow ground with the icon. */
+export function MismatchAmount({ amount, expected }: { amount: string; expected: string | null }) {
+  const detail = expected ? `${MISMATCH_LABEL}; según la tarifa: ${expected}` : MISMATCH_LABEL;
+  return (
+    <span className="inline-flex items-center gap-1 rounded-md bg-warn px-1.5 py-0.5 text-warn-foreground" title={detail}>
+      <AlertTriangle className="size-3.5 shrink-0" aria-hidden />
+      {amount}
+      <span className="sr-only">. {detail}</span>
     </span>
   );
 }

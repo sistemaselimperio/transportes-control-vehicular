@@ -155,6 +155,16 @@ describe("draftIssues", () => {
     expect(fine.blocked).toBe(false);
   });
 
+  it("says what the tariff expects when the amount is off, and nothing otherwise", () => {
+    const context = { existingNumbers: none, batchDuplicates: none, tariffs: TARIFFS };
+    const fine = draftIssues(draft(), context);
+    const high = draftIssues(draft({ amount: "$500.000" }), context);
+    expect(high.expectedAmount).not.toBeNull();
+    expect(high.expectedAmount).toBeGreaterThan(0);
+    expect(high.expectedAmount).not.toBe(500000);
+    expect(fine.expectedAmount).toBeNull();
+  });
+
   it("blocks saving on missing fields and on duplicates, never on a mismatch alone", () => {
     expect(draftIssues(draft({ amount: "" }), { existingNumbers: none, batchDuplicates: none, tariffs: TARIFFS }).blocked).toBe(true);
     expect(draftIssues(draft(), { existingNumbers: new Set(["T-0248"]), batchDuplicates: none, tariffs: TARIFFS }).blocked).toBe(true);

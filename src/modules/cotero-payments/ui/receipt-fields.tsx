@@ -2,6 +2,7 @@
 
 import { Field } from "@/components/app/action-form";
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 import type { CorrectedFields } from "../domain/fleet-matching";
 import type { DraftField, DraftIssue, ReceiptDraft } from "../domain/receipt-rules";
 import { FleetInput, type FleetInputKind } from "./fleet-input";
@@ -26,8 +27,11 @@ export function ReceiptFields({
   corrected = {},
   hideCotero = false,
   dateWarning,
+  amountWarning,
   compact = false,
 }: {
+  /** Shown under the amount when it is far from the tariff (what the tariff expects). */
+  amountWarning?: string;
   /** Dense review layout: the standing hints become placeholders and only problems take a line. */
   compact?: boolean;
   /** Shown under the date when it is readable but suspicious (a year far from today). */
@@ -75,7 +79,7 @@ export function ReceiptFields({
             autoComplete="off"
             placeholder={compact ? options.example : undefined}
             list={options.list}
-            className={CONTROL}
+            className={cn(CONTROL, !issue && options.warning && "border-warn-foreground/30 bg-warn font-medium text-warn-foreground")}
             aria-invalid={issue ? true : undefined}
             value={draft[field]}
             onChange={(e) => onChange({ ...draft, [field]: e.target.value })}
@@ -117,7 +121,7 @@ export function ReceiptFields({
         example: "Solo informativo; puede haber varios",
       })}
       {text("tons", "Toneladas", { required: true, inputMode: "decimal", hint: "Si está en kg, escribe «12.880 kg».", example: "Ej. 33.213 o 12.880 kg" })}
-      {text("amount", "Liquidación ($)", { required: true, inputMode: "numeric", hint: "El valor escrito en el recibo." })}
+      {text("amount", "Liquidación ($)", { required: true, inputMode: "numeric", hint: "El valor escrito en el recibo.", warning: amountWarning })}
       <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium sm:col-span-2 md:min-h-9">
         <input
           type="checkbox"
