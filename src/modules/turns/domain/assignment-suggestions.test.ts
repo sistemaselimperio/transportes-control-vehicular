@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assignmentWarnings, suggestVehicles, type SuggestionTurn, type SuggestionVehicle } from "./assignment-suggestions";
+import { assignmentWarnings, busyUntil, suggestVehicles, type SuggestionTurn, type SuggestionVehicle } from "./assignment-suggestions";
 
 const at = (h: number, m = 0) => new Date(Date.UTC(2026, 10, 27, h, m));
 
@@ -24,6 +24,31 @@ const turn = (id: number, vehicleId: number | null, hour: number, over: Partial<
 const request = { id: 100, neededAt: at(12), weightTons: 10, durationMinutes: 120 };
 
 const ids = (list: ReturnType<typeof suggestVehicles>) => list.map((s) => s.vehicleId);
+
+describe("requests without an hour", () => {
+  const noHour = { id: 100, neededAt: null, weightTons: 10, durationMinutes: 120 };
+
+  it("never marks a vehicle busy, however loaded it is", () => {
+    const vehicles = [vehicle(1, 20), vehicle(2, 20)];
+    const turns = [turn(1, 1, 12)];
+    const out = suggestVehicles({ request: noHour, vehicles, turns });
+    expect(out.map((s) => s.busyUntil)).toEqual([null, null]);
+    expect(busyUntil(1, noHour, turns)).toBeNull();
+  });
+
+  it("groups only by capacity fit", () => {
+    const vehicles = [vehicle(1, 5), vehicle(2, 30), vehicle(3, 12)];
+    const out = suggestVehicles({ request: noHour, vehicles, turns: [turn(1, 3, 12)] });
+    expect(ids(out)).toEqual([3, 2, 1]);
+    expect(out.map((s) => s.insufficientCapacity)).toEqual([false, false, true]);
+  });
+
+  it("ignores turns without an hour when the request has one", () => {
+    const turns = [turn(1, 1, 12, { neededAt: null })];
+    expect(busyUntil(1, request, turns)).toBeNull();
+    expect(busyUntil(1, request, [turn(2, 1, 12, { neededAt: null, departedAt: at(12) })])).toEqual(at(14));
+  });
+});
 
 describe("suggestVehicles: candidates", () => {
   it("offers only active vehicles with a known capacity", () => {

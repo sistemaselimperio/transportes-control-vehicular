@@ -18,6 +18,15 @@ const timeField = (label: string) =>
     .default("")
     .refine(isTimeOfDay, `${label}: ingresa una hora válida.`);
 
+/** Optional "HH:mm": blank or missing means none (null); anything else must be a valid time. */
+const optionalTimeField = (label: string) =>
+  z
+    .string()
+    .optional()
+    .transform((v) => (v ?? "").trim())
+    .refine((v) => v === "" || isTimeOfDay(v), `${label}: ingresa una hora válida.`)
+    .transform((v) => (v === "" ? null : v));
+
 /** The opening and closing wall-clock times (Bogotá) of a jornada. */
 export const windowTimesSchema = z.object({
   opensTime: timeField("La hora de apertura"),
@@ -60,7 +69,7 @@ const remissionField = z
 const requestFields = {
   destination: requiredText("El lugar", PLACE_MAX),
   weightKg: weightField,
-  neededTime: timeField("La hora"),
+  neededTime: optionalTimeField("La hora"),
   remissionNumber: remissionField,
 };
 

@@ -20,7 +20,8 @@ export interface SuggestionTurn {
   id: number;
   vehicleId: number | null;
   status: TurnStatus;
-  neededAt: Date;
+  /** Null when the request has no hour. */
+  neededAt: Date | null;
   /** When the vehicle left (en_camino); the turn counts from here instead of the needed hour. */
   departedAt: Date | null;
   estimatedDurationMinutes: number | null;
@@ -28,7 +29,8 @@ export interface SuggestionTurn {
 
 export interface SuggestionRequest {
   id: number;
-  neededAt: Date;
+  /** Null when it has no hour: then nothing can overlap it. */
+  neededAt: Date | null;
   /** Tons; null for an old request without a weight. */
   weightTons: number | null;
   durationMinutes: number;
@@ -45,24 +47,27 @@ export interface VehicleSuggestion {
 
 const MINUTE = 60_000;
 
-function endOf(turn: SuggestionTurn): { start: Date; end: Date } {
+/** The span a turn occupies its vehicle; null when it has neither a departure nor an hour (it never makes it busy). */
+function endOf(turn: SuggestionTurn): { start: Date; end: Date } | null {
   const start = turn.departedAt ?? turn.neededAt;
+  if (start === null) return null;
   return { start, end: new Date(start.getTime() + (turn.estimatedDurationMinutes ?? DEFAULT_DURATION_MINUTES) * MINUTE) };
 }
 
-/** The end of the latest turn of the vehicle that overlaps [start, end) of the request, or null. */
+/** The end of the latest turn of the vehicle that overlaps [start, end) of the request, or null (also when it has no hour). */
 export function busyUntil(
   vehicleId: number,
   request: Pick<SuggestionRequest, "id" | "neededAt" | "durationMinutes">,
   turns: readonly SuggestionTurn[],
 ): Date | null {
   const start = request.neededAt;
+  if (start === null) return null;
   const end = new Date(start.getTime() + request.durationMinutes * MINUTE);
   let latest: Date | null = null;
   for (const turn of turns) {
     if (turn.id === request.id || turn.vehicleId !== vehicleId || !isBusyStatus(turn.status)) continue;
     const other = endOf(turn);
-    if (other.start < end && start < other.end && (latest === null || other.end > latest)) latest = other.end;
+    if (other && other.start < end && start < other.end && (latest === null || other.end > latest)) latest = other.end;
   }
   return latest;
 }

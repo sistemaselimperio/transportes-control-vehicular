@@ -241,10 +241,18 @@ export function EnturnForm({
       {open && (
         <form className="space-y-3" onSubmit={onSubmit} aria-label="Revisar la solicitud">
           <p className="text-sm font-medium">{filePath ? "Revisa lo que leyó la IA y corrige lo que haga falta." : "Datos de la solicitud."}</p>
-          <div className="grid gap-3 md:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
+          <div className="grid gap-3 md:grid-cols-[minmax(0,28rem)_minmax(0,1fr)]">
             {preview && (
-              // eslint-disable-next-line @next/next/no-img-element -- a local object URL of the page, not a remote image
-              <img src={preview} alt="Primera hoja de la remisión" className="max-h-64 w-full rounded-lg border bg-muted object-contain" />
+              <a
+                href={preview}
+                target="_blank"
+                rel="noopener"
+                title="Abrir la remisión en tamaño completo"
+                className="block max-h-[70vh] overflow-auto rounded-lg border bg-muted md:self-start"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element -- a local object URL of the page, not a remote image */}
+                <img src={preview} alt="Primera hoja de la remisión (abre en tamaño completo)" className="h-auto w-full" />
+              </a>
             )}
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Remisión" htmlFor="turn-remission" hint={filePath ? undefined : "Opcional"}>
@@ -263,13 +271,12 @@ export function EnturnForm({
                   onBlur={(e) => void checkNumber(e.target.value)}
                 />
               </Field>
-              <Field label="Hora" htmlFor="turn-hour" required>
+              <Field label="Hora" htmlFor="turn-hour" hint="Opcional">
                 <Input
                   id="turn-hour"
                   type="time"
                   className={FIELD}
                   value={draft.neededTime}
-                  required
                   onChange={(e) => setDraft((d) => ({ ...d, neededTime: e.target.value }))}
                 />
               </Field>

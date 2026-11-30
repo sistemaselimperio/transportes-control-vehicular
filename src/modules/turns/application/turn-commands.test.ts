@@ -179,6 +179,13 @@ describe("enturn (create a request)", () => {
     await createTurnCommands(ports, () => OPEN).enturn(enturner, { ...input, remissionNumber: null, filePath: null });
     expect(calls.inserted[0]).toMatchObject({ remissionNumber: null, filePath: null });
   });
+  it("creates one without an hour: neededAt stays null", async () => {
+    const { ports, calls } = fakePorts();
+    const commands = createTurnCommands(ports, () => OPEN);
+    await commands.enturn(enturner, { ...input, neededTime: null });
+    await commands.enturn(enturner, { ...input, neededTime: "" });
+    expect(calls.inserted.map((i) => i.neededAt)).toEqual([null, null]);
+  });
   it("rounds the weight to tons with three decimals", async () => {
     const { ports, calls } = fakePorts();
     await createTurnCommands(ports, () => OPEN).enturn(enturner, { ...input, weightKg: 12345 });
@@ -261,6 +268,11 @@ describe("updateTurn", () => {
     expect(calls.updated).toEqual([
       { id: 1, remissionNumber: "CEM-9", destination: "Obra", weightTons: 1.5, neededAt: new Date("2026-11-27T15:00:00Z") },
     ]);
+  });
+  it("clears the hour when it is edited to blank", async () => {
+    const { ports, calls } = fakePorts({ turns: queue });
+    await createTurnCommands(ports, () => OPEN).updateTurn(enturner, 1, { ...fields, neededTime: null });
+    expect(calls.updated[0]).toMatchObject({ id: 1, neededAt: null });
   });
   it("refuses an enturner on another's request, an assigned one or a closed window", async () => {
     const { ports } = fakePorts({ turns: queue });
@@ -345,6 +357,11 @@ describe("assign", () => {
     expect((await commands.assign(admin, 1, { vehicleId: 7 })).warnings.join(" ")).toMatch(/capacidad/);
     expect((await commands.assign(admin, 1, { vehicleId: 8 })).warnings.join(" ")).toMatch(/sin capacidad/);
     expect(calls.transitions).toHaveLength(2);
+  });
+  it("does not warn about a busy vehicle when the request has no hour", async () => {
+    const open = [turn({ id: 1, neededAt: null }), ...queue.slice(1)];
+    const { ports } = fakePorts({ turns: open });
+    expect((await createTurnCommands(ports, () => OPEN).assign(admin, 1, { vehicleId: 5 })).warnings).toEqual([]);
   });
   it("a vehicle freed by a finished trip is not busy", async () => {
     const done = [turn({ id: 1 }), assigned(2, 5, "cumplido", { neededAt: new Date("2026-11-27T13:00:00Z") })];

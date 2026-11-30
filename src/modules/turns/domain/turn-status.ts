@@ -49,7 +49,8 @@ export type TurnEvent =
 export interface TurnState {
   status: TurnStatus;
   vehicleId: number | null;
-  neededAt: Date;
+  /** Null when the request has no hour. */
+  neededAt: Date | null;
   departedAt: Date | null;
   arrivedAt: Date | null;
 }
@@ -92,8 +93,9 @@ export function applyTurnEvent(state: TurnState, event: TurnEvent, now: Date): T
     case "arrive": {
       if (state.status === "en_camino") return { ...keep, status: "cumplido", arrivedAt: now };
       if (state.status === "asignado") {
-        // Llegó without Salió: it left at the needed hour, never later than it arrived.
-        const departedAt = state.neededAt < now ? state.neededAt : now;
+        // Llegó without Salió: it left at the needed hour, never later than it arrived. With no hour
+        // there is no departure to claim: it stays null (the trip is then out of the duration history).
+        const departedAt = state.neededAt === null ? null : state.neededAt < now ? state.neededAt : now;
         return { ...keep, status: "cumplido", departedAt, arrivedAt: now };
       }
       return refuse("Solo una solicitud asignada o en camino puede marcarse como llegada.");

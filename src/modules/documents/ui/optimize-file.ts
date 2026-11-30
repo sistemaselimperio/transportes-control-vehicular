@@ -4,6 +4,8 @@
  * smaller, falls back to the original file. Which files get touched is decided by the
  * pure `planOptimization`; this module only does the canvas / pdf.js work.
  */
+import { isBlankCanvas } from "./blank-page";
+import { PDFJS_WASM_URL } from "./pdfjs-options";
 import { fitWithin, isScannedPdf, MAX_IMAGE_SIDE, planOptimization } from "./optimize-plan";
 
 /** Pages read to decide whether a PDF is scanned; enough for a first invoice, cheap to extract. */
@@ -59,7 +61,7 @@ async function optimizePdf(file: File, options: OptimizeOptions): Promise<File> 
   const [pdfjs, { PDFDocument }] = await Promise.all([import("pdfjs-dist"), import("pdf-lib")]);
   pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
 
-  const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
+  const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), wasmUrl: PDFJS_WASM_URL });
   const source = await task.promise;
   try {
     if (options.keepDigitalPdf) {
@@ -79,6 +81,8 @@ async function optimizePdf(file: File, options: OptimizeOptions): Promise<File> 
       const viewport = page.getViewport({ scale: width / base.width });
       const canvas = newCanvas(Math.round(viewport.width), Math.round(viewport.height));
       await page.render({ canvas, viewport }).promise;
+      // A page pdf.js could not draw must never replace the original file.
+      if (isBlankCanvas(canvas)) return file;
       const jpeg = await canvasToBlob(canvas, "image/jpeg", PDF_PAGE_QUALITY);
       if (!jpeg) return file;
       const image = await out.embedJpg(new Uint8Array(await jpeg.arrayBuffer()));

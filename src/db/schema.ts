@@ -1181,8 +1181,8 @@ export const turns = transportes.table(
     weightTons: numeric("weight_tons", { precision: 9, scale: 3, mode: "number" }),
     /** The remission file in the `vehicle-files` bucket (`turnos/YYYY/MM/<uuid>.<ext>`). */
     filePath: text("file_path"),
-    /** The instant the request is needed (Bogotá wall-clock on the jornada's date). */
-    neededAt: timestamp("needed_at", { withTimezone: true }).notNull(),
+    /** The instant the request is needed (Bogotá wall-clock on the jornada's date); null when no hour was given. */
+    neededAt: timestamp("needed_at", { withTimezone: true }),
     /** Minutes the trip was expected to take when the vehicle was assigned. */
     estimatedDurationMinutes: integer("estimated_duration_minutes"),
     departedAt: timestamp("departed_at", { withTimezone: true }),

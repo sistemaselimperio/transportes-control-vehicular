@@ -109,6 +109,15 @@ describe("buildTurnBoard", () => {
     expect(b.turns.map((t) => t.id)).toEqual([3, 2, 1]);
   });
 
+  it("puts the requests without an hour after those with one, by creation", () => {
+    const b = board(admin, [
+      turn(1, "a", { neededAt: null, createdAt: new Date("2026-11-27T12:50:00Z") }),
+      turn(2, "a", { neededAt: new Date("2026-11-27T18:00:00Z") }),
+      turn(3, "a", { neededAt: null, createdAt: new Date("2026-11-27T12:10:00Z") }),
+    ]);
+    expect(b.turns.map((t) => t.id)).toEqual([2, 3, 1]);
+  });
+
   it("offers creating the jornada to an admin only when there is none", () => {
     expect(buildTurnBoard({ actor: admin, day: null, turns: [], now: OPEN, history: [] })).toMatchObject({ status: null, canCreateDay: true, canEnturn: false });
     expect(buildTurnBoard({ actor: enturner, day: null, turns: [], now: OPEN, history: [] }).canCreateDay).toBe(false);

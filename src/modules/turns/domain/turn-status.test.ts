@@ -78,6 +78,14 @@ describe("applyTurnEvent: results", () => {
     const early = new Date("2026-11-27T12:00:00Z");
     expect(applyTurnEvent(state("asignado"), EVENTS.arrive, early)).toMatchObject({ departedAt: early, arrivedAt: early });
   });
+  it("leaves departedAt empty when Llegó comes without Salió and the request has no hour", () => {
+    expect(applyTurnEvent(state("asignado", { neededAt: null }), EVENTS.arrive, NOW)).toMatchObject({
+      status: "cumplido",
+      departedAt: null,
+      arrivedAt: NOW,
+    });
+  });
+
   it("keeps the vehicle on a finished request (the history) but it is no longer busy", () => {
     const done = applyTurnEvent(state("en_camino"), EVENTS.arrive, NOW);
     expect(done.vehicleId).toBe(5);

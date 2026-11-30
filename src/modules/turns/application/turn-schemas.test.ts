@@ -42,13 +42,17 @@ describe("enturnSchema", () => {
       filePath: null,
     });
   });
-  it("requires address, weight and a valid hour; the remission number is optional", () => {
+  it("the hour is optional: blank or missing becomes null, a wrong one is still refused", () => {
+    expect(enturnSchema.parse({ ...valid, neededTime: "" }).neededTime).toBeNull();
+    expect(enturnSchema.parse({ ...valid, neededTime: undefined }).neededTime).toBeNull();
+    expect(updateTurnSchema.parse({ destination: "Obra", weightKg: "1500" }).neededTime).toBeNull();
+  });
+  it("requires address, weight; the hour, when typed, must be valid; the remission number is optional", () => {
     expect(enturnSchema.safeParse({ ...valid, destination: "  " }).success).toBe(false);
     expect(enturnSchema.safeParse({ ...valid, weightKg: "" }).success).toBe(false);
     expect(enturnSchema.safeParse({ ...valid, weightKg: "abc" }).success).toBe(false);
     expect(enturnSchema.safeParse({ ...valid, weightKg: "0" }).success).toBe(false);
     expect(enturnSchema.safeParse({ ...valid, neededTime: "25:00" }).success).toBe(false);
-    expect(enturnSchema.safeParse({ ...valid, neededTime: undefined }).success).toBe(false);
     expect(enturnSchema.safeParse({ ...valid, remissionNumber: "" }).success).toBe(true);
   });
   it("has no product field any more", () => {

@@ -50,3 +50,6 @@ graphify-out/
 skills-lock.json
 # Playwright CLI output (may contain credentials)
 .playwright-cli/
+
+# pdf.js wasm decoders, copied by scripts/copy-pdfjs-wasm.mjs
+public/pdfjs/

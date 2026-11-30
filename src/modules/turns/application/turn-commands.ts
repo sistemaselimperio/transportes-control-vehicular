@@ -45,7 +45,8 @@ export interface TurnRecord {
   destination: string;
   weightTons: number | null;
   filePath: string | null;
-  neededAt: Date;
+  /** Null when the request has no hour. */
+  neededAt: Date | null;
   estimatedDurationMinutes: number | null;
   departedAt: Date | null;
   arrivedAt: Date | null;
@@ -60,7 +61,7 @@ export interface NewTurn {
   destination: string;
   weightTons: number;
   filePath: string | null;
-  neededAt: Date;
+  neededAt: Date | null;
   createdBy: string;
 }
 
@@ -68,7 +69,7 @@ export interface TurnFields {
   remissionNumber: string | null;
   destination: string;
   weightTons: number;
-  neededAt: Date;
+  neededAt: Date | null;
 }
 
 /** What a transition writes: the new state, plus the estimate or the cancellation when the event carries one. */
@@ -118,20 +119,21 @@ export interface RequestInput {
   destination: string;
   /** Kilograms, as printed on the remission. */
   weightKg: number;
-  /** "HH:mm", Bogotá wall-clock on the date of the jornada. */
-  neededTime: string;
+  /** "HH:mm", Bogotá wall-clock on the date of the jornada; blank or null means no hour. */
+  neededTime?: string | null;
   /** Blank means none. */
   remissionNumber: string | null;
 }
 
 const TEXT_MAX = 200;
 
-/** The request fields cleaned and checked; the needed hour is read as Bogotá wall-clock on the jornada's date. */
+/** The request fields cleaned and checked; the needed hour (optional) is read as Bogotá wall-clock on the jornada's date. */
 function requestFields(input: RequestInput, day: TurnDayRecord): TurnFields {
   const destination = input.destination.trim();
   if (destination === "") throw new TurnError("El lugar es obligatorio.");
   if (destination.length > TEXT_MAX) throw new TurnError("El lugar es demasiado largo.");
-  if (!isTimeOfDay(input.neededTime)) throw new TurnError("La hora no es válida.");
+  const neededTime = (input.neededTime ?? "").trim();
+  if (neededTime !== "" && !isTimeOfDay(neededTime)) throw new TurnError("La hora no es válida.");
   if (!Number.isFinite(input.weightKg) || input.weightKg <= 0 || input.weightKg > MAX_WEIGHT_KG) {
     throw new TurnError("El peso no es válido: debe ser mayor que 0 y de hasta 100 toneladas.");
   }
@@ -140,7 +142,7 @@ function requestFields(input: RequestInput, day: TurnDayRecord): TurnFields {
     remissionNumber = normalizeRemissionNumber(input.remissionNumber);
     if (remissionNumber === null) throw new TurnError("El número de la remisión no es válido.");
   }
-  return { remissionNumber, destination, weightTons: kgToTons(input.weightKg), neededAt: bogotaInstant(day.date, input.neededTime) };
+  return { remissionNumber, destination, weightTons: kgToTons(input.weightKg), neededAt: neededTime === "" ? null : bogotaInstant(day.date, neededTime) };
 }
 
 export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => new Date()) {
@@ -277,7 +279,7 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
       await transition(await turnOrFail(turnId), { type: "depart" });
     },
 
-    /** Llegó: the trip is fulfilled now and the vehicle is free (admin). Without Salió, it left at the needed hour. */
+    /** Llegó: the trip is fulfilled now and the vehicle is free (admin). Without Salió, it left at the needed hour (none when it has no hour). */
     async arrive(actor: TurnActor, turnId: number): Promise<void> {
       assertAdmin(actor);
       await transition(await turnOrFail(turnId), { type: "arrive" });

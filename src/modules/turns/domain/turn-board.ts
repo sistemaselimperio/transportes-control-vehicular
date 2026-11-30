@@ -35,7 +35,8 @@ export interface TurnRow {
   destination: string;
   /** Tons; null on old requests. */
   weightTons: number | null;
-  neededAt: Date;
+  /** Null when the request has no hour. */
+  neededAt: Date | null;
   departedAt: Date | null;
   arrivedAt: Date | null;
   /** How long the trip was expected to take when the vehicle was assigned. */
@@ -86,9 +87,12 @@ export function buildTurnBoard(input: {
 }): TurnBoard {
   const { actor, day, now, history } = input;
   const canManage = canManageTurns(actor);
-  const ordered = [...input.turns].sort(
-    (a, b) => a.neededAt.getTime() - b.neededAt.getTime() || a.createdAt.getTime() - b.createdAt.getTime() || a.id - b.id,
-  );
+  // Requests with an hour first, by hour; those without one after them. Ties: creation, then id.
+  const hourOrder = (a: TurnRow, b: TurnRow) =>
+    a.neededAt === null || b.neededAt === null
+      ? Number(a.neededAt === null) - Number(b.neededAt === null)
+      : a.neededAt.getTime() - b.neededAt.getTime();
+  const ordered = [...input.turns].sort((a, b) => hourOrder(a, b) || a.createdAt.getTime() - b.createdAt.getTime() || a.id - b.id);
   const status = day ? windowStatus(day, now) : null;
   const canEnturn = day !== null && canCreateTurn(actor, day, now);
 

@@ -3,7 +3,9 @@
  * as a JPEG of at most 1600 px on its longest side at quality 0.85. They are sharper than the stored
  * file (which `optimizeFile` shrinks) and are never stored.
  */
+import { isBlankCanvas } from "@/modules/documents/ui/blank-page";
 import { fitWithin } from "@/modules/documents/ui/optimize-plan";
+import { PDFJS_WASM_URL } from "@/modules/documents/ui/pdfjs-options";
 
 export const READING_MAX_SIDE = 1600;
 export const READING_QUALITY = 0.85;
@@ -47,13 +49,14 @@ async function renderPdf(file: File): Promise<PageRendition[]> {
   // Loaded on demand: pdf.js is heavy.
   const pdfjs = await import("pdfjs-dist");
   pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
-  const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
+  const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), wasmUrl: PDFJS_WASM_URL });
   const source = await task.promise;
   try {
     if (source.numPages > MAX_PAGES_PER_FILE) {
       throw new Error(`El PDF tiene ${source.numPages} hojas; el máximo es ${MAX_PAGES_PER_FILE}.`);
     }
     const pages: PageRendition[] = [];
+    let blankPages = 0;
     for (let n = 1; n <= source.numPages; n++) {
       const page = await source.getPage(n);
       const base = page.getViewport({ scale: 1 });
@@ -61,12 +64,15 @@ async function renderPdf(file: File): Promise<PageRendition[]> {
       const viewport = page.getViewport({ scale: READING_MAX_SIDE / Math.max(base.width, base.height) });
       const canvas = newCanvas(Math.round(viewport.width), Math.round(viewport.height));
       await page.render({ canvas, viewport }).promise;
+      if (isBlankCanvas(canvas)) blankPages++;
       const blob = await canvasToJpeg(canvas);
       page.cleanup();
       canvas.width = canvas.height = 0;
       if (!blob) throw new Error("Could not encode the page");
       pages.push({ page: n, blob });
     }
+    // One empty sheet can be real; every sheet empty means pdf.js could not draw the file.
+    if (blankPages === pages.length) throw new Error("No se pudo leer el PDF: las hojas salieron en blanco. Prueba con una foto de la remisión.");
     return pages;
   } finally {
     await task.destroy();

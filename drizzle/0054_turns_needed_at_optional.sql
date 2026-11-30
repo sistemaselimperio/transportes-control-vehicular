@@ -1,0 +1,1 @@
+ALTER TABLE "transportes"."turns" ALTER COLUMN "needed_at" DROP NOT NULL;

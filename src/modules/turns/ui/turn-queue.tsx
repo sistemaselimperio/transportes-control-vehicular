@@ -92,8 +92,8 @@ function EditForm({
         />
       </label>
       <label className="w-28 text-xs text-muted-foreground">
-        Hora
-        <Input name="neededTime" type="time" className={FIELD} defaultValue={formatBogotaTime(turn.neededAt)} required />
+        Hora (opcional)
+        <Input name="neededTime" type="time" className={FIELD} defaultValue={turn.neededAt ? formatBogotaTime(turn.neededAt) : ""} />
       </label>
       <Button type="submit" className="h-11 px-3 md:h-9" disabled={pending}>
         {pending ? <Loader2 className="animate-spin" aria-hidden /> : null}
@@ -281,7 +281,7 @@ function TurnItem({
 
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border bg-card px-4 py-3">
-      <span className="num w-24 shrink-0 text-lg font-semibold tabular-nums">{formatBogotaClock(turn.neededAt)}</span>
+      <span className="num w-24 shrink-0 text-lg font-semibold tabular-nums">{turn.neededAt ? formatBogotaClock(turn.neededAt) : <span className="text-base font-medium text-muted-foreground">Sin hora</span>}</span>
       <div className="min-w-0 flex-1">
         <p className="truncate font-semibold">{turn.destination}</p>
         <p className="truncate text-sm text-muted-foreground">
