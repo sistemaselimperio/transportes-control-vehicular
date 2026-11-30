@@ -1156,7 +1156,10 @@ export const turnDays = transportes.table(
   (t) => [uniqueIndex("turn_days_date_uq").on(t.date), check("turn_days_window_valid", sql`${t.opensAt} < ${t.closesAt}`)],
 );
 
-/** A request of a jornada (product, place, needed hour); an admin assigns the vehicle later. Cancelling keeps the row (soft). */
+/**
+ * A request of a jornada (remission, address, weight, needed hour); an admin assigns the vehicle later and
+ * follows the trip. `status` is explicit (see the domain state machine); cancelling keeps the row (soft).
+ */
 export const turns = transportes.table(
   "turns",
   {
@@ -1164,14 +1167,27 @@ export const turns = transportes.table(
     turnDayId: integer("turn_day_id")
       .notNull()
       .references(() => turnDays.id, { onDelete: "cascade" }),
-    /** Null while the request is pendiente; set when an admin assigns a vehicle (asignado). */
+    /** pendiente, asignado, en_camino, cumplido, no_cumplido or cancelado. */
+    status: text().notNull().default("pendiente"),
+    /** Set when an admin assigns a vehicle; kept after the trip ends (history). */
     vehicleId: integer("vehicle_id").references(() => vehicles.id, { onDelete: "cascade" }),
-    /** What is asked for, free text. */
-    product: text().notNull(),
-    /** The place ("Lugar"), free text. */
+    /** Old requests only: the free-text product the form used to ask for. */
+    product: text(),
+    /** The remission number, normalized ("CEM-320"); null when typed by hand without one. */
+    remissionNumber: text("remission_number"),
+    /** The address ("Lugar"), free text. */
     destination: text().notNull(),
+    /** The printed total of the remission in tons (kilograms / 1000); null on old requests. */
+    weightTons: numeric("weight_tons", { precision: 9, scale: 3, mode: "number" }),
+    /** The remission file in the `vehicle-files` bucket (`turnos/YYYY/MM/<uuid>.<ext>`). */
+    filePath: text("file_path"),
     /** The instant the request is needed (Bogotá wall-clock on the jornada's date). */
     neededAt: timestamp("needed_at", { withTimezone: true }).notNull(),
+    /** Minutes the trip was expected to take when the vehicle was assigned. */
+    estimatedDurationMinutes: integer("estimated_duration_minutes"),
+    departedAt: timestamp("departed_at", { withTimezone: true }),
+    arrivedAt: timestamp("arrived_at", { withTimezone: true }),
+    notFulfilledReason: text("not_fulfilled_reason"),
     createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
@@ -1179,6 +1195,14 @@ export const turns = transportes.table(
   },
   (t) => [
     index("turns_day_idx").on(t.turnDayId),
+    index("turns_vehicle_status_idx").on(t.vehicleId, t.status),
+    check("turns_status_valid", sql`${t.status} in ('pendiente', 'asignado', 'en_camino', 'cumplido', 'no_cumplido', 'cancelado')`),
+    check("turns_weight_positive", sql`${t.weightTons} is null or ${t.weightTons} > 0`),
+    check("turns_estimated_duration_positive", sql`${t.estimatedDurationMinutes} is null or ${t.estimatedDurationMinutes} > 0`),
+    // One remission per request: while a turn is alive its number cannot be used by another.
+    uniqueIndex("turns_remission_active_uq")
+      .on(t.remissionNumber)
+      .where(sql`remission_number is not null and status not in ('cancelado', 'no_cumplido')`),
   ],
 );
 

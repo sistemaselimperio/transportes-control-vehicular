@@ -7,12 +7,22 @@ import type { IsoDate } from "@/modules/shared/domain/dates";
 import { buildTurnBoard, type TurnBoard } from "../domain/turn-board";
 import { formatBogotaTime } from "../domain/turn-window";
 import { turnActorOf } from "./turn-actor";
-import { loadDayByDate, loadAssignableVehicles, loadLatestWindow, loadTurnRows } from "../infrastructure/turn-repository";
+import {
+  loadAssignableVehicles,
+  loadDayByDate,
+  loadKnownAddresses,
+  loadLatestWindow,
+  loadTurnRows,
+  turnRepository,
+  type AssignableVehicle,
+} from "../infrastructure/turn-repository";
 
 export interface TurnPageData {
   board: TurnBoard;
-  /** Active vehicles an admin can assign; empty for everyone else. */
-  vehicles: Array<{ id: number; plate: string }>;
+  /** Active vehicles an admin can assign, with their capacity; empty for everyone else. */
+  vehicles: AssignableVehicle[];
+  /** Addresses already used, the forms suggest them while typing. */
+  addresses: string[];
   /** "HH:mm" the create form starts from: the hours of the latest jornada. */
   defaultTimes: { opensTime: string; closesTime: string };
 }
@@ -24,14 +34,18 @@ export async function getTurnPage(date: IsoDate, now: Date): Promise<TurnPageDat
   const session = await requireTurns();
   const actor = turnActorOf(session);
   const day = await loadDayByDate(date);
-  const [turns, vehicles, latest] = await Promise.all([
+  const [turns, vehicles, latest, addresses, history] = await Promise.all([
     day ? loadTurnRows(day.id) : Promise.resolve([]),
     actor.canAdmin ? loadAssignableVehicles() : Promise.resolve([]),
     loadLatestWindow(),
+    loadKnownAddresses(),
+    // Only the admin sees the duration estimates, but the board needs them for every row it builds.
+    actor.canAdmin ? turnRepository.listFulfilledTrips() : Promise.resolve([]),
   ]);
   return {
-    board: buildTurnBoard({ actor, day, turns, now }),
+    board: buildTurnBoard({ actor, day, turns, now, history }),
     vehicles,
+    addresses,
     defaultTimes: latest
       ? { opensTime: formatBogotaTime(latest.opensAt), closesTime: formatBogotaTime(latest.closesAt) }
       : FALLBACK_TIMES,

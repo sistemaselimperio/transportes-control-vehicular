@@ -1,10 +1,15 @@
 /**
  * Commands of the enturnamientos. Rules live in the domain; this layer re-checks permission and window
  * against the stored jornada on every call (the UI hides controls, it never decides) and talks to the ports.
- * A turn is a request (product, place, needed hour); an admin assigns the vehicle later.
+ * A turn is a request (remission, address, weight, needed hour); an admin assigns the vehicle later and
+ * marks the trip steps.
  */
 import { ForbiddenError } from "@/lib/permissions";
 import type { IsoDate } from "@/modules/shared/domain/dates";
+import { assignmentWarnings, busyUntil } from "../domain/assignment-suggestions";
+import { estimateDurationMinutes, type TripRecord } from "../domain/duration-estimate";
+import { kgToTons, MAX_WEIGHT_KG, normalizeRemissionNumber } from "../domain/remission";
+import { isTurnFilePath } from "../domain/turn-files";
 import {
   assertVehicleAssignable,
   canCancelTurn,
@@ -12,13 +17,14 @@ import {
   canDeleteTurn,
   canEditTurn,
   canManageTurns,
-  findCloseAssignments,
+  canViewTurnFile,
   TurnError,
   validateWindow,
   windowStatus,
   type TurnActor,
   type TurnWindow,
 } from "../domain/turn-rules";
+import { applyTurnEvent, type TurnEvent, type TurnState, type TurnStatus, type TurnTransition } from "../domain/turn-status";
 import { bogotaInstant, isTimeOfDay } from "../domain/turn-window";
 
 export interface TurnDayRecord extends TurnWindow {
@@ -26,32 +32,51 @@ export interface TurnDayRecord extends TurnWindow {
   date: IsoDate;
 }
 
-/** An active (not cancelled) request with the name of who made it; without a vehicle it is pendiente. */
+/** A request that was not cancelled, with the name of who made it. */
 export interface TurnRecord {
   id: number;
   turnDayId: number;
+  status: TurnStatus;
   vehicleId: number | null;
-  product: string;
-  /** The place ("Lugar"). */
+  /** Old requests only. */
+  product: string | null;
+  remissionNumber: string | null;
+  /** The address ("Lugar"). */
   destination: string;
+  weightTons: number | null;
+  filePath: string | null;
   neededAt: Date;
+  estimatedDurationMinutes: number | null;
+  departedAt: Date | null;
+  arrivedAt: Date | null;
+  notFulfilledReason: string | null;
   createdBy: string | null;
   createdByName: string | null;
 }
 
 export interface NewTurn {
   turnDayId: number;
-  vehicleId: number | null;
-  product: string;
+  remissionNumber: string | null;
   destination: string;
+  weightTons: number;
+  filePath: string | null;
   neededAt: Date;
   createdBy: string;
 }
 
 export interface TurnFields {
-  product: string;
+  remissionNumber: string | null;
   destination: string;
+  weightTons: number;
   neededAt: Date;
+}
+
+/** What a transition writes: the new state, plus the estimate or the cancellation when the event carries one. */
+export interface TurnPatch extends TurnTransition {
+  /** Undefined leaves it as it is; null clears it. */
+  estimatedDurationMinutes?: number | null;
+  cancelledAt?: Date;
+  cancelledBy?: string;
 }
 
 export interface TurnPorts {
@@ -59,24 +84,28 @@ export interface TurnPorts {
   findDay(id: number): Promise<TurnDayRecord | null>;
   insertDay(input: { date: IsoDate; opensAt: Date; closesAt: Date; createdBy: string }): Promise<TurnDayRecord>;
   updateDayWindow(id: number, opensAt: Date, closesAt: Date): Promise<void>;
-  findVehicle(id: number): Promise<{ id: number; status: string } | null>;
+  findVehicle(id: number): Promise<{ id: number; status: string; capacity: number | null } | null>;
   /** The requests of the jornada that were not cancelled. */
   listActiveTurns(turnDayId: number): Promise<TurnRecord[]>;
-  /** An active request; null when it does not exist or was cancelled. */
+  /** A request that was not cancelled; null when it does not exist or was cancelled. */
   findTurn(id: number): Promise<TurnRecord | null>;
+  /** The stored remission file of a request of any status; null when the request does not exist. */
+  findTurnFile(id: number): Promise<{ filePath: string | null; createdBy: string | null } | null>;
+  /** The request that holds a remission number (any status but cancelado and no_cumplido); null when it is free. */
+  findLiveRemission(number: string): Promise<{ id: number } | null>;
+  /** The most recent fulfilled trips, for the duration estimates. */
+  listFulfilledTrips(): Promise<TripRecord[]>;
   insertTurn(input: NewTurn): Promise<void>;
   updateTurn(id: number, fields: TurnFields): Promise<void>;
-  /** Sets the vehicle of the request, or null to take it back to pendiente. */
-  assignVehicle(id: number, vehicleId: number | null): Promise<void>;
-  /** Marks the request cancelled (soft). */
-  cancelTurn(id: number, cancelledBy: string, at: Date): Promise<void>;
+  /** Writes the patch only while the request still has the expected status; false when it changed meanwhile. */
+  saveTransition(id: number, expected: TurnStatus, patch: TurnPatch): Promise<boolean>;
   /** Removes the request for good. */
   deleteTurn(id: number): Promise<void>;
 }
 
-/** What saving a request tells the admin: the other requests of the same vehicle less than 2 hours away. */
-export interface SaveResult {
-  conflicts: TurnRecord[];
+/** What assigning tells the admin: warnings that never block. */
+export interface AssignResult {
+  warnings: string[];
 }
 
 export interface WindowInput {
@@ -85,28 +114,41 @@ export interface WindowInput {
 }
 
 export interface RequestInput {
-  product: string;
   destination: string;
+  /** Kilograms, as printed on the remission. */
+  weightKg: number;
   /** "HH:mm", Bogotá wall-clock on the date of the jornada. */
   neededTime: string;
+  /** Blank means none. */
+  remissionNumber: string | null;
 }
 
 const TEXT_MAX = 200;
 
 /** The request fields cleaned and checked; the needed hour is read as Bogotá wall-clock on the jornada's date. */
 function requestFields(input: RequestInput, day: TurnDayRecord): TurnFields {
-  const product = input.product.trim();
   const destination = input.destination.trim();
-  if (product === "") throw new TurnError("El producto es obligatorio.");
   if (destination === "") throw new TurnError("El lugar es obligatorio.");
-  if (product.length > TEXT_MAX || destination.length > TEXT_MAX) throw new TurnError("El producto o el lugar es demasiado largo.");
+  if (destination.length > TEXT_MAX) throw new TurnError("El lugar es demasiado largo.");
   if (!isTimeOfDay(input.neededTime)) throw new TurnError("La hora no es válida.");
-  return { product, destination, neededAt: bogotaInstant(day.date, input.neededTime) };
+  if (!Number.isFinite(input.weightKg) || input.weightKg <= 0 || input.weightKg > MAX_WEIGHT_KG) {
+    throw new TurnError("El peso no es válido: debe ser mayor que 0 y de hasta 100 toneladas.");
+  }
+  let remissionNumber: string | null = null;
+  if (input.remissionNumber !== null && input.remissionNumber.trim() !== "") {
+    remissionNumber = normalizeRemissionNumber(input.remissionNumber);
+    if (remissionNumber === null) throw new TurnError("El número de la remisión no es válido.");
+  }
+  return { remissionNumber, destination, weightTons: kgToTons(input.weightKg), neededAt: bogotaInstant(day.date, input.neededTime) };
 }
 
 export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => new Date()) {
   function assertAdmin(actor: TurnActor): void {
     if (!canManageTurns(actor)) throw new ForbiddenError();
+  }
+
+  function assertUser(actor: TurnActor): void {
+    if (!actor.canAdmin && !actor.canEnturn) throw new ForbiddenError();
   }
 
   function assertWindow({ opensAt, closesAt }: WindowInput): void {
@@ -126,16 +168,27 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
     return turn;
   }
 
-  async function assertAssignable(vehicleId: number): Promise<void> {
+  async function assignableVehicle(vehicleId: number): Promise<{ id: number; status: string; capacity: number | null }> {
     const vehicle = await ports.findVehicle(vehicleId);
     if (!vehicle) throw new TurnError("El vehículo ya no existe.");
     assertVehicleAssignable(vehicle.status);
+    return vehicle;
   }
 
-  /** The other active requests of the jornada that clash with this one, with the target in its new state (its own row is skipped by id). */
-  async function conflictsOf(turnDayId: number, target: { id: number; vehicleId: number | null; neededAt: Date }): Promise<TurnRecord[]> {
-    if (target.vehicleId === null) return [];
-    return findCloseAssignments(target, await ports.listActiveTurns(turnDayId));
+  /** One remission per request: no other live request may hold the number. */
+  async function assertRemissionFree(number: string | null, exceptId: number | null): Promise<void> {
+    if (number === null) return;
+    const holder = await ports.findLiveRemission(number);
+    if (holder && holder.id !== exceptId) throw new TurnError(`La remisión ${number} ya tiene una solicitud activa.`);
+  }
+
+  /** Applies an event to the stored state and writes it, refusing when the request changed meanwhile. */
+  async function transition(turn: TurnRecord, event: TurnEvent, extra: Omit<TurnPatch, keyof TurnTransition> = {}): Promise<TurnTransition> {
+    const state: TurnState = turn;
+    const next = applyTurnEvent(state, event, clock());
+    const saved = await ports.saveTransition(turn.id, turn.status, { ...next, ...extra });
+    if (!saved) throw new TurnError("La solicitud cambió mientras la editabas. Recarga la página.");
+    return next;
   }
 
   return {
@@ -155,10 +208,9 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
       await ports.updateDayWindow(dayId, input.opensAt, input.closesAt);
     },
 
-    /** Creates a request (pendiente). An admin may also assign the vehicle right away. */
-    async enturn(actor: TurnActor, input: RequestInput & { turnDayId: number; vehicleId?: number | null }): Promise<SaveResult> {
-      if (!actor.canAdmin && !actor.canEnturn) throw new ForbiddenError();
-      if (input.vehicleId != null && !actor.canAdmin) throw new ForbiddenError();
+    /** Creates a request (pendiente): the remission read or typed, its address, weight in kg and needed hour. */
+    async enturn(actor: TurnActor, input: RequestInput & { turnDayId: number; filePath: string | null }): Promise<void> {
+      assertUser(actor);
       const day = await dayOrFail(input.turnDayId);
       const now = clock();
       if (!canCreateTurn(actor, day, now)) {
@@ -167,41 +219,81 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
         );
       }
       const fields = requestFields(input, day);
-      const vehicleId = input.vehicleId ?? null;
-      if (vehicleId !== null) await assertAssignable(vehicleId);
-      const conflicts = await conflictsOf(day.id, { id: 0, vehicleId, neededAt: fields.neededAt });
-      await ports.insertTurn({ turnDayId: day.id, vehicleId, ...fields, createdBy: actor.userId });
-      return { conflicts };
+      if (input.filePath !== null && !isTurnFilePath(input.filePath)) throw new TurnError("El archivo de la remisión no es válido.");
+      await assertRemissionFree(fields.remissionNumber, null);
+      await ports.insertTurn({ turnDayId: day.id, ...fields, filePath: input.filePath, createdBy: actor.userId });
     },
 
-    /** Edits product, place and hour: an admin any time, an enturnadora her own pendiente one while open. */
-    async updateTurn(actor: TurnActor, turnId: number, input: RequestInput): Promise<SaveResult> {
+    /** Whether a live request already holds the remission number: the review marks it before saving. */
+    async isRemissionTaken(actor: TurnActor, raw: string): Promise<{ number: string | null; taken: boolean }> {
+      assertUser(actor);
+      const number = normalizeRemissionNumber(raw);
+      if (number === null) return { number: null, taken: false };
+      return { number, taken: (await ports.findLiveRemission(number)) !== null };
+    },
+
+    /** Edits address, weight, hour and remission number: an admin while it is not finished, an enturnadora her own pendiente one while open. */
+    async updateTurn(actor: TurnActor, turnId: number, input: RequestInput): Promise<void> {
       const turn = await turnOrFail(turnId);
       const day = await dayOrFail(turn.turnDayId);
       if (!canEditTurn(actor, turn, day, clock())) throw new ForbiddenError();
       const fields = requestFields(input, day);
-      const conflicts = await conflictsOf(day.id, { id: turn.id, vehicleId: turn.vehicleId, neededAt: fields.neededAt });
+      await assertRemissionFree(fields.remissionNumber, turn.id);
       await ports.updateTurn(turn.id, fields);
-      return { conflicts };
     },
 
-    /** Assigns or changes the vehicle, or null to go back to pendiente (admin, any time). */
-    async assign(actor: TurnActor, turnId: number, vehicleId: number | null): Promise<SaveResult> {
+    /**
+     * Assigns or changes the vehicle, or null to go back to pendiente (admin, any time). The expected duration
+     * of the trip is saved with it (the one given, else the usual one for the address). A busy vehicle or a
+     * capacity below the weight only warns.
+     */
+    async assign(actor: TurnActor, turnId: number, input: { vehicleId: number | null; durationMinutes?: number }): Promise<AssignResult> {
       assertAdmin(actor);
       const turn = await turnOrFail(turnId);
-      if (vehicleId !== null) await assertAssignable(vehicleId);
-      const conflicts = await conflictsOf(turn.turnDayId, { id: turn.id, vehicleId, neededAt: turn.neededAt });
-      await ports.assignVehicle(turn.id, vehicleId);
-      return { conflicts };
+      const { vehicleId } = input;
+      // The state machine speaks first: a request on the road cannot change vehicle whatever the vehicle is.
+      applyTurnEvent(turn, { type: "assign", vehicleId }, clock());
+      if (vehicleId === null) {
+        await transition(turn, { type: "assign", vehicleId: null }, { estimatedDurationMinutes: null });
+        return { warnings: [] };
+      }
+      const vehicle = await assignableVehicle(vehicleId);
+      const durationMinutes = input.durationMinutes ?? estimateDurationMinutes(turn.destination, await ports.listFulfilledTrips());
+      const dayTurns = await ports.listActiveTurns(turn.turnDayId);
+      const warnings = assignmentWarnings({
+        busyUntil: busyUntil(vehicleId, { id: turn.id, neededAt: turn.neededAt, durationMinutes }, dayTurns),
+        capacity: vehicle.capacity,
+        weightTons: turn.weightTons,
+      });
+      await transition(turn, { type: "assign", vehicleId }, { estimatedDurationMinutes: durationMinutes });
+      return { warnings };
     },
 
-    /** Cancels a request (soft): an admin any time, an enturnadora her own pendiente one while open. */
+    /** Salió: the vehicle left now (admin). */
+    async depart(actor: TurnActor, turnId: number): Promise<void> {
+      assertAdmin(actor);
+      await transition(await turnOrFail(turnId), { type: "depart" });
+    },
+
+    /** Llegó: the trip is fulfilled now and the vehicle is free (admin). Without Salió, it left at the needed hour. */
+    async arrive(actor: TurnActor, turnId: number): Promise<void> {
+      assertAdmin(actor);
+      await transition(await turnOrFail(turnId), { type: "arrive" });
+    },
+
+    /** No cumplido: the trip did not happen, with a short reason; the vehicle is free (admin). */
+    async markNotFulfilled(actor: TurnActor, turnId: number, reason: string): Promise<void> {
+      assertAdmin(actor);
+      await transition(await turnOrFail(turnId), { type: "notFulfilled", reason });
+    },
+
+    /** Cancels a request (soft): an admin a pendiente or asignado one, an enturnadora her own pendiente one while open. */
     async cancel(actor: TurnActor, turnId: number): Promise<void> {
       const turn = await turnOrFail(turnId);
       const day = await dayOrFail(turn.turnDayId);
       const now = clock();
       if (!canCancelTurn(actor, turn, day, now)) throw new ForbiddenError();
-      await ports.cancelTurn(turn.id, actor.userId, now);
+      await transition(turn, { type: "cancel" }, { cancelledAt: now, cancelledBy: actor.userId });
     },
 
     /** Deletes a request without leaving a record (admin). */
@@ -209,6 +301,15 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
       if (!canDeleteTurn(actor)) throw new ForbiddenError();
       const turn = await turnOrFail(turnId);
       await ports.deleteTurn(turn.id);
+    },
+
+    /** The storage path of the remission file of a request, only for an admin and its uploader; null when there is none. */
+    async fileOf(actor: TurnActor, turnId: number): Promise<string | null> {
+      assertUser(actor);
+      const file = await ports.findTurnFile(turnId);
+      if (!file) return null;
+      if (!canViewTurnFile(actor, file)) throw new ForbiddenError();
+      return file.filePath;
     },
   };
 }

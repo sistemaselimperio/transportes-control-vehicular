@@ -5,31 +5,40 @@
  * and runs a command, which checks permission and window against the stored jornada again: nothing
  * the screen hides or shows is trusted.
  */
+import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { requireTurns } from "@/lib/session";
+import { ALLOWED_MIME, MAX_FILE_BYTES } from "@/modules/documents/domain/vehicle-file-rules";
+import { createSignedUploadUrl, supabaseFileStorage } from "@/modules/documents/infrastructure/supabase-file-storage";
 import { actionFailure } from "@/modules/shared/application/action-failure";
+import { todayInBogota } from "@/modules/shared/domain/dates";
 import type { ActionResult } from "@/modules/vehicles/application/vehicle-actions";
+import { isTurnFilePath, turnFilePath } from "../domain/turn-files";
+import { TurnError } from "../domain/turn-rules";
 import { bogotaInstant } from "../domain/turn-window";
-import { closeAssignmentWarning, TurnError } from "../domain/turn-rules";
-import { turnRepository } from "../infrastructure/turn-repository";
+import { isFileReferenced, turnRepository } from "../infrastructure/turn-repository";
 import { turnActorOf } from "./turn-actor";
 import { createTurnCommands } from "./turn-commands";
-import type { SaveResult } from "./turn-commands";
-import { assignSchema, createDaySchema, enturnSchema, idSchema, updateTurnSchema, windowTimesSchema } from "./turn-schemas";
+import {
+  assignSchema,
+  createDaySchema,
+  enturnSchema,
+  idSchema,
+  notFulfilledSchema,
+  pathListSchema,
+  updateTurnSchema,
+  uploadRequestSchema,
+  windowTimesSchema,
+} from "./turn-schemas";
 
 const commands = createTurnCommands(turnRepository);
 
 const UNIQUE = {
   turn_days_date_uq: "Ya existe una jornada para esa fecha.",
+  turns_remission_active_uq: "Esa remisión ya tiene una solicitud activa.",
 };
 
 const formValues = (fd: FormData) => Object.fromEntries(fd.entries());
-
-/** The success message plus the non-blocking warning when the same vehicle has another request within 2 hours. */
-const withWarning = (message: string, result: SaveResult): string => {
-  const warning = closeAssignmentWarning(result.conflicts);
-  return warning ? `${message} ${warning}` : message;
-};
 
 async function run(fn: (actor: ReturnType<typeof turnActorOf>) => Promise<string>): Promise<ActionResult> {
   try {
@@ -41,6 +50,9 @@ async function run(fn: (actor: ReturnType<typeof turnActorOf>) => Promise<string
     return actionFailure(e, { label: "turns", expected: [TurnError], unique: UNIQUE });
   }
 }
+
+/** The success message followed by the non-blocking warnings (busy vehicle, small capacity). */
+const withWarnings = (message: string, warnings: readonly string[]): string => [message, ...warnings].join(" ");
 
 /** Opens the jornada of a date (admin). */
 export async function createDayAction(fd: FormData): Promise<ActionResult> {
@@ -81,28 +93,102 @@ export async function closeWindowNowAction(dayId: number): Promise<ActionResult>
   });
 }
 
-/** Creates a request: product, place and needed hour (an admin may also pick the vehicle). */
+export type PrepareUploadResult = { ok: true; path: string; uploadUrl: string } | { ok: false; error: string };
+
+/**
+ * A signed URL the browser uploads the original remission to, directly to storage: a scanned PDF does not
+ * fit in a server-action body. The stored type is judged by its bytes when the file is served.
+ */
+export async function prepareTurnUploadAction(request: unknown): Promise<PrepareUploadResult> {
+  try {
+    const session = await requireTurns();
+    turnActorOf(session);
+    const item = uploadRequestSchema.parse(request);
+    if (!(ALLOWED_MIME as readonly string[]).includes(item.mimeType)) throw new TurnError("Solo se permiten archivos PDF, JPG, PNG o WebP.");
+    if (item.size <= 0) throw new TurnError("El archivo está vacío.");
+    if (item.size > MAX_FILE_BYTES) throw new TurnError("El archivo supera el límite de 4 MB.");
+    const path = turnFilePath(todayInBogota(), randomUUID(), item.mimeType);
+    return { ok: true, path, uploadUrl: await createSignedUploadUrl(path) };
+  } catch (e) {
+    const failure = actionFailure(e, { label: "turn uploads", expected: [TurnError] });
+    return { ok: false, error: failure.error };
+  }
+}
+
+/** Removes uploaded files whose request was never created, unless a request already uses them. */
+export async function discardTurnUploadsAction(paths: unknown): Promise<void> {
+  try {
+    await requireTurns();
+    const unused: string[] = [];
+    for (const path of pathListSchema.parse(paths)) {
+      if (isTurnFilePath(path) && !(await isFileReferenced(path))) unused.push(path);
+    }
+    if (unused.length > 0) await supabaseFileStorage.remove(unused);
+  } catch (e) {
+    console.error("turn discard uploads failed", e);
+  }
+}
+
+export type CheckRemissionResult = { ok: true; number: string | null; taken: boolean } | { ok: false; error: string };
+
+/** Whether a live request already holds this remission number: the review marks it before saving. */
+export async function checkRemissionAction(raw: unknown): Promise<CheckRemissionResult> {
+  try {
+    const session = await requireTurns();
+    const text = typeof raw === "string" ? raw.slice(0, 80) : "";
+    return { ok: true, ...(await commands.isRemissionTaken(turnActorOf(session), text)) };
+  } catch (e) {
+    const failure = actionFailure(e, { label: "turn remission check", expected: [TurnError] });
+    return { ok: false, error: failure.error };
+  }
+}
+
+/** Creates a request: the remission (already uploaded), its address, weight and needed hour. */
 export async function enturnAction(fd: FormData): Promise<ActionResult> {
   return run(async (actor) => {
-    const result = await commands.enturn(actor, enturnSchema.parse(formValues(fd)));
-    return withWarning("Solicitud creada.", result);
+    await commands.enturn(actor, enturnSchema.parse(formValues(fd)));
+    return "Solicitud creada.";
   });
 }
 
-/** Edits product, place and hour of a request. */
+/** Edits address, weight, hour and remission number of a request. */
 export async function updateTurnAction(turnId: number, fd: FormData): Promise<ActionResult> {
   return run(async (actor) => {
-    const result = await commands.updateTurn(actor, idSchema.parse(turnId), updateTurnSchema.parse(formValues(fd)));
-    return withWarning("Solicitud actualizada.", result);
+    await commands.updateTurn(actor, idSchema.parse(turnId), updateTurnSchema.parse(formValues(fd)));
+    return "Solicitud actualizada.";
   });
 }
 
-/** Assigns or changes the vehicle of a request, or null to take it back to pendiente (admin). */
-export async function assignTurnAction(turnId: number, vehicleId: number | null): Promise<ActionResult> {
+/** Assigns or changes the vehicle of a request (with the expected duration), or null to take it back to pendiente (admin). */
+export async function assignTurnAction(turnId: number, input: unknown): Promise<ActionResult> {
   return run(async (actor) => {
-    const vehicle = assignSchema.parse(vehicleId);
-    const result = await commands.assign(actor, idSchema.parse(turnId), vehicle);
-    return withWarning(vehicle === null ? "Solicitud devuelta a pendiente." : "Vehículo asignado.", result);
+    const assignment = assignSchema.parse(input);
+    const result = await commands.assign(actor, idSchema.parse(turnId), assignment);
+    return withWarnings(assignment.vehicleId === null ? "Solicitud devuelta a pendiente." : "Vehículo asignado.", result.warnings);
+  });
+}
+
+/** Salió: the vehicle left (admin). */
+export async function departTurnAction(turnId: number): Promise<ActionResult> {
+  return run(async (actor) => {
+    await commands.depart(actor, idSchema.parse(turnId));
+    return "Salida registrada.";
+  });
+}
+
+/** Llegó: the trip is fulfilled (admin). */
+export async function arriveTurnAction(turnId: number): Promise<ActionResult> {
+  return run(async (actor) => {
+    await commands.arrive(actor, idSchema.parse(turnId));
+    return "Llegada registrada.";
+  });
+}
+
+/** No cumplido: the trip did not happen, with a short reason (admin). */
+export async function notFulfilledTurnAction(turnId: number, reason: unknown): Promise<ActionResult> {
+  return run(async (actor) => {
+    await commands.markNotFulfilled(actor, idSchema.parse(turnId), notFulfilledSchema.parse(reason));
+    return "Solicitud marcada como no cumplida.";
   });
 }
 

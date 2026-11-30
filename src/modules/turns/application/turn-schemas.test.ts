@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { assignSchema, createDaySchema, enturnSchema, idSchema, updateTurnSchema, windowTimesSchema } from "./turn-schemas";
+import {
+  assignSchema,
+  createDaySchema,
+  enturnSchema,
+  idSchema,
+  notFulfilledSchema,
+  updateTurnSchema,
+  uploadRequestSchema,
+  windowTimesSchema,
+} from "./turn-schemas";
+
+const FILE = "turnos/2026/11/123e4567-e89b-42d3-a456-426614174000.pdf";
 
 describe("windowTimesSchema", () => {
   it("accepts HH:mm times", () => {
@@ -19,44 +30,81 @@ describe("createDaySchema", () => {
 });
 
 describe("enturnSchema", () => {
-  const valid = { turnDayId: "3", product: "  Cemento ", destination: " Finca La Esperanza ", neededTime: "07:30" };
+  const valid = { turnDayId: "3", destination: " Finca La Esperanza ", weightKg: "4,200.00", neededTime: "07:30" };
 
-  it("coerces the id and trims the texts", () => {
-    expect(enturnSchema.parse(valid)).toEqual({ turnDayId: 3, product: "Cemento", destination: "Finca La Esperanza", neededTime: "07:30" });
+  it("coerces the id, trims the address and reads the weight in kilograms", () => {
+    expect(enturnSchema.parse(valid)).toEqual({
+      turnDayId: 3,
+      destination: "Finca La Esperanza",
+      weightKg: 4200,
+      neededTime: "07:30",
+      remissionNumber: null,
+      filePath: null,
+    });
   });
-  it("requires product, place and a valid hour", () => {
-    expect(enturnSchema.safeParse({ ...valid, product: "  " }).success).toBe(false);
-    expect(enturnSchema.safeParse({ ...valid, destination: "" }).success).toBe(false);
+  it("requires address, weight and a valid hour; the remission number is optional", () => {
+    expect(enturnSchema.safeParse({ ...valid, destination: "  " }).success).toBe(false);
+    expect(enturnSchema.safeParse({ ...valid, weightKg: "" }).success).toBe(false);
+    expect(enturnSchema.safeParse({ ...valid, weightKg: "abc" }).success).toBe(false);
+    expect(enturnSchema.safeParse({ ...valid, weightKg: "0" }).success).toBe(false);
     expect(enturnSchema.safeParse({ ...valid, neededTime: "25:00" }).success).toBe(false);
     expect(enturnSchema.safeParse({ ...valid, neededTime: undefined }).success).toBe(false);
+    expect(enturnSchema.safeParse({ ...valid, remissionNumber: "" }).success).toBe(true);
   });
-  it("caps product and place", () => {
-    expect(enturnSchema.safeParse({ ...valid, product: "x".repeat(201) }).success).toBe(false);
+  it("has no product field any more", () => {
+    expect(enturnSchema.parse({ ...valid, product: "Cemento" })).not.toHaveProperty("product");
+  });
+  it("normalizes the remission number and refuses one that cannot be", () => {
+    expect(enturnSchema.parse({ ...valid, remissionNumber: " cem - 320 " }).remissionNumber).toBe("CEM-320");
+    expect(enturnSchema.safeParse({ ...valid, remissionNumber: "---" }).success).toBe(false);
+  });
+  it("caps the address", () => {
     expect(enturnSchema.safeParse({ ...valid, destination: "x".repeat(201) }).success).toBe(false);
   });
-  it("takes an optional vehicle for admins, blank meaning none", () => {
-    expect(enturnSchema.parse({ ...valid, vehicleId: "5" }).vehicleId).toBe(5);
-    expect(enturnSchema.parse({ ...valid, vehicleId: "" }).vehicleId).toBeUndefined();
-    expect(enturnSchema.safeParse({ ...valid, vehicleId: "abc" }).success).toBe(false);
+  it("accepts only a file path of the turns, blank meaning none", () => {
+    expect(enturnSchema.parse({ ...valid, filePath: FILE }).filePath).toBe(FILE);
+    expect(enturnSchema.parse({ ...valid, filePath: "" }).filePath).toBeNull();
+    expect(enturnSchema.safeParse({ ...valid, filePath: "recibos/2026/11/123e4567-e89b-42d3-a456-426614174000.pdf" }).success).toBe(false);
   });
 });
 
 describe("updateTurnSchema", () => {
-  it("takes product, place and hour", () => {
-    expect(updateTurnSchema.parse({ product: "Arena", destination: "Obra", neededTime: "14:00" })).toEqual({
-      product: "Arena",
+  it("takes address, weight, hour and the remission number", () => {
+    expect(updateTurnSchema.parse({ destination: "Obra", weightKg: "1500", neededTime: "14:00", remissionNumber: "rm3 7" })).toEqual({
       destination: "Obra",
+      weightKg: 1500,
       neededTime: "14:00",
+      remissionNumber: "RM3-7",
     });
-    expect(updateTurnSchema.safeParse({ product: "", destination: "Obra", neededTime: "14:00" }).success).toBe(false);
+    expect(updateTurnSchema.safeParse({ destination: "", weightKg: "1500", neededTime: "14:00" }).success).toBe(false);
   });
 });
 
 describe("assignSchema", () => {
-  it("accepts a vehicle id or null to unassign", () => {
-    expect(assignSchema.parse(4)).toBe(4);
-    expect(assignSchema.parse(null)).toBeNull();
-    expect(assignSchema.safeParse(0).success).toBe(false);
+  it("accepts a vehicle id with an optional duration, or null to unassign", () => {
+    expect(assignSchema.parse({ vehicleId: 4 })).toEqual({ vehicleId: 4 });
+    expect(assignSchema.parse({ vehicleId: 4, durationMinutes: 90 })).toEqual({ vehicleId: 4, durationMinutes: 90 });
+    expect(assignSchema.parse({ vehicleId: null })).toEqual({ vehicleId: null });
+    expect(assignSchema.safeParse({ vehicleId: 0 }).success).toBe(false);
+  });
+  it("keeps the duration between 5 minutes and a day, in whole minutes", () => {
+    for (const durationMinutes of [4, 1441, 90.5]) expect(assignSchema.safeParse({ vehicleId: 4, durationMinutes }).success).toBe(false);
+    expect(assignSchema.safeParse({ vehicleId: 4, durationMinutes: 1440 }).success).toBe(true);
+  });
+});
+
+describe("notFulfilledSchema", () => {
+  it("requires a trimmed reason of at most 200 characters", () => {
+    expect(notFulfilledSchema.parse("  Se varó  ")).toBe("Se varó");
+    expect(notFulfilledSchema.safeParse("  ").success).toBe(false);
+    expect(notFulfilledSchema.safeParse("x".repeat(201)).success).toBe(false);
+  });
+});
+
+describe("uploadRequestSchema", () => {
+  it("takes one file with its type and size", () => {
+    expect(uploadRequestSchema.parse({ mimeType: "application/pdf", size: 1000 })).toEqual({ mimeType: "application/pdf", size: 1000 });
+    expect(uploadRequestSchema.safeParse({ mimeType: "application/pdf", size: -1 }).success).toBe(false);
   });
 });
 

@@ -15,6 +15,6 @@ export default async function Page({
   // Reading the day also opts the page into request time, so `now` below is the real clock.
   const today = await currentDay();
   const date = typeof fecha === "string" && ISO_DAY.test(fecha) && !Number.isNaN(Date.parse(`${fecha}T00:00:00Z`)) ? fecha : today;
-  const { board, vehicles, defaultTimes } = await getTurnPage(date, new Date());
-  return <TurnsView date={date} today={today} board={board} vehicles={vehicles} defaultTimes={defaultTimes} />;
+  const { board, vehicles, addresses, defaultTimes } = await getTurnPage(date, new Date());
+  return <TurnsView date={date} today={today} board={board} vehicles={vehicles} addresses={addresses} defaultTimes={defaultTimes} />;
 }

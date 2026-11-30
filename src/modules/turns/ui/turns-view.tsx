@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { closeWindowNowAction } from "../application/turn-actions";
+import type { SuggestionVehicle } from "../domain/assignment-suggestions";
 import type { TurnBoard } from "../domain/turn-board";
 import { formatBogotaClock, formatBogotaTime } from "../domain/turn-window";
 import { EnturnForm } from "./enturn-form";
@@ -22,12 +23,14 @@ export function TurnsView({
   today,
   board,
   vehicles,
+  addresses,
   defaultTimes,
 }: {
   date: string;
   today: string;
   board: TurnBoard;
-  vehicles: ReadonlyArray<{ id: number; plate: string }>;
+  vehicles: ReadonlyArray<SuggestionVehicle>;
+  addresses: readonly string[];
   defaultTimes: { opensTime: string; closesTime: string };
 }) {
   const router = useRouter();
@@ -47,7 +50,7 @@ export function TurnsView({
     <div className="space-y-5">
       <PageHeader
         title="Enturnamientos"
-        description="Solicitudes del día: producto, lugar y hora. Se puede solicitar solo mientras la jornada está abierta; Leidy asigna el vehículo."
+        description="Solicitudes del día: remisión, lugar, peso y hora. Se puede solicitar solo mientras la jornada está abierta; Leidy asigna el vehículo y registra la salida y la llegada."
         actions={
           <div className="flex items-end gap-2">
             <div className="space-y-1">
@@ -128,7 +131,7 @@ export function TurnsView({
         <section aria-label="Nueva solicitud" className="space-y-3 rounded-2xl border bg-card p-4">
           <h2 className="font-semibold">Nueva solicitud</h2>
           {board.canEnturn ? (
-            <EnturnForm turnDayId={day.id} onDone={flash} />
+            <EnturnForm turnDayId={day.id} addresses={addresses} onDone={flash} />
           ) : (
             <p role="status" className="rounded-lg bg-muted p-3 text-sm text-muted-foreground">
               {board.enturnBlockedReason}
@@ -137,7 +140,7 @@ export function TurnsView({
         </section>
       )}
 
-      {day && <TurnQueue turns={board.turns} vehicles={vehicles} onDone={flash} />}
+      {day && <TurnQueue turns={board.turns} vehicles={vehicles} addresses={addresses} onDone={flash} />}
 
       <FlashMessage message={message} />
     </div>

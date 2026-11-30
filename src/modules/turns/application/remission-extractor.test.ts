@@ -1,0 +1,90 @@
+import { describe, expect, it, vi } from "vitest";
+import { TurnError } from "../domain/turn-error";
+import {
+  EXTRACTION_PROMPT,
+  extractionSchema,
+  extractRemissionDraft,
+  ExtractionFailedError,
+  ExtractorNotConfiguredError,
+  toRemissionDraft,
+  type RemissionExtractor,
+} from "./remission-extractor";
+
+describe("EXTRACTION_PROMPT", () => {
+  it("names the series of the samples and the normalized number", () => {
+    expect(EXTRACTION_PROMPT).toMatch(/CEM - 320/);
+    expect(EXTRACTION_PROMPT).toMatch(/RM3 - 38704/);
+    expect(EXTRACTION_PROMPT).toMatch(/CEM-320/);
+  });
+  it("asks for the printed total and never to add the lines", () => {
+    expect(EXTRACTION_PROMPT).toMatch(/total impreso/i);
+    expect(EXTRACTION_PROMPT).toMatch(/no sumes/i);
+    expect(EXTRACTION_PROMPT).toMatch(/4,200\.00/);
+    expect(EXTRACTION_PROMPT).toMatch(/coma[\s\S]*miles/i);
+  });
+  it("prefers the delivery observation for the address", () => {
+    expect(EXTRACTION_PROMPT).toMatch(/ENTREGA EN CHIQUINQUIRA/);
+    expect(EXTRACTION_PROMPT).toMatch(/Direccion/);
+  });
+});
+
+describe("toRemissionDraft", () => {
+  it("normalizes the number and writes the weight in kilograms as text", () => {
+    expect(toRemissionDraft({ remissionNumber: "RM3 - 38704", address: "ENTREGA EN CHIQUINQUIRA", weightKg: 5000 })).toEqual({
+      remissionNumber: "RM3-38704",
+      address: "ENTREGA EN CHIQUINQUIRA",
+      weightKg: "5000",
+    });
+  });
+  it("leaves blank what the model could not read", () => {
+    expect(toRemissionDraft({ remissionNumber: null, address: null, weightKg: null })).toEqual({ remissionNumber: "", address: "", weightKg: "" });
+  });
+  it("drops an unusable number or weight, and trims the address", () => {
+    expect(toRemissionDraft({ remissionNumber: "---", address: "  Tunja  ", weightKg: -3 })).toEqual({
+      remissionNumber: "",
+      address: "Tunja",
+      weightKg: "",
+    });
+    expect(toRemissionDraft({ remissionNumber: "CEM-1", address: "x", weightKg: 500_000 }).weightKg).toBe("");
+  });
+  it("keeps decimals", () => {
+    expect(toRemissionDraft({ remissionNumber: null, address: null, weightKg: 4200.5 }).weightKg).toBe("4200.5");
+  });
+});
+
+describe("extractionSchema", () => {
+  it("accepts the three fields, each nullable", () => {
+    expect(extractionSchema.parse({ remissionNumber: null, address: null, weightKg: null })).toEqual({ remissionNumber: null, address: null, weightKg: null });
+    expect(extractionSchema.safeParse({ remissionNumber: "CEM - 320", address: "x", weightKg: "4200" }).success).toBe(false);
+  });
+});
+
+describe("extractRemissionDraft", () => {
+  const image = { mimeType: "image/jpeg" as const, data: Buffer.from([0xff, 0xd8, 0xff]) };
+
+  it("turns the model answer into a draft", async () => {
+    const extractor: RemissionExtractor = { extract: async () => ({ remissionNumber: "CEM - 320", address: "Calle 8", weightKg: 4200 }) };
+    expect(await extractRemissionDraft(extractor, image)).toEqual({ remissionNumber: "CEM-320", address: "Calle 8", weightKg: "4200" });
+  });
+  it("tells the user when the AI is not configured", async () => {
+    const extractor: RemissionExtractor = {
+      extract: async () => {
+        throw new ExtractorNotConfiguredError("no key");
+      },
+    };
+    await expect(extractRemissionDraft(extractor, image)).rejects.toThrow(/no está configurada/);
+  });
+  it("turns any other failure into a friendly message and logs it", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const extractor: RemissionExtractor = {
+      extract: async () => {
+        throw new ExtractionFailedError("boom");
+      },
+    };
+    const error = await extractRemissionDraft(extractor, image).catch((e) => e);
+    expect(error).toBeInstanceOf(TurnError);
+    expect(error.message).toMatch(/a mano/);
+    expect(spy).toHaveBeenCalled();
+    spy.mockRestore();
+  });
+});

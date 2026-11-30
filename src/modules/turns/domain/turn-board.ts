@@ -1,18 +1,18 @@
 /** What the enturnamientos screen shows for one date, with every permission already decided by the rules. */
 import type { IsoDate } from "@/modules/shared/domain/dates";
+import { estimateDurationMinutes, type TripRecord } from "./duration-estimate";
 import {
   canCancelTurn,
   canCreateTurn,
   canDeleteTurn,
   canEditTurn,
   canManageTurns,
-  findCloseAssignments,
-  turnStatus,
+  canViewTurnFile,
   windowStatus,
   type TurnActor,
-  type TurnStatus,
   type WindowStatus,
 } from "./turn-rules";
+import { isBusyStatus, type TurnStatus } from "./turn-status";
 
 export interface TurnDayRow {
   id: number;
@@ -21,28 +21,44 @@ export interface TurnDayRow {
   closesAt: Date;
 }
 
-/** An active request of the jornada; without a vehicle it is still pendiente. */
+/** A request of the jornada that was not cancelled; without a vehicle it is still pendiente. */
 export interface TurnRow {
   id: number;
+  status: TurnStatus;
   vehicleId: number | null;
   plate: string | null;
-  product: string;
-  /** The place ("Lugar"). */
+  /** Old requests only: the free-text product the form used to ask for. */
+  product: string | null;
+  /** The normalized remission number ("CEM-320"); null when typed by hand without one. */
+  remissionNumber: string | null;
+  /** The address ("Lugar"). */
   destination: string;
+  /** Tons; null on old requests. */
+  weightTons: number | null;
   neededAt: Date;
+  departedAt: Date | null;
+  arrivedAt: Date | null;
+  /** How long the trip was expected to take when the vehicle was assigned. */
+  estimatedDurationMinutes: number | null;
+  notFulfilledReason: string | null;
+  hasFile: boolean;
   createdBy: string | null;
   createdByName: string | null;
   createdAt: Date;
 }
 
 export interface TurnView extends TurnRow {
-  status: TurnStatus;
   canEdit: boolean;
   canCancel: boolean;
   canDelete: boolean;
   canAssign: boolean;
-  /** The same vehicle has another request less than two hours away. */
-  closeToAnother: boolean;
+  /** Salió, Llegó, No cumplido: the admin's trip steps. */
+  canDepart: boolean;
+  canArrive: boolean;
+  canMarkNotFulfilled: boolean;
+  canViewFile: boolean;
+  /** The usual minutes of a trip to this address, to start the assignment from. */
+  suggestedDurationMinutes: number;
 }
 
 export interface TurnBoard {
@@ -60,8 +76,15 @@ export interface TurnBoard {
   canCreateDay: boolean;
 }
 
-export function buildTurnBoard(input: { actor: TurnActor; day: TurnDayRow | null; turns: readonly TurnRow[]; now: Date }): TurnBoard {
-  const { actor, day, now } = input;
+export function buildTurnBoard(input: {
+  actor: TurnActor;
+  day: TurnDayRow | null;
+  turns: readonly TurnRow[];
+  now: Date;
+  /** Fulfilled trips, for the duration estimates. */
+  history: readonly TripRecord[];
+}): TurnBoard {
+  const { actor, day, now, history } = input;
   const canManage = canManageTurns(actor);
   const ordered = [...input.turns].sort(
     (a, b) => a.neededAt.getTime() - b.neededAt.getTime() || a.createdAt.getTime() - b.createdAt.getTime() || a.id - b.id,
@@ -79,12 +102,15 @@ export function buildTurnBoard(input: { actor: TurnActor; day: TurnDayRow | null
   const turns = ordered.map(
     (turn): TurnView => ({
       ...turn,
-      status: turnStatus(turn),
       canEdit: day !== null && canEditTurn(actor, turn, day, now),
       canCancel: day !== null && canCancelTurn(actor, turn, day, now),
       canDelete: canDeleteTurn(actor),
-      canAssign: canManage,
-      closeToAnother: findCloseAssignments(turn, ordered).length > 0,
+      canAssign: canManage && (turn.status === "pendiente" || turn.status === "asignado"),
+      canDepart: canManage && turn.status === "asignado",
+      canArrive: canManage && isBusyStatus(turn.status),
+      canMarkNotFulfilled: canManage && isBusyStatus(turn.status),
+      canViewFile: turn.hasFile && canViewTurnFile(actor, turn),
+      suggestedDurationMinutes: estimateDurationMinutes(turn.destination, history),
     }),
   );
 

@@ -1,10 +1,14 @@
 /** Zod schemas for what the turn actions receive from the browser. */
 import { z } from "zod";
 import { dateField } from "@/modules/vehicles/application/vehicle-action-schemas";
+import { MAX_DURATION_MINUTES } from "../domain/duration-estimate";
+import { normalizeRemissionNumber, parseWeightKg } from "../domain/remission";
+import { isTurnFilePath } from "../domain/turn-files";
+import { NOT_FULFILLED_REASON_MAX } from "../domain/turn-status";
 import { isTimeOfDay } from "../domain/turn-window";
 
-export const PRODUCT_MAX = 200;
 export const PLACE_MAX = 200;
+export const MIN_DURATION_MINUTES = 5;
 
 export const idSchema = z.number().int().positive();
 
@@ -31,24 +35,64 @@ const requiredText = (label: string, max: number) =>
     .transform((v) => v.trim())
     .pipe(z.string().min(1, `${label}: es obligatorio.`).max(max, `${label}: es demasiado largo.`));
 
+/** Kilograms typed or read from the remission ("4,200.00"); a positive number up to 100 tons. */
+const weightField = z
+  .string()
+  .default("")
+  .transform((v, ctx) => {
+    const kg = parseWeightKg(v);
+    if (kg === null) ctx.addIssue({ code: "custom", message: "El peso: ingresa un peso en kilos válido (hasta 100 toneladas)." });
+    return kg ?? 0;
+  });
+
+/** Blank means none; anything else is normalized ("cem - 320" is "CEM-320") or refused. */
+const remissionField = z
+  .string()
+  .optional()
+  .transform((v, ctx) => {
+    const text = (v ?? "").trim();
+    if (text === "") return null;
+    const number = normalizeRemissionNumber(text);
+    if (number === null) ctx.addIssue({ code: "custom", message: "La remisión: el número no es válido." });
+    return number;
+  });
+
 const requestFields = {
-  product: requiredText("El producto", PRODUCT_MAX),
   destination: requiredText("El lugar", PLACE_MAX),
+  weightKg: weightField,
   neededTime: timeField("La hora"),
+  remissionNumber: remissionField,
 };
 
-/** A new request. The vehicle is only for admins (the command refuses it from anyone else); blank means none. */
+/** A new request. `filePath` is the remission already uploaded to storage (blank when typed by hand). */
 export const enturnSchema = z.object({
   turnDayId: z.coerce.number().int().positive("La jornada no es válida."),
   ...requestFields,
-  vehicleId: z.preprocess(
-    (v) => (v === "" || v === null ? undefined : v),
-    z.coerce.number("Elige un vehículo válido.").int().positive("Elige un vehículo válido.").optional(),
-  ),
+  filePath: z
+    .string()
+    .optional()
+    .transform((v) => (v === undefined || v === "" ? null : v))
+    .refine((v) => v === null || isTurnFilePath(v), "El archivo de la remisión no es válido."),
 });
 
-/** Editing the request: product, place and hour. */
+/** Editing the request: address, weight, hour and remission number. */
 export const updateTurnSchema = z.object(requestFields);
 
-/** A vehicle id to assign, or null to go back to pendiente. */
-export const assignSchema = idSchema.nullable();
+/** The vehicle to assign (null goes back to pendiente) and, optionally, the minutes the trip is expected to take. */
+export const assignSchema = z.object({
+  vehicleId: idSchema.nullable(),
+  durationMinutes: z.number().int().min(MIN_DURATION_MINUTES).max(MAX_DURATION_MINUTES).optional(),
+});
+
+export const notFulfilledSchema = z
+  .string()
+  .transform((v) => v.trim())
+  .pipe(z.string().min(1, "Escribe el motivo.").max(NOT_FULFILLED_REASON_MAX, "El motivo es demasiado largo."));
+
+/** The remission file the browser is about to upload straight to storage. */
+export const uploadRequestSchema = z.object({
+  mimeType: z.string().max(100),
+  size: z.number().int().min(0),
+});
+
+export const pathListSchema = z.array(z.string().max(200)).max(10);

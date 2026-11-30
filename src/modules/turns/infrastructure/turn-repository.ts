@@ -1,26 +1,51 @@
-import { and, asc, desc, eq, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, ne, notInArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { isInternalClass } from "@/modules/vehicles/domain/internal-classes";
 import type { IsoDate } from "@/modules/shared/domain/dates";
-import type { TurnPorts, TurnRecord } from "../application/turn-commands";
+import type { TurnPatch, TurnPorts, TurnRecord } from "../application/turn-commands";
+import type { TripRecord } from "../domain/duration-estimate";
+import { distinctAddresses } from "../domain/remission";
 import type { TurnDayRow, TurnRow } from "../domain/turn-board";
+import type { TurnStatus } from "../domain/turn-status";
 
 const { turnDays, turns, vehicles, vehicleClasses, user } = schema;
 
-const activeTurn = isNull(turns.cancelledAt);
+/** Everything but the cancelled requests. */
+const activeTurn = ne(turns.status, "cancelado");
+
+/** The trips that will not happen: their remission number may be used again. */
+const INACTIVE: TurnStatus[] = ["cancelado", "no_cumplido"];
+
+/** How many fulfilled trips are read for the duration estimates (the estimate uses 5 per address). */
+const HISTORY_LIMIT = 600;
+/** How many recent requests are read for the address suggestions. */
+const ADDRESS_SCAN_LIMIT = 1500;
 
 const dayColumns = { id: turnDays.id, date: turnDays.date, opensAt: turnDays.opensAt, closesAt: turnDays.closesAt };
 
 const turnRecordColumns = {
   id: turns.id,
   turnDayId: turns.turnDayId,
+  status: turns.status,
   vehicleId: turns.vehicleId,
   product: turns.product,
+  remissionNumber: turns.remissionNumber,
   destination: turns.destination,
+  weightTons: turns.weightTons,
+  filePath: turns.filePath,
   neededAt: turns.neededAt,
+  estimatedDurationMinutes: turns.estimatedDurationMinutes,
+  departedAt: turns.departedAt,
+  arrivedAt: turns.arrivedAt,
+  notFulfilledReason: turns.notFulfilledReason,
   createdBy: turns.createdBy,
   createdByName: user.name,
 };
+
+type TurnRecordRow = Omit<TurnRecord, "status"> & { status: string };
+
+/** The column is plain text guarded by a check constraint: it only ever holds a known status. */
+const toRecord = (row: TurnRecordRow): TurnRecord => ({ ...row, status: row.status as TurnStatus });
 
 /** The commands' port, backed by the database. */
 export const turnRepository: TurnPorts = {
@@ -44,17 +69,21 @@ export const turnRepository: TurnPorts = {
   },
 
   async findVehicle(id) {
-    const [row] = await db.select({ id: vehicles.id, status: vehicles.status }).from(vehicles).where(eq(vehicles.id, id));
+    const [row] = await db
+      .select({ id: vehicles.id, status: vehicles.status, capacity: vehicles.capacity })
+      .from(vehicles)
+      .where(eq(vehicles.id, id));
     return row ?? null;
   },
 
   async listActiveTurns(turnDayId): Promise<TurnRecord[]> {
-    return db
+    const rows = await db
       .select(turnRecordColumns)
       .from(turns)
       .leftJoin(user, eq(user.id, turns.createdBy))
       .where(and(eq(turns.turnDayId, turnDayId), activeTurn))
       .orderBy(asc(turns.neededAt), asc(turns.createdAt), asc(turns.id));
+    return rows.map(toRecord);
   },
 
   async findTurn(id) {
@@ -63,7 +92,31 @@ export const turnRepository: TurnPorts = {
       .from(turns)
       .leftJoin(user, eq(user.id, turns.createdBy))
       .where(and(eq(turns.id, id), activeTurn));
+    return row ? toRecord(row) : null;
+  },
+
+  async findTurnFile(id) {
+    const [row] = await db.select({ filePath: turns.filePath, createdBy: turns.createdBy }).from(turns).where(eq(turns.id, id));
     return row ?? null;
+  },
+
+  async findLiveRemission(number) {
+    const [row] = await db
+      .select({ id: turns.id })
+      .from(turns)
+      .where(and(eq(turns.remissionNumber, number), notInArray(turns.status, INACTIVE)))
+      .limit(1);
+    return row ?? null;
+  },
+
+  async listFulfilledTrips(): Promise<TripRecord[]> {
+    const rows = await db
+      .select({ destination: turns.destination, status: turns.status, departedAt: turns.departedAt, arrivedAt: turns.arrivedAt })
+      .from(turns)
+      .where(and(eq(turns.status, "cumplido"), isNotNull(turns.departedAt), isNotNull(turns.arrivedAt)))
+      .orderBy(desc(turns.arrivedAt))
+      .limit(HISTORY_LIMIT);
+    return rows.map((r) => ({ ...r, status: r.status as TurnStatus }));
   },
 
   async insertTurn(input) {
@@ -74,12 +127,23 @@ export const turnRepository: TurnPorts = {
     await db.update(turns).set(fields).where(and(eq(turns.id, id), activeTurn));
   },
 
-  async assignVehicle(id, vehicleId) {
-    await db.update(turns).set({ vehicleId }).where(and(eq(turns.id, id), activeTurn));
-  },
-
-  async cancelTurn(id, cancelledBy, at) {
-    await db.update(turns).set({ cancelledAt: at, cancelledBy }).where(and(eq(turns.id, id), activeTurn));
+  async saveTransition(id, expected, patch: TurnPatch) {
+    const updated = await db
+      .update(turns)
+      .set({
+        status: patch.status,
+        vehicleId: patch.vehicleId,
+        departedAt: patch.departedAt,
+        arrivedAt: patch.arrivedAt,
+        notFulfilledReason: patch.notFulfilledReason,
+        // Undefined keys are left out by the query builder: the estimate and the cancellation only change when the event carries them.
+        estimatedDurationMinutes: patch.estimatedDurationMinutes,
+        cancelledAt: patch.cancelledAt,
+        cancelledBy: patch.cancelledBy,
+      })
+      .where(and(eq(turns.id, id), eq(turns.status, expected)))
+      .returning({ id: turns.id });
+    return updated.length > 0;
   },
 
   async deleteTurn(id) {
@@ -87,21 +151,35 @@ export const turnRepository: TurnPorts = {
   },
 };
 
+/** Whether a request still points at this stored file. */
+export async function isFileReferenced(path: string): Promise<boolean> {
+  const [row] = await db.select({ id: turns.id }).from(turns).where(eq(turns.filePath, path)).limit(1);
+  return row !== undefined;
+}
+
 /** The jornada of a date, if any. */
 export async function loadDayByDate(date: IsoDate): Promise<TurnDayRow | null> {
   return turnRepository.findDayByDate(date);
 }
 
-/** The active requests of a jornada with the plate (when assigned) and who made them, by needed hour. */
+/** The requests of a jornada that were not cancelled, with the plate (when assigned) and who made them, by needed hour. */
 export async function loadTurnRows(turnDayId: number): Promise<TurnRow[]> {
-  return db
+  const rows = await db
     .select({
       id: turns.id,
+      status: turns.status,
       vehicleId: turns.vehicleId,
       plate: vehicles.plate,
       product: turns.product,
+      remissionNumber: turns.remissionNumber,
       destination: turns.destination,
+      weightTons: turns.weightTons,
       neededAt: turns.neededAt,
+      departedAt: turns.departedAt,
+      arrivedAt: turns.arrivedAt,
+      estimatedDurationMinutes: turns.estimatedDurationMinutes,
+      notFulfilledReason: turns.notFulfilledReason,
+      filePath: turns.filePath,
       createdBy: turns.createdBy,
       createdByName: user.name,
       createdAt: turns.createdAt,
@@ -111,17 +189,36 @@ export async function loadTurnRows(turnDayId: number): Promise<TurnRow[]> {
     .leftJoin(user, eq(user.id, turns.createdBy))
     .where(and(eq(turns.turnDayId, turnDayId), activeTurn))
     .orderBy(asc(turns.neededAt), asc(turns.createdAt), asc(turns.id));
+  return rows.map(({ filePath, status, ...row }) => ({ ...row, status: status as TurnStatus, hasFile: filePath !== null }));
+}
+
+/** An active vehicle an admin can assign, with its capacity in tons (null when unknown). */
+export interface AssignableVehicle {
+  id: number;
+  plate: string;
+  capacity: number | null;
+  status: string;
 }
 
 /** The active vehicles an admin can assign (the same vehicle may serve several requests of a jornada). */
-export async function loadAssignableVehicles(): Promise<Array<{ id: number; plate: string }>> {
+export async function loadAssignableVehicles(): Promise<AssignableVehicle[]> {
   const rows = await db
-    .select({ id: vehicles.id, plate: vehicles.plate, className: vehicleClasses.name })
+    .select({ id: vehicles.id, plate: vehicles.plate, capacity: vehicles.capacity, status: vehicles.status, className: vehicleClasses.name })
     .from(vehicles)
     .innerJoin(vehicleClasses, eq(vehicleClasses.id, vehicles.classId))
     .where(eq(vehicles.status, "ACTIVE"))
     .orderBy(asc(vehicles.plate));
-  return rows.filter((r) => !isInternalClass(r.className)).map(({ id, plate }) => ({ id, plate }));
+  return rows.filter((r) => !isInternalClass(r.className)).map((r) => ({ id: r.id, plate: r.plate, capacity: r.capacity, status: r.status }));
+}
+
+/** The addresses already used by requests, the most recent first and without repeats: the forms suggest them. */
+export async function loadKnownAddresses(): Promise<string[]> {
+  const rows = await db
+    .select({ destination: turns.destination })
+    .from(turns)
+    .orderBy(desc(turns.createdAt))
+    .limit(ADDRESS_SCAN_LIMIT);
+  return distinctAddresses(rows.map((r) => r.destination));
 }
 
 /** The opening and closing instants of the latest jornada: the next one starts from the same hours. */

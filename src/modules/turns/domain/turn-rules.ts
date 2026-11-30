@@ -1,22 +1,17 @@
 /**
- * Rules of the enturnamientos: a turn is a REQUEST (product, place, needed hour) that an admin later
- * assigns a vehicle. Who may create, edit or cancel it, when the window allows it and when two requests of
- * one vehicle are too close. Pure; the commands apply them and the UI uses the same functions.
+ * Rules of the enturnamientos: a turn is a REQUEST (remission, address, weight, needed hour) that an admin
+ * later assigns a vehicle. Who may create, edit, cancel or see the file of one and when the window allows it.
+ * Pure; the commands apply them and the UI uses the same functions.
  */
-import { formatBogotaClock } from "./turn-window";
+import { TurnError } from "./turn-error";
+import { isClosedStatus, type TurnStatus } from "./turn-status";
 
-/** A refusal meant for the user. */
-export class TurnError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "TurnError";
-  }
-}
+export { TurnError };
 
 /** The session user as the rules see them: the two flags, never the role. */
 export interface TurnActor {
   userId: string;
-  /** Administers the turns: everything an enturnadora does, plus jornadas, assigning vehicles and editing any request. */
+  /** Administers the turns: everything an enturnadora does, plus jornadas, assigning vehicles, and the trip steps. */
   canAdmin: boolean;
   /** Creates requests while the window is open. */
   canEnturn: boolean;
@@ -36,7 +31,7 @@ export function windowStatus(day: TurnWindow, now: Date): WindowStatus {
   return "closed";
 }
 
-/** Create and edit jornadas, assign vehicles: admins only. */
+/** Create and edit jornadas, assign vehicles, mark Salió / Llegó / No cumplido: admins only. */
 export function canManageTurns(actor: TurnActor): boolean {
   return actor.canAdmin;
 }
@@ -47,35 +42,37 @@ export function canCreateTurn(actor: TurnActor, day: TurnWindow, now: Date): boo
   return actor.canEnturn && windowStatus(day, now) === "open";
 }
 
-export type TurnStatus = "pendiente" | "asignado";
-
-/** A request without a vehicle is pendiente; once an admin assigns one it is asignado. */
-export function turnStatus(turn: { vehicleId: number | null }): TurnStatus {
-  return turn.vehicleId === null ? "pendiente" : "asignado";
-}
-
 interface Authored {
   createdBy: string | null;
-  vehicleId: number | null;
+  status: TurnStatus;
 }
 
-/** An admin always; an enturnadora only her own request, still pendiente, while the window is open. */
-function canChangeOwnPending(actor: TurnActor, turn: Authored, day: TurnWindow, now: Date): boolean {
-  if (actor.canAdmin) return true;
-  return actor.canEnturn && turn.createdBy === actor.userId && turnStatus(turn) === "pendiente" && windowStatus(day, now) === "open";
+/** An enturnadora only her own request, still pendiente, while the window is open. */
+function isOwnOpenPending(actor: TurnActor, turn: Authored, day: TurnWindow, now: Date): boolean {
+  return actor.canEnturn && turn.createdBy === actor.userId && turn.status === "pendiente" && windowStatus(day, now) === "open";
 }
 
+/** An admin a pendiente or asignado request at any time; an enturnadora her own pendiente one while open. */
 export function canCancelTurn(actor: TurnActor, turn: Authored, day: TurnWindow, now: Date): boolean {
-  return canChangeOwnPending(actor, turn, day, now);
+  if (actor.canAdmin) return turn.status === "pendiente" || turn.status === "asignado";
+  return isOwnOpenPending(actor, turn, day, now);
 }
 
+/** An admin any request that is not finished; an enturnadora her own pendiente one while open. */
 export function canEditTurn(actor: TurnActor, turn: Authored, day: TurnWindow, now: Date): boolean {
-  return canChangeOwnPending(actor, turn, day, now);
+  if (actor.canAdmin) return !isClosedStatus(turn.status);
+  return isOwnOpenPending(actor, turn, day, now);
 }
 
 /** Hard delete leaves no trace, so only an admin may do it (any turn, any time). */
 export function canDeleteTurn(actor: TurnActor): boolean {
   return actor.canAdmin;
+}
+
+/** The remission file: its uploader and the admins. */
+export function canViewTurnFile(actor: TurnActor, turn: { createdBy: string | null }): boolean {
+  if (actor.canAdmin) return true;
+  return actor.canEnturn && turn.createdBy !== null && turn.createdBy === actor.userId;
 }
 
 /** The message of a bad window, or null when it is fine. */
@@ -88,30 +85,4 @@ export function validateWindow(opensAt: Date, closesAt: Date): string | null {
 /** Only vehicles in service ("ACTIVE") can be assigned. */
 export function assertVehicleAssignable(status: string): void {
   if (status !== "ACTIVE") throw new TurnError("Solo se pueden asignar vehículos activos.");
-}
-
-const CLOSE_ASSIGNMENT_MS = 2 * 3_600_000;
-
-/** Whether two needed hours are less than two hours apart. */
-export function isWithinTwoHours(a: Date, b: Date): boolean {
-  return Math.abs(a.getTime() - b.getTime()) < CLOSE_ASSIGNMENT_MS;
-}
-
-export interface Schedulable {
-  id: number;
-  vehicleId: number | null;
-  neededAt: Date;
-}
-
-/** The other active requests of the same vehicle needed less than two hours from this one. */
-export function findCloseAssignments<T extends Schedulable>(target: Schedulable, others: readonly T[]): T[] {
-  if (target.vehicleId === null) return [];
-  return others.filter((o) => o.id !== target.id && o.vehicleId === target.vehicleId && isWithinTwoHours(o.neededAt, target.neededAt));
-}
-
-/** The non-blocking warning for the admin, or null when nothing is close. */
-export function closeAssignmentWarning(conflicts: ReadonlyArray<{ neededAt: Date }>): string | null {
-  if (conflicts.length === 0) return null;
-  const hours = conflicts.map((c) => formatBogotaClock(c.neededAt)).join(", ");
-  return `Atención: ese vehículo ya tiene otra solicitud a menos de 2 horas (${hours}).`;
 }
