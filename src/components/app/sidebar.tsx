@@ -28,6 +28,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { brandFor, type Brand } from "@/components/app/brand";
 import { BrandMark } from "@/components/app/brand-mark";
+import { Garland, SidebarGarlandFrame } from "@/components/app/christmas-decor";
 import { SlideOver } from "@/components/app/slide-over";
 import { ThemePicker } from "@/components/app/theme-picker";
 import { authClient } from "@/lib/auth-client";
@@ -320,14 +321,14 @@ function BrandInline({ brand }: { brand: Brand }) {
 /** Stacked lockup for the desktop sidebar: the logo leads, the name sits under it. */
 function BrandStacked({ brand }: { brand: Brand }) {
   return (
-    <div className="flex flex-col items-center gap-2 border-b px-4 pt-4 pb-3.5 text-center">
+    <div className="xmas-brand flex flex-col items-center gap-2 border-b px-4 pt-4 pb-3.5 text-center">
       <BrandMark decorative variant={brand.variant} className="h-44 drop-shadow-sm" />
       <span className="leading-tight">
-        <span className="block text-base font-bold tracking-tight text-balance">{brand.name}</span>
+        <span className="xmas-brand-name block text-base font-bold tracking-tight text-balance">{brand.name}</span>
         <span className="mt-2 flex items-center justify-center gap-2">
-          <span aria-hidden className="h-px w-4 bg-brand" />
-          <span className="micro-label">{brand.slogan}</span>
-          <span aria-hidden className="h-px w-4 bg-brand" />
+          <span aria-hidden className="xmas-brand-dash h-px w-4 bg-brand" />
+          <span className="micro-label xmas-brand-slogan">{brand.slogan}</span>
+          <span aria-hidden className="xmas-brand-dash h-px w-4 bg-brand" />
         </span>
       </span>
     </div>
@@ -378,17 +379,20 @@ export function Sidebar({
 
   return (
     <>
-      <div className="sticky top-0 z-40 flex h-14 items-center gap-2 border-b bg-background px-2 md:hidden print:hidden!">
-        <button
-          type="button"
-          onClick={() => setDrawerOpen(true)}
-          aria-label="Abrir menú"
-          aria-expanded={drawerOpen}
-          className="flex size-11 items-center justify-center rounded-lg text-foreground outline-none transition-colors duration-150 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/70"
-        >
-          <Menu className="size-5" aria-hidden />
-        </button>
-        <BrandInline brand={brand} />
+      <div className="sticky top-0 z-40 border-b bg-background md:hidden print:hidden!">
+        <Garland className="h-[26px]" />
+        <div className="flex h-14 items-center gap-2 px-2">
+          <button
+            type="button"
+            onClick={() => setDrawerOpen(true)}
+            aria-label="Abrir menú"
+            aria-expanded={drawerOpen}
+            className="flex size-11 items-center justify-center rounded-lg text-foreground outline-none transition-colors duration-150 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/70"
+          >
+            <Menu className="size-5" aria-hidden />
+          </button>
+          <BrandInline brand={brand} />
+        </div>
       </div>
 
       <SlideOver
@@ -401,10 +405,14 @@ export function Sidebar({
         <SidebarBody {...shared} onNavigate={() => setDrawerOpen(false)} />
       </SlideOver>
 
-      <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col overflow-y-auto border-r bg-sidebar md:flex print:hidden!">
-        <BrandStacked brand={brand} />
-        <SidebarBody {...shared} />
-      </aside>
+      {/* The wrapper does not scroll, so the seasonal garland on the border stays put while the aside scrolls. */}
+      <div className="xmas-wrap sticky top-0 hidden h-dvh w-60 shrink-0 md:block print:hidden!">
+        <aside className="xmas-aside flex h-full w-full flex-col overflow-y-auto border-r bg-sidebar">
+          <BrandStacked brand={brand} />
+          <SidebarBody {...shared} />
+        </aside>
+        <SidebarGarlandFrame />
+      </div>
     </>
   );
 }

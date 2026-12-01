@@ -3,6 +3,8 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { BrandMark } from "@/components/app/brand-mark";
+import { SantaHat, Snowfall } from "@/components/app/christmas-decor";
+import { ChristmasLights } from "@/components/app/christmas-lights";
 import { LoginForm } from "@/components/app/login-form";
 import { getRequestSession } from "@/lib/session";
 
@@ -24,7 +26,8 @@ export default function LoginPage() {
       </Suspense>
       {/* Brand side: a centred poster. Logo, the plate as the hero, headline and copy beneath, road band at the foot. */}
       <section className="relative grid grid-rows-[1fr_auto] overflow-hidden bg-foreground text-background">
-        <div className="flex flex-col items-center justify-between gap-8 px-5 py-8 text-center sm:px-10 lg:px-14 lg:py-10">
+        <Snowfall />
+        <div className="relative z-10 flex flex-col items-center justify-between gap-8 px-5 py-8 text-center sm:px-10 lg:px-14 lg:py-10">
           <BrandMark decorative className="h-20 sm:h-24 lg:h-36" />
 
           <Plate />
@@ -45,10 +48,17 @@ export default function LoginPage() {
         </div>
 
         {/* Road band: the two company values, centred, split by a lane marking. */}
-        <ul className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 border-t-[6px] border-black bg-plate px-5 py-3 text-plate-foreground sm:gap-6">
+        <ul className="relative z-10 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 border-t-[6px] border-black bg-plate px-5 py-3 text-plate-foreground sm:gap-6">
           {VALUES.map((item, i) => (
             <li key={item} className="flex items-center gap-4 text-sm font-black tracking-[0.04em] uppercase sm:gap-6 sm:text-lg sm:whitespace-nowrap">
-              {i > 0 ? <span aria-hidden className="hidden h-2 w-10 bg-black sm:block" /> : null}
+              {i > 0 ? (
+                <>
+                  <span aria-hidden className="xmas-off hidden h-2 w-10 bg-black sm:block" />
+                  <span aria-hidden className="xmas hidden w-44 sm:block">
+                    <ChristmasLights count={6} />
+                  </span>
+                </>
+              ) : null}
               {item}
             </li>
           ))}
@@ -92,12 +102,17 @@ function Plate() {
       aria-hidden
       className="relative hidden w-full max-w-[36rem] -rotate-3 transition-transform duration-300 hover:rotate-0 rounded-2xl border-[6px] border-black bg-plate px-6 pt-5 pb-3 text-plate-foreground motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:delay-100 motion-safe:fill-mode-backwards motion-safe:duration-700 motion-reduce:transition-none sm:block sm:border-8 sm:px-10"
     >
+      <SantaHat className="absolute -top-11 -right-5 w-24 rotate-[14deg]" />
       <span className="absolute top-3 left-4 size-2.5 rounded-full bg-black/70 sm:size-3" />
       <span className="absolute top-3 right-4 size-2.5 rounded-full bg-black/70 sm:size-3" />
-      <p className="text-center text-[clamp(3rem,11vw,6.5rem)] leading-none font-black tracking-[0.04em] tabular-nums lg:text-[clamp(3rem,6.5vw,6.5rem)]">
+      <p className="xmas-off text-center text-[clamp(3rem,11vw,6.5rem)] leading-none font-black tracking-[0.04em] tabular-nums lg:text-[clamp(3rem,6.5vw,6.5rem)]">
         IMP 001
       </p>
-      <p className="mt-1 text-center text-base font-bold tracking-[0.3em] sm:text-xl">CHIQUINQUIRÁ - BOYACÁ</p>
+      <p className="xmas-off mt-1 text-center text-base font-bold tracking-[0.3em] sm:text-xl">CHIQUINQUIRÁ - BOYACÁ</p>
+      <p className="xmas text-center text-[clamp(3rem,11vw,6.5rem)] leading-none font-black tracking-[0.04em] tabular-nums lg:text-[clamp(3rem,6.5vw,6.5rem)]">
+        NAV 024
+      </p>
+      <p className="xmas mt-1 text-center text-base font-bold tracking-[0.3em] sm:text-xl">FELICES FIESTAS</p>
     </div>
   );
 }

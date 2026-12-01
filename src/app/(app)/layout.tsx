@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import { ChristmasScene } from "@/components/app/christmas-decor";
 import { Sidebar } from "@/components/app/sidebar";
 import { canUseCoteroPayments, canUseDailyCash, canUsePettyCash, canUseTurns, canViewSection, parseRole } from "@/lib/permissions";
 import { getRequestSession } from "@/lib/session";
@@ -62,13 +63,14 @@ function Frame({ children }: { children: React.ReactNode }) {
         Saltar al contenido
       </a>
       {children}
+      <ChristmasScene />
     </div>
   );
 }
 
 function Main({ children }: { children: React.ReactNode }) {
   return (
-    <main id="contenido" className="min-w-0 flex-1 px-4 py-6 sm:px-6 md:px-8 md:py-8 print:p-0!">
+    <main id="contenido" className="xmas-main min-w-0 flex-1 px-4 py-6 sm:px-6 md:px-8 md:py-8 print:p-0!">
       <div className="mx-auto w-full max-w-[96rem]">{children}</div>
     </main>
   );

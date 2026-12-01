@@ -1,0 +1,286 @@
+/*
+ * Seasonal decoration (Christmas, Dec 1 - Jan 6 in Bogota time). Everything here is gated by
+ * html[data-season="christmas"], which the inline head script SEASON_INIT_SCRIPT in
+ * src/lib/season.ts sets in the browser (pages prerender, so it is never decided at render time).
+ * Imported from globals.css. These rules are deliberately unlayered, so the `.xmas` gates beat
+ * Tailwind utilities such as `hidden md:block`.
+ */
+
+/*
+ * Christmas season (Dec 1 – Jan 6, Bogota). The head script in lib/season.ts sets
+ * `data-season="christmas"` on <html>; every decoration carries `.xmas` and is hidden otherwise, and
+ * `.xmas-off` marks the regular content that gives way in season. Kept outside the layers so these
+ * rules win over display utilities such as `hidden md:block`.
+ */
+html:not([data-season="christmas"]) .xmas {
+  display: none;
+}
+html[data-season="christmas"] .xmas-off {
+  display: none;
+}
+
+/* Light string: a wire with bulbs hanging from it. Each bulb is a generous touch target. */
+.xmas-lights {
+  position: relative;
+  display: flex;
+  height: 2rem;
+}
+.xmas-lights::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 2px;
+  height: 2px;
+  border-radius: 1px;
+  background: #14532d;
+}
+.xmas-bulb {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: default;
+  -webkit-tap-highlight-color: transparent;
+}
+.xmas-socket {
+  width: 5px;
+  height: 5px;
+  margin-top: 3px;
+  background: #14532d;
+}
+.xmas-glass {
+  position: relative;
+  width: 10px;
+  height: 14px;
+  border: 1px solid rgb(0 0 0 / 0.5);
+  border-radius: 50% 50% 55% 55% / 40% 40% 60% 60%;
+  background: var(--bulb);
+  transform-origin: top center;
+  animation: xmas-twinkle 0.8s ease-in-out infinite;
+  animation-delay: calc(var(--i) * -0.27s);
+}
+/* Tiny highlight: a filled lighter dot, no glow. */
+.xmas-glass::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.7);
+}
+.xmas-bulb[data-flash] .xmas-glass {
+  animation: xmas-flash 0.45s ease-out;
+}
+[data-all] .xmas-glass {
+  animation: xmas-flash-all 0.8s ease-out;
+}
+@keyframes xmas-twinkle {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+@keyframes xmas-flash {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  30% {
+    opacity: 1;
+    transform: scale(1.5);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes xmas-flash-all {
+  0%,
+  45% {
+    opacity: 1;
+    transform: scale(1.4);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* Pine garland (see PineGarland): straight bushy bands tiled from public/xmas, with baubles and small bulbs. */
+.xmas-pine-h {
+  background: url("/xmas/pine-h.svg") repeat-x 0 0 / auto 30px;
+}
+.xmas-pine-v {
+  background: url("/xmas/pine-v.svg") repeat-y 0 0 / 30px auto;
+}
+.xmas-fb {
+  position: absolute;
+  flex: none;
+  width: 14px;
+  height: 16px;
+  margin: -7px 0 0 -7px;
+  align-items: center;
+  pointer-events: auto;
+}
+.xmas-fb .xmas-socket {
+  width: 3px;
+  height: 2px;
+  margin-top: 1px;
+}
+.xmas-fb .xmas-glass {
+  width: 5px;
+  height: 7px;
+}
+.xmas-fb .xmas-glass::after {
+  top: 1px;
+  left: 1px;
+  width: 1.5px;
+  height: 1.5px;
+}
+.xmas-bauble {
+  position: absolute;
+  display: flex;
+  width: 20px;
+  height: 20px;
+  margin: -10px 0 0 -10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.xmas-ball {
+  position: relative;
+  width: var(--d);
+  height: var(--d);
+  border: 1px solid rgb(0 0 0 / 0.35);
+  border-radius: 50%;
+  background: var(--ball);
+}
+/* Tiny gold cap, and one lighter dot as the highlight: flat, no gradient or glow. */
+.xmas-ball::before {
+  content: "";
+  position: absolute;
+  top: -3px;
+  left: 50%;
+  width: 3px;
+  height: 2px;
+  margin-left: -1.5px;
+  border-radius: 1px;
+  background: #92400e;
+}
+.xmas-ball::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 2px;
+  height: 2px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.7);
+}
+/*
+ * In season the sidebar becomes a framed panel: the wrapper paints the sidebar surface under the
+ * garland, and the scroll viewport (the aside) is inset by the garland thickness top and bottom, so
+ * nav items never sit under the pine. The scrollbar is hidden but the aside still scrolls.
+ */
+html[data-season="christmas"] .xmas-wrap {
+  border-right: 1px solid var(--sidebar-border);
+  background: var(--sidebar);
+}
+html[data-season="christmas"] .xmas-aside {
+  height: calc(100% - 48px);
+  margin-top: 24px;
+  padding-right: 12px;
+  padding-left: 22px;
+  border-right-width: 0;
+  scrollbar-width: none;
+}
+html[data-season="christmas"] .xmas-aside::-webkit-scrollbar {
+  display: none;
+}
+/* The inset narrows the column: keep the brand lockup on one line each. */
+html[data-season="christmas"] .xmas-brand {
+  padding-inline: 0;
+}
+html[data-season="christmas"] .xmas-brand-name {
+  font-size: 0.9375rem;
+  white-space: nowrap;
+}
+html[data-season="christmas"] .xmas-brand-slogan {
+  white-space: nowrap;
+}
+html[data-season="christmas"] .xmas-brand-dash {
+  width: 0.5rem;
+}
+
+/* The seasonal scene stands at the foot of the content: leave room so the last content scrolls above it. */
+html[data-season="christmas"] .xmas-main {
+  padding-bottom: calc(1.5rem + 62px);
+}
+@media (min-width: 48rem) {
+  html[data-season="christmas"] .xmas-main {
+    padding-bottom: calc(2rem + 102px);
+  }
+}
+
+/* Page header: from xl the sign takes the middle column; title left, actions right. */
+@media (min-width: 80rem) {
+  html[data-season="christmas"] .xmas-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+  html[data-season="christmas"] .xmas-header > .xmas-sign {
+    align-self: center;
+    justify-self: center;
+  }
+  html[data-season="christmas"] .xmas-header > .xmas-header-actions {
+    justify-self: end;
+  }
+}
+.xmas-blink {
+  animation: xmas-twinkle 0.8s ease-in-out infinite;
+  animation-delay: calc(var(--i) * -0.27s);
+}
+
+/* Falling snow on the login: transform-only motion. */
+.xmas-flake {
+  position: absolute;
+  top: -8px;
+  border-radius: 50%;
+  background: #ffffff;
+  opacity: 0.8;
+  animation: xmas-fall linear infinite;
+}
+@keyframes xmas-fall {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(var(--drift), 105dvh, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xmas-glass,
+  .xmas-blink,
+  .xmas-bulb[data-flash] .xmas-glass,
+  [data-all] .xmas-glass {
+    animation: none;
+  }
+  .xmas-flake {
+    display: none;
+  }
+}

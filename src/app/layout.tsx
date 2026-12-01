@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { StaleDeploymentGuard } from "@/components/app/stale-deployment-guard";
+import { SEASON_INIT_SCRIPT } from "@/lib/season";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
@@ -29,11 +30,12 @@ export default function RootLayout({
       lang="es"
       data-scroll-behavior="smooth"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
-      // The theme script sets data-theme on <html> before React hydrates.
+      // The theme and season scripts set data-theme / data-season on <html> before React hydrates.
       suppressHydrationWarning
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: SEASON_INIT_SCRIPT }} />
       </head>
       <body className="min-h-full flex flex-col">
         <StaleDeploymentGuard />
