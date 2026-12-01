@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import type { RemissionDraft } from "../application/remission-extractor";
 import { PLACE_MAX } from "../application/turn-schemas";
@@ -23,16 +24,18 @@ function ReviewField({
   htmlFor,
   required,
   edited,
+  className,
   children,
 }: {
   label: string;
   htmlFor: string;
   required?: boolean;
   edited?: boolean;
+  className?: string;
   children: ReactNode;
 }) {
   return (
-    <div className="space-y-1.5">
+    <div className={cn("min-w-0 space-y-1", className)}>
       <div className="flex items-baseline justify-between gap-2">
         <Label htmlFor={htmlFor} className="gap-1 text-sm text-foreground">
           {label}
@@ -118,65 +121,97 @@ export function RemissionReview({
   }
 
   return (
-    <div ref={root} className={cn("scroll-mt-4", preview ? "grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start" : "mx-auto max-w-lg")}>
-      {preview && (
-        <div className="min-w-0 lg:sticky lg:top-4">
-          <RemissionPreview src={preview} />
-        </div>
-      )}
-      <Card className="min-w-0 gap-0 py-0 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)]">
-        <form className="flex min-h-0 flex-1 flex-col" onSubmit={onSubmit} aria-label="Revisar la solicitud">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
+    <Card ref={root} className={cn("min-w-0 scroll-mt-4 gap-0 py-0 sm:mx-auto", preview ? "sm:w-fit sm:flex-row" : "sm:w-fit")}>
+      {preview && <RemissionPreview src={preview} className="border-b sm:w-52 sm:shrink-0 sm:border-r sm:border-b-0 lg:w-60" />}
+      <form className="flex min-h-0 min-w-0 flex-1 flex-col" onSubmit={onSubmit} aria-label="Revisar la solicitud">
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b px-4 py-2.5">
+          <div className="min-w-0">
             <h3 className="font-heading text-base font-semibold tracking-tight">{hasFile ? "Datos de la remisión" : "Datos de la solicitud"}</h3>
-            {aiDraft && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-brand-soft px-2 py-0.5 text-xs font-medium text-foreground">
-                <Sparkles className="size-3" aria-hidden />
-                Leído por IA
-              </span>
-            )}
+            <p className="text-xs text-muted-foreground">{aiDraft ? "Revisa lo que leyó la IA. " : ""}* obligatorio</p>
           </div>
+          {aiDraft && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-brand-soft px-2 py-0.5 text-xs font-medium text-foreground">
+              <Sparkles className="size-3" aria-hidden />
+              Leído por IA
+            </span>
+          )}
+        </div>
 
-          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4">
-            <p className="text-xs text-muted-foreground">
-              {aiDraft ? "Revisa lo que leyó la IA y corrige lo que haga falta. " : ""}Los campos con * son obligatorios.
+        <div className="grid gap-x-3 gap-y-2 px-4 py-3 sm:grid-cols-[repeat(3,8rem)]">
+          <ReviewField label={hasFile ? "Remisión" : "Remisión (opcional)"} htmlFor="turn-remission" edited={edited.remissionNumber}>
+            <Input
+              id="turn-remission"
+              className={FIELD}
+              value={draft.remissionNumber}
+              maxLength={40}
+              autoComplete="off"
+              placeholder="CEM-320"
+              aria-invalid={taken ? true : undefined}
+              aria-describedby="turn-remission-status"
+              onChange={(e) => onChangeRemissionNumber(e.target.value)}
+              onBlur={(e) => onCheckNumber(e.target.value)}
+            />
+            <p id="turn-remission-status" aria-live="polite" className="min-h-4 text-xs">
+              {check === "checking" && (
+                <span className="inline-flex items-center gap-1 text-muted-foreground">
+                  <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden />
+                  Verificando…
+                </span>
+              )}
+              {check === "available" && (
+                <span className="inline-flex items-center gap-1 text-ok-foreground">
+                  <CheckCircle2 className="size-3.5" aria-hidden />
+                  Disponible
+                </span>
+              )}
+              {check === "taken" && (
+                <span className="inline-flex items-center gap-1 text-danger-foreground">
+                  <XCircle className="size-3.5" aria-hidden />
+                  Ya tiene una solicitud activa
+                </span>
+              )}
             </p>
+          </ReviewField>
 
-            <ReviewField label={hasFile ? "Remisión" : "Remisión (opcional)"} htmlFor="turn-remission" edited={edited.remissionNumber}>
+          <ReviewField label="Hora" htmlFor="turn-hour">
+            <Input id="turn-hour" type="time" className={FIELD} value={draft.neededTime} onChange={(e) => onChange({ neededTime: e.target.value })} />
+          </ReviewField>
+          <ReviewField label="Peso" htmlFor="turn-weight" required edited={edited.weightKg}>
+            <div className="relative">
               <Input
-                id="turn-remission"
-                className={FIELD}
-                value={draft.remissionNumber}
-                maxLength={40}
+                id="turn-weight"
+                className={cn(FIELD, "pr-10")}
+                inputMode="decimal"
+                value={draft.weightKg}
+                required
                 autoComplete="off"
-                placeholder="CEM-320"
-                aria-invalid={taken ? true : undefined}
-                aria-describedby="turn-remission-status"
-                onChange={(e) => onChangeRemissionNumber(e.target.value)}
-                onBlur={(e) => onCheckNumber(e.target.value)}
+                placeholder="4200"
+                aria-invalid={weightInvalid ? true : undefined}
+                aria-describedby="turn-weight-tons"
+                onChange={(e) => onChange({ weightKg: e.target.value })}
               />
-              <p id="turn-remission-status" aria-live="polite" className="min-h-4 text-xs">
-                {check === "checking" && (
-                  <span className="inline-flex items-center gap-1 text-muted-foreground">
-                    <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden />
-                    Verificando…
-                  </span>
-                )}
-                {check === "available" && (
-                  <span className="inline-flex items-center gap-1 text-ok-foreground">
-                    <CheckCircle2 className="size-3.5" aria-hidden />
-                    Disponible
-                  </span>
-                )}
-                {check === "taken" && (
-                  <span className="inline-flex items-center gap-1 text-danger-foreground">
-                    <XCircle className="size-3.5" aria-hidden />
-                    Ya tiene una solicitud activa
-                  </span>
-                )}
-              </p>
-            </ReviewField>
+              <span aria-hidden className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-muted-foreground">
+                kg
+              </span>
+            </div>
+            <p id="turn-weight-tons" aria-live="polite" className={cn("min-h-4 text-xs", weightInvalid ? "text-destructive" : "text-muted-foreground")}>
+              {tons ? `= ${tons}` : weightInvalid ? "Peso no válido. Escríbelo en kg." : "En kilogramos."}
+            </p>
+          </ReviewField>
 
-            <ReviewField label="Lugar" htmlFor="turn-place" required edited={edited.address}>
+          <ReviewField label="Lugar" htmlFor="turn-place" required edited={edited.address} className="sm:col-span-3">
+            {hasFile ? (
+              <Textarea
+                id="turn-place"
+                className="field-sizing-content min-h-11 resize-none md:min-h-9"
+                rows={1}
+                value={draft.address}
+                maxLength={PLACE_MAX}
+                required
+                placeholder="Dirección o lugar de entrega"
+                onChange={(e) => onChange({ address: e.target.value })}
+              />
+            ) : (
               <AddressInput
                 id="turn-place"
                 className={cn(FIELD, "w-full")}
@@ -187,56 +222,30 @@ export function RemissionReview({
                 placeholder="Dirección o lugar de entrega"
                 onChange={(e) => onChange({ address: e.target.value })}
               />
-            </ReviewField>
+            )}
+          </ReviewField>
 
-            <ReviewField label="Peso" htmlFor="turn-weight" required edited={edited.weightKg}>
-              <div className="relative">
-                <Input
-                  id="turn-weight"
-                  className={cn(FIELD, "pr-10")}
-                  inputMode="decimal"
-                  value={draft.weightKg}
-                  required
-                  autoComplete="off"
-                  placeholder="4200"
-                  aria-invalid={weightInvalid ? true : undefined}
-                  aria-describedby="turn-weight-tons"
-                  onChange={(e) => onChange({ weightKg: e.target.value })}
-                />
-                <span aria-hidden className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-muted-foreground">
-                  kg
-                </span>
-              </div>
-              <p id="turn-weight-tons" aria-live="polite" className={cn("min-h-4 text-xs", weightInvalid ? "text-destructive" : "text-muted-foreground")}>
-                {tons ? `= ${tons}` : weightInvalid ? "No se entiende el peso. Escríbelo en kilogramos." : "En kilogramos."}
-              </p>
-            </ReviewField>
+        </div>
 
-            <ReviewField label="Hora (opcional)" htmlFor="turn-hour">
-              <Input id="turn-hour" type="time" className={FIELD} value={draft.neededTime} onChange={(e) => onChange({ neededTime: e.target.value })} />
-            </ReviewField>
-          </div>
-
-          <div className="space-y-2 border-t bg-card px-4 py-3">
-            <InlineError error={error} />
-            <input ref={picker} type="file" accept={REMISSION_ACCEPT} className="hidden" tabIndex={-1} aria-hidden onChange={onPick} />
-            <div className="flex flex-wrap items-center gap-2">
-              <Button type="submit" className={BTN_WIDE} disabled={busy || taken !== null}>
-                {pending ? "Enviando…" : "Solicitar"}
+        <div className="space-y-2 border-t bg-card px-4 py-2.5">
+          <InlineError error={error} />
+          <input ref={picker} type="file" accept={REMISSION_ACCEPT} className="hidden" tabIndex={-1} aria-hidden onChange={onPick} />
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="submit" className={BTN_WIDE} disabled={busy || taken !== null}>
+              {pending ? "Enviando…" : "Solicitar"}
+            </Button>
+            <Button type="button" variant="outline" className={BTN_WIDE} disabled={busy} onClick={onCancel}>
+              Cancelar
+            </Button>
+            {hasFile && (
+              <Button type="button" variant="ghost" className={cn(BTN_WIDE, "sm:ml-auto")} disabled={busy} onClick={() => picker.current?.click()}>
+                {reading ? <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden /> : <FileUp aria-hidden />}
+                {reading ? "Leyendo…" : "Cambiar archivo"}
               </Button>
-              <Button type="button" variant="outline" className={BTN_WIDE} disabled={busy} onClick={onCancel}>
-                Cancelar
-              </Button>
-              {hasFile && (
-                <Button type="button" variant="ghost" className={cn(BTN_WIDE, "sm:ml-auto")} disabled={busy} onClick={() => picker.current?.click()}>
-                  {reading ? <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden /> : <FileUp aria-hidden />}
-                  {reading ? "Leyendo…" : "Cambiar archivo"}
-                </Button>
-              )}
-            </div>
+            )}
           </div>
-        </form>
-      </Card>
-    </div>
+        </div>
+      </form>
+    </Card>
   );
 }
