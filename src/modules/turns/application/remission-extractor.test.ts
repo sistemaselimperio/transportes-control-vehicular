@@ -22,9 +22,11 @@ describe("EXTRACTION_PROMPT", () => {
     expect(EXTRACTION_PROMPT).toMatch(/4,200\.00/);
     expect(EXTRACTION_PROMPT).toMatch(/coma[\s\S]*miles/i);
   });
-  it("prefers the delivery observation for the address", () => {
-    expect(EXTRACTION_PROMPT).toMatch(/ENTREGA EN CHIQUINQUIRA/);
-    expect(EXTRACTION_PROMPT).toMatch(/Direccion/);
+  it("takes the address from the buyer's Direccion field, city line included, not from the observations", () => {
+    expect(EXTRACTION_PROMPT).toMatch(/"Direccion"/);
+    expect(EXTRACTION_PROMPT).toMatch(/CALLE 2N 6-25 REINA/);
+    expect(EXTRACTION_PROMPT).toMatch(/Chiquinquirá - Boyacá/);
+    expect(EXTRACTION_PROMPT).toMatch(/no uses las OBSERVACIONES/i);
   });
 });
 
