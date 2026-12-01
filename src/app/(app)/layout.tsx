@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { ChristmasScene } from "@/components/app/christmas-decor";
 import { Sidebar } from "@/components/app/sidebar";
+import { ShellNavSkeleton } from "@/components/app/shell-skeletons";
 import { canUseCoteroPayments, canUseDailyCash, canUsePettyCash, canUseTurns, canViewSection, parseRole } from "@/lib/permissions";
 import { getRequestSession } from "@/lib/session";
 import { getExpiredVehicleCounts } from "@/modules/dashboard/application/dashboard-queries";
@@ -20,7 +21,7 @@ export default function AppLayout({
     <Suspense
       fallback={
         <Frame>
-          <div className="hidden w-60 shrink-0 border-r bg-sidebar md:block" />
+          <ShellNavSkeleton />
           <Main>
             <ContentSkeleton />
           </Main>
@@ -39,7 +40,7 @@ async function ThemedShell({ children }: { children: React.ReactNode }) {
   return (
     <Frame>
       {/* useSearchParams in the sidebar needs a boundary, and the counts stream in here. */}
-      <Suspense fallback={<div className="hidden w-60 shrink-0 border-r bg-sidebar md:block" />}>
+      <Suspense fallback={<ShellNavSkeleton />}>
         <SessionSidebar />
       </Suspense>
       <Main>
