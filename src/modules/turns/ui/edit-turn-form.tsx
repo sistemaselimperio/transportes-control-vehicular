@@ -5,6 +5,7 @@ import { useId } from "react";
 import { Field } from "@/components/app/action-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { updateTurnAction } from "../application/turn-actions";
 import { PLACE_MAX } from "../application/turn-schemas";
 import { tonsToKg } from "../domain/remission";
@@ -47,7 +48,11 @@ export function EditTurnForm({
           <Input id={`${id}-time`} name="neededTime" type="time" className={FIELD} defaultValue={turn.neededAt ? formatBogotaTime(turn.neededAt) : ""} />
         </Field>
         <Field label="Lugar" htmlFor={`${id}-place`} required>
-          <AddressInput id={`${id}-place`} name="destination" className={FIELD} addresses={addresses} defaultValue={turn.destination} maxLength={PLACE_MAX} required />
+          {turn.destination.includes("\n") ? (
+            <Textarea id={`${id}-place`} name="destination" className="field-sizing-content resize-none" rows={2} defaultValue={turn.destination} maxLength={PLACE_MAX} required />
+          ) : (
+            <AddressInput id={`${id}-place`} name="destination" className={FIELD} addresses={addresses} defaultValue={turn.destination} maxLength={PLACE_MAX} required />
+          )}
         </Field>
         <Field label="Peso (kg)" htmlFor={`${id}-weight`} required>
           <Input

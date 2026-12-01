@@ -47,6 +47,13 @@ describe("toRemissionDraft", () => {
     });
     expect(toRemissionDraft({ remissionNumber: "CEM-1", address: "x", weightKg: 500_000 }).weightKg).toBe("");
   });
+  it("keeps the line breaks of the address, tidying each line and dropping blank ones", () => {
+    const address = "  ENTREGA EN CHIQUINQUIRA   CONTACTO \r\n\n  DE ENTREGA 3133983801 \n";
+    expect(toRemissionDraft({ remissionNumber: null, address, weightKg: null }).address).toBe("ENTREGA EN CHIQUINQUIRA CONTACTO\nDE ENTREGA 3133983801");
+  });
+  it("asks the model for the whole address text, line breaks included", () => {
+    expect(EXTRACTION_PROMPT).toMatch(/saltos de línea/);
+  });
   it("keeps decimals", () => {
     expect(toRemissionDraft({ remissionNumber: null, address: null, weightKg: 4200.5 }).weightKg).toBe("4200.5");
   });

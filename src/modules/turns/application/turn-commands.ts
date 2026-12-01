@@ -125,7 +125,7 @@ export interface RequestInput {
   remissionNumber: string | null;
 }
 
-const TEXT_MAX = 200;
+const TEXT_MAX = 500;
 
 /** The request fields cleaned and checked; the needed hour (optional) is read as Bogotá wall-clock on the jornada's date. */
 function requestFields(input: RequestInput, day: TurnDayRecord): TurnFields {

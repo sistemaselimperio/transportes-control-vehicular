@@ -7,7 +7,7 @@ import { isTurnFilePath } from "../domain/turn-files";
 import { NOT_FULFILLED_REASON_MAX } from "../domain/turn-status";
 import { isTimeOfDay } from "../domain/turn-window";
 
-export const PLACE_MAX = 200;
+export const PLACE_MAX = 500;
 export const MIN_DURATION_MINUTES = 5;
 
 export const idSchema = z.number().int().positive();

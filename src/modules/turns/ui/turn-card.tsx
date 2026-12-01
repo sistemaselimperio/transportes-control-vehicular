@@ -28,7 +28,7 @@ export function TurnCard({ turn, label, actions, panels }: { turn: TurnView; lab
       <div className="min-w-0 space-y-1.5">
         <p className="flex items-start gap-1.5 font-semibold break-words">
           <MapPin className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
-          {turn.destination}
+          <span className="whitespace-pre-line">{turn.destination}</span>
         </p>
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
           {turn.weightTons !== null && (

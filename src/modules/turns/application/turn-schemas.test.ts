@@ -63,7 +63,8 @@ describe("enturnSchema", () => {
     expect(enturnSchema.safeParse({ ...valid, remissionNumber: "---" }).success).toBe(false);
   });
   it("caps the address", () => {
-    expect(enturnSchema.safeParse({ ...valid, destination: "x".repeat(201) }).success).toBe(false);
+    expect(enturnSchema.safeParse({ ...valid, destination: "x".repeat(501) }).success).toBe(false);
+    expect(enturnSchema.safeParse({ ...valid, destination: "x".repeat(500) }).success).toBe(true);
   });
   it("accepts only a file path of the turns, blank meaning none", () => {
     expect(enturnSchema.parse({ ...valid, filePath: FILE }).filePath).toBe(FILE);
