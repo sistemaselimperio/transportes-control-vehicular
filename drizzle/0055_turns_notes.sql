@@ -1,0 +1,1 @@
+ALTER TABLE "transportes"."turns" ADD COLUMN "notes" text;

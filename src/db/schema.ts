@@ -1188,6 +1188,8 @@ export const turns = transportes.table(
     departedAt: timestamp("departed_at", { withTimezone: true }),
     arrivedAt: timestamp("arrived_at", { withTimezone: true }),
     notFulfilledReason: text("not_fulfilled_reason"),
+    /** Optional free-text note ("Observación") of the request, visible to everyone; null when none. */
+    notes: text(),
     createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
