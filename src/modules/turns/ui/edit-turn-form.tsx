@@ -7,12 +7,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { updateTurnAction } from "../application/turn-actions";
-import { PLACE_MAX } from "../application/turn-schemas";
+import { NOTES_MAX, PLACE_MAX } from "../application/turn-schemas";
 import { tonsToKg } from "../domain/remission";
 import type { TurnView } from "../domain/turn-board";
-import { formatBogotaTime } from "../domain/turn-window";
 import { AddressInput } from "./address-input";
-import { InlineError } from "./inline-error";
 import { BTN, FIELD } from "./turn-styles";
 import { useTurnAction } from "./use-turn-action";
 
@@ -20,15 +18,13 @@ import { useTurnAction } from "./use-turn-action";
 export function EditTurnForm({
   turn,
   addresses,
-  onDone,
   onClose,
 }: {
   turn: TurnView;
   addresses: readonly string[];
-  onDone: (message: string) => void;
   onClose: () => void;
 }) {
-  const { run, pending, error } = useTurnAction(onDone);
+  const { run, pending } = useTurnAction();
   const id = useId();
   return (
     <form
@@ -43,9 +39,6 @@ export function EditTurnForm({
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Remisión" htmlFor={`${id}-remission`}>
           <Input id={`${id}-remission`} name="remissionNumber" className={FIELD} defaultValue={turn.remissionNumber ?? ""} maxLength={40} autoComplete="off" />
-        </Field>
-        <Field label="Hora" htmlFor={`${id}-time`} hint="Opcional">
-          <Input id={`${id}-time`} name="neededTime" type="time" className={FIELD} defaultValue={turn.neededAt ? formatBogotaTime(turn.neededAt) : ""} />
         </Field>
         <Field label="Lugar" htmlFor={`${id}-place`} required>
           {turn.destination.includes("\n") ? (
@@ -65,8 +58,12 @@ export function EditTurnForm({
             autoComplete="off"
           />
         </Field>
+        <div className="sm:col-span-2">
+          <Field label="Observación" htmlFor={`${id}-notes`} hint="Opcional">
+            <Textarea id={`${id}-notes`} name="notes" className="field-sizing-content resize-none" rows={2} defaultValue={turn.notes ?? ""} maxLength={NOTES_MAX} />
+          </Field>
+        </div>
       </div>
-      <InlineError error={error} />
       <div className="flex flex-wrap gap-2">
         <Button type="submit" className={BTN} disabled={pending}>
           {pending ? <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden /> : null}

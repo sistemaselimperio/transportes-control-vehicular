@@ -9,9 +9,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import type { RemissionDraft } from "../application/remission-extractor";
-import { PLACE_MAX } from "../application/turn-schemas";
+import { NOTES_MAX, PLACE_MAX } from "../application/turn-schemas";
 import { AddressInput } from "./address-input";
-import { InlineError } from "./inline-error";
 import { RemissionPreview } from "./remission-preview";
 import { REMISSION_ACCEPT } from "./remission-upload";
 import { BTN_WIDE, FIELD } from "./turn-styles";
@@ -24,6 +23,7 @@ function ReviewField({
   htmlFor,
   required,
   edited,
+  hint,
   className,
   children,
 }: {
@@ -31,6 +31,8 @@ function ReviewField({
   htmlFor: string;
   required?: boolean;
   edited?: boolean;
+  /** Small muted text at the end of the label row (e.g. "Opcional"). */
+  hint?: string;
   className?: string;
   children: ReactNode;
 }) {
@@ -48,6 +50,7 @@ function ReviewField({
             </>
           )}
         </Label>
+        {hint && !edited && <span className="text-xs text-muted-foreground">{hint}</span>}
         {edited && (
           <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
             <PencilLine className="size-3" aria-hidden />
@@ -70,7 +73,6 @@ export function RemissionReview({
   checking,
   aiDraft,
   reading,
-  error,
   busy,
   pending,
   addresses,
@@ -89,7 +91,6 @@ export function RemissionReview({
   checking: boolean;
   aiDraft: RemissionDraft | null;
   reading: boolean;
-  error: string | null;
   busy: boolean;
   pending: boolean;
   addresses: readonly string[];
@@ -173,9 +174,6 @@ export function RemissionReview({
             </p>
           </ReviewField>
 
-          <ReviewField label="Hora" htmlFor="turn-hour">
-            <Input id="turn-hour" type="time" className={FIELD} value={draft.neededTime} onChange={(e) => onChange({ neededTime: e.target.value })} />
-          </ReviewField>
           <ReviewField label="Peso" htmlFor="turn-weight" required edited={edited.weightKg}>
             <div className="relative">
               <Input
@@ -225,10 +223,20 @@ export function RemissionReview({
             )}
           </ReviewField>
 
+          <ReviewField label="Observación" htmlFor="turn-notes" hint="Opcional" className="sm:col-span-3">
+            <Textarea
+              id="turn-notes"
+              className="field-sizing-content min-h-11 resize-none md:min-h-9"
+              rows={2}
+              value={draft.notes}
+              maxLength={NOTES_MAX}
+              placeholder="Algo que deban saber (opcional)"
+              onChange={(e) => onChange({ notes: e.target.value })}
+            />
+          </ReviewField>
         </div>
 
         <div className="space-y-2 border-t bg-card px-4 py-2.5">
-          <InlineError error={error} />
           <input ref={picker} type="file" accept={REMISSION_ACCEPT} className="hidden" tabIndex={-1} aria-hidden onChange={onPick} />
           <div className="flex flex-wrap items-center gap-2">
             <Button type="submit" className={BTN_WIDE} disabled={busy || taken !== null}>

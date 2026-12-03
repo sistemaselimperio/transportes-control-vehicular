@@ -42,6 +42,8 @@ export interface TurnRow {
   /** How long the trip was expected to take when the vehicle was assigned. */
   estimatedDurationMinutes: number | null;
   notFulfilledReason: string | null;
+  /** Optional free-text note ("Observación"), visible to everyone. */
+  notes: string | null;
   hasFile: boolean;
   createdBy: string | null;
   createdByName: string | null;
@@ -58,6 +60,8 @@ export interface TurnView extends TurnRow {
   canArrive: boolean;
   canMarkNotFulfilled: boolean;
   canViewFile: boolean;
+  /** Created by the actor: the enturner sees her own rows marked. */
+  isOwn: boolean;
   /** The usual minutes of a trip to this address, to start the assignment from. */
   suggestedDurationMinutes: number;
 }
@@ -114,6 +118,7 @@ export function buildTurnBoard(input: {
       canArrive: canManage && isBusyStatus(turn.status),
       canMarkNotFulfilled: canManage && isBusyStatus(turn.status),
       canViewFile: turn.hasFile && canViewTurnFile(actor, turn),
+      isOwn: turn.createdBy !== null && turn.createdBy === actor.userId,
       suggestedDurationMinutes: estimateDurationMinutes(turn.destination, history),
     }),
   );

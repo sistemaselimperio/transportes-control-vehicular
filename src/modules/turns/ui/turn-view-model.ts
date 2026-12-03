@@ -2,7 +2,8 @@
 import { formatCapacityTons } from "@/modules/vehicles/domain/capacity";
 import { STATUS_LABELS, TURN_STATUSES, type TurnStatus } from "../domain/turn-status";
 import { kgToTons, parseWeightKg } from "../domain/remission";
-import { formatBogotaClock } from "../domain/turn-window";
+import type { WindowStatus } from "../domain/turn-rules";
+import { formatBogotaClock, formatBogotaTime } from "../domain/turn-window";
 
 export type StatusTone = "warning" | "info" | "progress" | "success" | "danger" | "muted";
 export type StatusIconKey = "clock" | "truck" | "route" | "check" | "x" | "ban";
@@ -26,10 +27,6 @@ export function statusMeta(status: TurnStatus): StatusMeta {
   return { label: STATUS_LABELS[status], ...META[status] };
 }
 
-/** The needed hour for the screen, or "Sin hora" when the request has none. */
-export function hourLabel(neededAt: Date | null): string {
-  return neededAt ? formatBogotaClock(neededAt) : "Sin hora";
-}
 
 /** "lunes, 30 de noviembre de 2026" from "2026-11-30"; the raw text when it is not a date. */
 export function formatDayHeading(isoDate: string): string {
@@ -122,4 +119,48 @@ export function remissionCheckState(input: { value: string; checking: boolean; t
   if (input.checking) return "checking";
   if (input.taken) return "taken";
   return input.checkedNumber !== null && input.checkedNumber === value ? "available" : "idle";
+}
+
+/** The requests the actor created when the "Solo las mías" switch is on; all of them otherwise. */
+export function filterOwn<T extends { isOwn: boolean }>(turns: readonly T[], onlyMine: boolean): T[] {
+  return onlyMine ? turns.filter((t) => t.isOwn) : [...turns];
+}
+
+export type NextAction = "assign" | "depart" | "arrive";
+
+const NEXT_ACTION_LABELS: Record<NextAction, string> = { assign: "Asignar", depart: "Salió", arrive: "Llegó" };
+
+export function nextActionLabel(action: NextAction): string {
+  return NEXT_ACTION_LABELS[action];
+}
+
+/** The one step a request needs next by status, when the actor may take it. */
+export function nextAction(turn: { status: TurnStatus; canAssign: boolean; canDepart: boolean; canArrive: boolean }): NextAction | null {
+  if (turn.status === "pendiente" && turn.canAssign) return "assign";
+  if (turn.status === "asignado" && turn.canDepart) return "depart";
+  if (turn.status === "en_camino" && turn.canArrive) return "arrive";
+  return null;
+}
+
+/** The state of the jornada for the bar: "Abierta 06:00–18:00", "Abre 06:00", "Cerrada" or "Sin jornada". */
+export function jornadaLabel(status: WindowStatus | null, day: { opensAt: Date; closesAt: Date } | null): string {
+  if (!status || !day) return "Sin jornada";
+  if (status === "open") return `Abierta ${formatBogotaTime(day.opensAt)}–${formatBogotaTime(day.closesAt)}`;
+  if (status === "pending") return `Abre ${formatBogotaTime(day.opensAt)}`;
+  return "Cerrada";
+}
+
+/** Why the "Enturnar" button is off, as a status; null while the window is open. */
+export function enturnStatusLabel(status: WindowStatus | null, day: { opensAt: Date; closesAt: Date } | null): string | null {
+  return status === "open" ? null : jornadaLabel(status, day);
+}
+
+/** The clickable counters that filter the table: the active view, each status with its count and all. */
+export function counterItems(turns: ReadonlyArray<{ status: TurnStatus }>): Array<{ key: TurnFilter; label: string; count: number }> {
+  const counts = countByStatus(turns);
+  return [
+    { key: "activas", label: "Activas", count: filterTurns(turns, "activas").length },
+    ...SUMMARY_STATUSES.map((status) => ({ key: status as TurnFilter, label: SUMMARY_LABELS[status], count: counts[status] })),
+    { key: "todas", label: "Todas", count: turns.length },
+  ];
 }

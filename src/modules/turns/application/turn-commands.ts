@@ -51,6 +51,8 @@ export interface TurnRecord {
   departedAt: Date | null;
   arrivedAt: Date | null;
   notFulfilledReason: string | null;
+  /** Optional free-text note ("Observación"). */
+  notes: string | null;
   createdBy: string | null;
   createdByName: string | null;
 }
@@ -62,6 +64,7 @@ export interface NewTurn {
   weightTons: number;
   filePath: string | null;
   neededAt: Date | null;
+  notes: string | null;
   createdBy: string;
 }
 
@@ -70,6 +73,7 @@ export interface TurnFields {
   destination: string;
   weightTons: number;
   neededAt: Date | null;
+  notes: string | null;
 }
 
 /** What a transition writes: the new state, plus the estimate or the cancellation when the event carries one. */
@@ -123,6 +127,8 @@ export interface RequestInput {
   neededTime?: string | null;
   /** Blank means none. */
   remissionNumber: string | null;
+  /** Optional note; blank or null means none. */
+  notes?: string | null;
 }
 
 const TEXT_MAX = 500;
@@ -142,7 +148,9 @@ function requestFields(input: RequestInput, day: TurnDayRecord): TurnFields {
     remissionNumber = normalizeRemissionNumber(input.remissionNumber);
     if (remissionNumber === null) throw new TurnError("El número de la remisión no es válido.");
   }
-  return { remissionNumber, destination, weightTons: kgToTons(input.weightKg), neededAt: neededTime === "" ? null : bogotaInstant(day.date, neededTime) };
+  const notes = (input.notes ?? "").trim();
+  if (notes.length > TEXT_MAX) throw new TurnError("La observación es demasiado larga.");
+  return { remissionNumber, destination, notes: notes === "" ? null : notes, weightTons: kgToTons(input.weightKg), neededAt: neededTime === "" ? null : bogotaInstant(day.date, neededTime) };
 }
 
 export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => new Date()) {

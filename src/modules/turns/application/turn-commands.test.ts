@@ -8,6 +8,7 @@ import {
   type TurnDayRecord,
   type TurnPatch,
   type TurnPorts,
+  type TurnFields,
   type TurnRecord,
 } from "./turn-commands";
 
@@ -42,6 +43,7 @@ const turn = (over: Partial<TurnRecord> & { id: number }): TurnRecord => ({
   departedAt: null,
   arrivedAt: null,
   notFulfilledReason: null,
+  notes: null,
   createdBy: "e1",
   createdByName: "Rocío",
   ...over,
@@ -65,7 +67,7 @@ function fakePorts(seed: Seed = {}) {
     insertedDays: [] as unknown[],
     windows: [] as unknown[],
     inserted: [] as Array<Record<string, unknown>>,
-    updated: [] as unknown[],
+    updated: [] as ({ id: number } & TurnFields)[],
     transitions: [] as Array<{ id: number; expected: TurnStatus; patch: TurnPatch }>,
     deleted: [] as unknown[],
     updateExpected: [] as unknown[],
@@ -170,9 +172,24 @@ describe("enturn (create a request)", () => {
         weightTons: 4.2,
         filePath: FILE,
         neededAt: NEEDED,
+        notes: null,
         createdBy: "e1",
       },
     ]);
+  });
+  it("keeps the note trimmed, and a blank one becomes null", async () => {
+    const { ports, calls } = fakePorts();
+    const commands = createTurnCommands(ports, () => OPEN);
+    await commands.enturn(enturner, { ...input, notes: "  Llamar antes de llegar  " });
+    await commands.enturn(enturner, { ...input, notes: "   " });
+    await commands.enturn(enturner, { ...input, notes: null });
+    expect(calls.inserted.map((i) => i.notes)).toEqual(["Llamar antes de llegar", null, null]);
+  });
+  it("refuses a note over 500 characters and accepts exactly 500", async () => {
+    const { ports } = fakePorts();
+    const commands = createTurnCommands(ports, () => OPEN);
+    await expect(commands.enturn(enturner, { ...input, notes: "x".repeat(501) })).rejects.toThrow("La observación es demasiado larga.");
+    await expect(commands.enturn(enturner, { ...input, notes: "x".repeat(500) })).resolves.toBeUndefined();
   });
   it("creates one typed by hand: no file and no remission number", async () => {
     const { ports, calls } = fakePorts();
@@ -266,8 +283,16 @@ describe("updateTurn", () => {
     const { ports, calls } = fakePorts({ turns: queue });
     await createTurnCommands(ports, () => OPEN).updateTurn(enturner, 1, fields);
     expect(calls.updated).toEqual([
-      { id: 1, remissionNumber: "CEM-9", destination: "Obra", weightTons: 1.5, neededAt: new Date("2026-11-27T15:00:00Z") },
+      { id: 1, remissionNumber: "CEM-9", destination: "Obra", weightTons: 1.5, neededAt: new Date("2026-11-27T15:00:00Z"), notes: null },
     ]);
+  });
+  it("saves the edited note trimmed, clears it when blank and refuses a long one", async () => {
+    const { ports, calls } = fakePorts({ turns: queue });
+    const commands = createTurnCommands(ports, () => OPEN);
+    await commands.updateTurn(enturner, 1, { ...fields, notes: " Portón azul " });
+    await commands.updateTurn(enturner, 1, { ...fields, notes: "" });
+    expect(calls.updated.map((u) => u.notes)).toEqual(["Portón azul", null]);
+    await expect(commands.updateTurn(enturner, 1, { ...fields, notes: "x".repeat(501) })).rejects.toThrow("La observación es demasiado larga.");
   });
   it("clears the hour when it is edited to blank", async () => {
     const { ports, calls } = fakePorts({ turns: queue });

@@ -12,12 +12,12 @@ import { ALLOWED_MIME, MAX_FILE_BYTES } from "@/modules/documents/domain/vehicle
 import { createSignedUploadUrl, supabaseFileStorage } from "@/modules/documents/infrastructure/supabase-file-storage";
 import { actionFailure } from "@/modules/shared/application/action-failure";
 import { todayInBogota } from "@/modules/shared/domain/dates";
-import type { ActionResult } from "@/modules/vehicles/application/vehicle-actions";
 import { isTurnFilePath, turnFilePath } from "../domain/turn-files";
 import { TurnError } from "../domain/turn-rules";
 import { bogotaInstant } from "../domain/turn-window";
 import { isFileReferenced, turnRepository } from "../infrastructure/turn-repository";
 import { turnActorOf } from "./turn-actor";
+import { successResult, type TurnActionResult } from "./turn-action-result";
 import { createTurnCommands } from "./turn-commands";
 import {
   assignSchema,
@@ -40,22 +40,22 @@ const UNIQUE = {
 
 const formValues = (fd: FormData) => Object.fromEntries(fd.entries());
 
-async function run(fn: (actor: ReturnType<typeof turnActorOf>) => Promise<string>): Promise<ActionResult> {
+/** A command's outcome: the success message, or the message with the warnings it raised. */
+type Outcome = string | { message: string; warnings: readonly string[] };
+
+async function run(fn: (actor: ReturnType<typeof turnActorOf>) => Promise<Outcome>): Promise<TurnActionResult> {
   try {
     const session = await requireTurns();
-    const message = await fn(turnActorOf(session));
+    const outcome = await fn(turnActorOf(session));
     revalidatePath("/enturnamientos");
-    return { ok: true, message };
+    return typeof outcome === "string" ? successResult(outcome) : successResult(outcome.message, outcome.warnings);
   } catch (e) {
     return actionFailure(e, { label: "turns", expected: [TurnError], unique: UNIQUE });
   }
 }
 
-/** The success message followed by the non-blocking warnings (busy vehicle, small capacity). */
-const withWarnings = (message: string, warnings: readonly string[]): string => [message, ...warnings].join(" ");
-
 /** Opens the jornada of a date (admin). */
-export async function createDayAction(fd: FormData): Promise<ActionResult> {
+export async function createDayAction(fd: FormData): Promise<TurnActionResult> {
   return run(async (actor) => {
     const input = createDaySchema.parse(formValues(fd));
     await commands.createDay(actor, {
@@ -68,7 +68,7 @@ export async function createDayAction(fd: FormData): Promise<ActionResult> {
 }
 
 /** Changes the window of a jornada: extend, close early or reopen (admin). */
-export async function updateWindowAction(dayId: number, fd: FormData): Promise<ActionResult> {
+export async function updateWindowAction(dayId: number, fd: FormData): Promise<TurnActionResult> {
   return run(async (actor) => {
     const id = idSchema.parse(dayId);
     const times = windowTimesSchema.parse(formValues(fd));
@@ -83,7 +83,7 @@ export async function updateWindowAction(dayId: number, fd: FormData): Promise<A
 }
 
 /** Closes the window right now (admin). */
-export async function closeWindowNowAction(dayId: number): Promise<ActionResult> {
+export async function closeWindowNowAction(dayId: number): Promise<TurnActionResult> {
   return run(async (actor) => {
     const id = idSchema.parse(dayId);
     const day = await turnRepository.findDay(id);
@@ -144,7 +144,7 @@ export async function checkRemissionAction(raw: unknown): Promise<CheckRemission
 }
 
 /** Creates a request: the remission (already uploaded), its address, weight and needed hour. */
-export async function enturnAction(fd: FormData): Promise<ActionResult> {
+export async function enturnAction(fd: FormData): Promise<TurnActionResult> {
   return run(async (actor) => {
     await commands.enturn(actor, enturnSchema.parse(formValues(fd)));
     return "Solicitud creada.";
@@ -152,7 +152,7 @@ export async function enturnAction(fd: FormData): Promise<ActionResult> {
 }
 
 /** Edits address, weight, hour and remission number of a request. */
-export async function updateTurnAction(turnId: number, fd: FormData): Promise<ActionResult> {
+export async function updateTurnAction(turnId: number, fd: FormData): Promise<TurnActionResult> {
   return run(async (actor) => {
     await commands.updateTurn(actor, idSchema.parse(turnId), updateTurnSchema.parse(formValues(fd)));
     return "Solicitud actualizada.";
@@ -160,16 +160,16 @@ export async function updateTurnAction(turnId: number, fd: FormData): Promise<Ac
 }
 
 /** Assigns or changes the vehicle of a request (with the expected duration), or null to take it back to pendiente (admin). */
-export async function assignTurnAction(turnId: number, input: unknown): Promise<ActionResult> {
+export async function assignTurnAction(turnId: number, input: unknown): Promise<TurnActionResult> {
   return run(async (actor) => {
     const assignment = assignSchema.parse(input);
     const result = await commands.assign(actor, idSchema.parse(turnId), assignment);
-    return withWarnings(assignment.vehicleId === null ? "Solicitud devuelta a pendiente." : "Vehículo asignado.", result.warnings);
+    return { message: assignment.vehicleId === null ? "Solicitud devuelta a pendiente." : "Vehículo asignado.", warnings: result.warnings };
   });
 }
 
 /** Salió: the vehicle left (admin). */
-export async function departTurnAction(turnId: number): Promise<ActionResult> {
+export async function departTurnAction(turnId: number): Promise<TurnActionResult> {
   return run(async (actor) => {
     await commands.depart(actor, idSchema.parse(turnId));
     return "Salida registrada.";
@@ -177,7 +177,7 @@ export async function departTurnAction(turnId: number): Promise<ActionResult> {
 }
 
 /** Llegó: the trip is fulfilled (admin). */
-export async function arriveTurnAction(turnId: number): Promise<ActionResult> {
+export async function arriveTurnAction(turnId: number): Promise<TurnActionResult> {
   return run(async (actor) => {
     await commands.arrive(actor, idSchema.parse(turnId));
     return "Llegada registrada.";
@@ -185,21 +185,21 @@ export async function arriveTurnAction(turnId: number): Promise<ActionResult> {
 }
 
 /** No cumplido: the trip did not happen, with a short reason (admin). */
-export async function notFulfilledTurnAction(turnId: number, reason: unknown): Promise<ActionResult> {
+export async function notFulfilledTurnAction(turnId: number, reason: unknown): Promise<TurnActionResult> {
   return run(async (actor) => {
     await commands.markNotFulfilled(actor, idSchema.parse(turnId), notFulfilledSchema.parse(reason));
     return "Solicitud marcada como no cumplida.";
   });
 }
 
-export async function cancelTurnAction(turnId: number): Promise<ActionResult> {
+export async function cancelTurnAction(turnId: number): Promise<TurnActionResult> {
   return run(async (actor) => {
     await commands.cancel(actor, idSchema.parse(turnId));
     return "Solicitud cancelada.";
   });
 }
 
-export async function deleteTurnAction(turnId: number): Promise<ActionResult> {
+export async function deleteTurnAction(turnId: number): Promise<TurnActionResult> {
   return run(async (actor) => {
     await commands.deleteTurn(actor, idSchema.parse(turnId));
     return "Solicitud borrada.";

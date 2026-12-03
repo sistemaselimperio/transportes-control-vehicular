@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { toast } from "sonner";
 import { ALLOWED_MIME, MAX_FILE_BYTES } from "@/modules/documents/domain/vehicle-file-rules";
 import { optimizeFile } from "@/modules/documents/ui/optimize-file";
 import { renderForReading } from "@/modules/cotero-payments/ui/page-renditions";
@@ -11,20 +12,21 @@ import { useTurnAction } from "./use-turn-action";
 
 export interface Draft extends RemissionDraft {
   neededTime: string;
+  /** Optional "Observación" of the request. */
+  notes: string;
 }
 
-const EMPTY_DRAFT: Draft = { remissionNumber: "", address: "", weightKg: "", neededTime: "" };
+const EMPTY_DRAFT: Draft = { remissionNumber: "", address: "", weightKg: "", neededTime: "", notes: "" };
 
 /**
  * State and orchestration of the new-request flow: pick or read a remission, review the draft, submit.
  * Nothing is created until the user confirms. The stored file is discarded when it is replaced, when the
  * review is cancelled or when the screen unmounts, unless a request kept it.
  */
-export function useRemissionDraft({ turnDayId, onDone }: { turnDayId: number; onDone: (message: string) => void }) {
-  const { run, pending, error } = useTurnAction(onDone);
+export function useRemissionDraft({ turnDayId, onCreated }: { turnDayId: number; onCreated?: () => void }) {
+  const { run, pending } = useTurnAction();
   const [open, setOpen] = useState(false);
   const [reading, setReading] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   const [filePath, setFilePath] = useState<string | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -79,7 +81,6 @@ export function useRemissionDraft({ turnDayId, onDone }: { turnDayId: number; on
     setDraft(EMPTY_DRAFT);
     setAiDraft(null);
     resetNumberCheck();
-    setNotice(null);
     setOpen(false);
   }
 
@@ -106,14 +107,12 @@ export function useRemissionDraft({ turnDayId, onDone }: { turnDayId: number; on
     setDraft(EMPTY_DRAFT);
     setAiDraft(null);
     resetNumberCheck();
-    setNotice(null);
     setOpen(true);
   }
 
   async function readFile(file: File) {
-    setNotice(null);
     if (!(ALLOWED_MIME as readonly string[]).includes(file.type)) {
-      setNotice("Solo se permiten archivos PDF, JPG, PNG o WebP.");
+      toast.error("Solo se permiten archivos PDF, JPG, PNG o WebP.");
       return;
     }
     setReading(true);
@@ -121,16 +120,16 @@ export function useRemissionDraft({ turnDayId, onDone }: { turnDayId: number; on
       // The stored copy is the shrunk one; the AI reads a sharper rendition of the first page.
       const stored = await optimizeFile(file);
       if (stored.size > MAX_FILE_BYTES) {
-        setNotice("El archivo supera el límite de 4 MB incluso comprimido.");
+        toast.error("El archivo supera el límite de 4 MB incluso comprimido.");
         return;
       }
       const target = await prepareTurnUploadAction({ mimeType: stored.type, size: stored.size });
       if (!target.ok) {
-        setNotice(target.error);
+        toast.error(target.error);
         return;
       }
       if (!(await uploadToStorage(target.uploadUrl, stored))) {
-        setNotice("No se pudo subir el archivo. Intenta de nuevo.");
+        toast.error("No se pudo subir el archivo. Intenta de nuevo.");
         return;
       }
       discardFile();
@@ -152,12 +151,12 @@ export function useRemissionDraft({ turnDayId, onDone }: { turnDayId: number; on
         setDraft((d) => ({ ...d, remissionNumber: "", address: "", weightKg: "" }));
         setAiDraft(null);
         resetNumberCheck();
-        setNotice(`${result.error} Completa los datos a mano mirando la remisión.`);
+        toast.error(`${result.error} Completa los datos a mano mirando la remisión.`);
       }
       setOpen(true);
     } catch (e) {
       console.error("remission upload failed", e);
-      setNotice("No se pudo procesar el archivo. Revisa que no esté dañado e intenta de nuevo.");
+      toast.error("No se pudo procesar el archivo. Revisa que no esté dañado e intenta de nuevo.");
     } finally {
       setReading(false);
     }
@@ -181,6 +180,7 @@ export function useRemissionDraft({ turnDayId, onDone }: { turnDayId: number; on
     fd.set("weightKg", draft.weightKg);
     fd.set("neededTime", draft.neededTime);
     fd.set("remissionNumber", draft.remissionNumber);
+    fd.set("notes", draft.notes);
     fd.set("filePath", filePath ?? "");
     run(
       () => enturnAction(fd),
@@ -188,6 +188,7 @@ export function useRemissionDraft({ turnDayId, onDone }: { turnDayId: number; on
         // The request keeps the file now: forget it without discarding.
         setFile(null);
         close();
+        onCreated?.();
       },
     );
   }
@@ -197,8 +198,6 @@ export function useRemissionDraft({ turnDayId, onDone }: { turnDayId: number; on
     reading,
     pending,
     busy: reading || pending,
-    error,
-    notice,
     draft,
     filePath,
     preview,

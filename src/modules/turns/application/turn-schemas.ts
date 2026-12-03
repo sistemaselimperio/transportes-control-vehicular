@@ -8,6 +8,7 @@ import { NOT_FULFILLED_REASON_MAX } from "../domain/turn-status";
 import { isTimeOfDay } from "../domain/turn-window";
 
 export const PLACE_MAX = 500;
+export const NOTES_MAX = 500;
 export const MIN_DURATION_MINUTES = 5;
 
 export const idSchema = z.number().int().positive();
@@ -66,11 +67,20 @@ const remissionField = z
     return number;
   });
 
+/** Optional note: blank or missing means none (null). */
+const notesField = z
+  .string()
+  .optional()
+  .transform((v) => (v ?? "").trim())
+  .pipe(z.string().max(NOTES_MAX, "La observación: es demasiado larga."))
+  .transform((v) => (v === "" ? null : v));
+
 const requestFields = {
   destination: requiredText("El lugar", PLACE_MAX),
   weightKg: weightField,
   neededTime: optionalTimeField("La hora"),
   remissionNumber: remissionField,
+  notes: notesField,
 };
 
 /** A new request. `filePath` is the remission already uploaded to storage (blank when typed by hand). */
@@ -84,7 +94,7 @@ export const enturnSchema = z.object({
     .refine((v) => v === null || isTurnFilePath(v), "El archivo de la remisión no es válido."),
 });
 
-/** Editing the request: address, weight, hour and remission number. */
+/** Editing the request: address, weight, hour, remission number and note. */
 export const updateTurnSchema = z.object(requestFields);
 
 /** The vehicle to assign (null goes back to pendiente) and, optionally, the minutes the trip is expected to take. */

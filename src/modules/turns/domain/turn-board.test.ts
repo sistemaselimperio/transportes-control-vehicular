@@ -21,6 +21,7 @@ const turn = (id: number, createdBy: string, over: Partial<TurnRow> = {}): TurnR
   arrivedAt: null,
   estimatedDurationMinutes: null,
   notFulfilledReason: null,
+  notes: null,
   hasFile: true,
   createdBy,
   createdByName: createdBy,
@@ -129,5 +130,15 @@ describe("buildTurnBoard", () => {
     expect(board(enturner, [], CLOSED).enturnBlockedReason).toMatch(/cerrada/);
     expect(board(enturner, [], new Date("2026-11-27T10:00:00Z")).enturnBlockedReason).toMatch(/abre/);
     expect(buildTurnBoard({ actor: enturner, day: null, turns: [], now: OPEN, history: [] }).enturnBlockedReason).toMatch(/No hay jornada/);
+  });
+
+  it("marks the requests the actor created as her own", () => {
+    const b = board(enturner, [turn(1, "e1"), turn(2, "e2"), turn(3, "e1", { createdBy: null })]);
+    expect(b.turns.map((t) => t.isOwn)).toEqual([true, false, false]);
+  });
+
+  it("never marks a request as own when the creator is unknown", () => {
+    const b = board({ ...enturner, userId: "" }, [turn(1, "e1", { createdBy: null })]);
+    expect(b.turns[0].isOwn).toBe(false);
   });
 });

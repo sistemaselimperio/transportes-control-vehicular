@@ -16,17 +16,15 @@ export function WindowForm({
   dayId,
   opensTime,
   closesTime,
-  onDone,
   onCancel,
 }: {
   date: string;
   dayId?: number;
   opensTime: string;
   closesTime: string;
-  onDone: (message: string) => void;
   onCancel?: () => void;
 }) {
-  const { run, pending, error } = useTurnAction(onDone);
+  const { run, pending } = useTurnAction();
   const editing = dayId !== undefined;
 
   return (
@@ -47,11 +45,6 @@ export function WindowForm({
           <Input id="turn-closes" name="closesTime" type="time" className={FIELD} defaultValue={closesTime} required />
         </Field>
       </div>
-      {error && (
-        <p role="alert" className="rounded-lg bg-destructive-soft p-2 text-sm text-destructive">
-          {error}
-        </p>
-      )}
       <div className="flex gap-2">
         <Button type="submit" className="h-11 px-4 md:h-9" disabled={pending}>
           {pending ? "Guardando…" : editing ? "Guardar horario" : "Crear jornada"}

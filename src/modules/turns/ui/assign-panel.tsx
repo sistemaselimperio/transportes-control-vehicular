@@ -1,22 +1,16 @@
 "use client";
 
 import { AlertTriangle, CircleCheck, Clock, Loader2 } from "lucide-react";
-import { useId, useMemo, useState } from "react";
-import { Field } from "@/components/app/action-form";
+import { useMemo, useState } from "react";
 import { PlateText } from "@/components/app/plate-text";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { formatCapacityTons } from "@/modules/vehicles/domain/capacity";
 import { assignTurnAction } from "../application/turn-actions";
-import { MIN_DURATION_MINUTES } from "../application/turn-schemas";
 import { suggestVehicles, type SuggestionVehicle } from "../domain/assignment-suggestions";
-import { MAX_DURATION_MINUTES } from "../domain/duration-estimate";
-import { formatDuration } from "../domain/remission";
 import type { TurnView } from "../domain/turn-board";
-import { InlineError } from "./inline-error";
 import { PlatePicker, type Vehicle } from "./plate-picker";
-import { BTN, FIELD } from "./turn-styles";
+import { BTN } from "./turn-styles";
 import { availabilityLabel, capacityFit } from "./turn-view-model";
 import { useTurnAction } from "./use-turn-action";
 
@@ -29,22 +23,17 @@ export function AssignPanel({
   turn,
   turns,
   vehicles,
-  onDone,
   onClose,
 }: {
   turn: TurnView;
   turns: readonly TurnView[];
   vehicles: ReadonlyArray<SuggestionVehicle>;
-  onDone: (message: string) => void;
   onClose: () => void;
 }) {
-  const { run, pending, error } = useTurnAction(onDone);
-  const id = useId();
-  const [minutes, setMinutes] = useState(String(turn.estimatedDurationMinutes ?? turn.suggestedDurationMinutes));
+  const { run, pending } = useTurnAction();
   const [other, setOther] = useState<Vehicle | null>(null);
-  const parsed = Number(minutes);
-  const durationValid = Number.isInteger(parsed) && parsed >= MIN_DURATION_MINUTES && parsed <= MAX_DURATION_MINUTES;
-  const durationMinutes = durationValid ? parsed : turn.suggestedDurationMinutes;
+  // The duration field is hidden for now: the usual duration for the address is used.
+  const durationMinutes = turn.estimatedDurationMinutes ?? turn.suggestedDurationMinutes;
 
   const suggestions = useMemo(
     () => suggestVehicles({ request: { id: turn.id, neededAt: turn.neededAt, weightTons: turn.weightTons, durationMinutes }, vehicles, turns }),
@@ -53,42 +42,21 @@ export function AssignPanel({
   // Vehicles without a known capacity are never suggested, but can still be picked by plate.
   const unsuggested = useMemo(() => vehicles.filter((v) => !suggestions.some((s) => s.vehicleId === v.id)), [vehicles, suggestions]);
 
-  const assign = (vehicleId: number) => run(() => assignTurnAction(turn.id, { vehicleId, ...(durationValid ? { durationMinutes: parsed } : {}) }), onClose);
+  const assign = (vehicleId: number) => {
+    run(() => assignTurnAction(turn.id, { vehicleId }), onClose);
+  };
 
   return (
     <div className="space-y-3 rounded-lg bg-muted p-3">
       <div className="flex flex-wrap items-end gap-3">
-        <div className="w-full sm:w-52">
-          <Field label="Duración estimada (min)" htmlFor={`${id}-minutes`}>
-            <Input
-              id={`${id}-minutes`}
-              className={FIELD}
-              type="number"
-              inputMode="numeric"
-              min={MIN_DURATION_MINUTES}
-              max={MAX_DURATION_MINUTES}
-              step={5}
-              value={minutes}
-              onChange={(e) => setMinutes(e.target.value)}
-              aria-invalid={durationValid ? undefined : true}
-            />
-          </Field>
-        </div>
         <p className="min-w-0 flex-1 pb-2 text-xs text-muted-foreground">
-          Habitual para este lugar: {formatDuration(turn.suggestedDurationMinutes)}
-          {turn.weightTons !== null && <> · Carga: {formatCapacityTons(turn.weightTons)}</>}
+          {turn.weightTons !== null && <>Carga: {formatCapacityTons(turn.weightTons)}</>}
         </p>
         {pending && <Loader2 className="mb-2 animate-spin motion-reduce:animate-none" aria-hidden />}
         <Button type="button" variant="outline" className={cn(BTN, "ml-auto")} disabled={pending} onClick={onClose}>
           Cerrar
         </Button>
       </div>
-      {!durationValid && (
-        <p role="alert" className="flex items-start gap-2 text-xs text-destructive">
-          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-          La duración debe estar entre {MIN_DURATION_MINUTES} minutos y 24 horas; se usará {formatDuration(durationMinutes)}.
-        </p>
-      )}
 
       {suggestions.length === 0 ? (
         <p className="text-sm text-muted-foreground">No hay vehículos activos con capacidad registrada.</p>
@@ -149,7 +117,6 @@ export function AssignPanel({
           </div>
         </div>
       )}
-      <InlineError error={error} />
     </div>
   );
 }

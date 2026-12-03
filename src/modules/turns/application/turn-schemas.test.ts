@@ -39,8 +39,15 @@ describe("enturnSchema", () => {
       weightKg: 4200,
       neededTime: "07:30",
       remissionNumber: null,
+      notes: null,
       filePath: null,
     });
+  });
+  it("the note is optional: blank or missing is null, text is trimmed", () => {
+    expect(enturnSchema.parse({ ...valid, notes: "  Llamar antes  " }).notes).toBe("Llamar antes");
+    expect(enturnSchema.parse({ ...valid, notes: "   " }).notes).toBeNull();
+    expect(enturnSchema.parse(valid).notes).toBeNull();
+    expect(enturnSchema.safeParse({ ...valid, notes: "x".repeat(501) }).success).toBe(false);
   });
   it("the hour is optional: blank or missing becomes null, a wrong one is still refused", () => {
     expect(enturnSchema.parse({ ...valid, neededTime: "" }).neededTime).toBeNull();
@@ -80,7 +87,9 @@ describe("updateTurnSchema", () => {
       weightKg: 1500,
       neededTime: "14:00",
       remissionNumber: "RM3-7",
+      notes: null,
     });
+    expect(updateTurnSchema.parse({ destination: "Obra", weightKg: "1500", notes: " Portón " }).notes).toBe("Portón");
     expect(updateTurnSchema.safeParse({ destination: "", weightKg: "1500", neededTime: "14:00" }).success).toBe(false);
   });
 });

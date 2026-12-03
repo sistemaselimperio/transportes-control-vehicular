@@ -1,23 +1,30 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import type { ActionResult } from "@/modules/vehicles/application/vehicle-actions";
+import { useTransition } from "react";
+import { toast } from "sonner";
+import type { TurnActionResult } from "../application/turn-action-result";
 
-/** Runs a server action in a transition, keeping its pending state and the last error for the screen. */
-export function useTurnAction(onDone: (message: string) => void) {
-  const [error, setError] = useState<string | null>(null);
+/** Shows what a turn action answered as toasts: the success, each warning on its own, or the error. */
+export function notifyResult(result: TurnActionResult): void {
+  if (!result.ok) {
+    toast.error(result.error);
+    return;
+  }
+  toast.success(result.message);
+  for (const warning of result.warnings ?? []) toast.warning(warning);
+}
+
+/** Runs a server action in a transition and reports its outcome as toasts; `after` runs only on success. */
+export function useTurnAction() {
   const [pending, startTransition] = useTransition();
 
-  function run(action: () => Promise<ActionResult>, after?: () => void) {
-    setError(null);
+  function run(action: () => Promise<TurnActionResult>, after?: () => void) {
     startTransition(async () => {
       const result = await action();
-      if (result.ok) {
-        onDone(result.message);
-        after?.();
-      } else setError(result.error);
+      notifyResult(result);
+      if (result.ok) after?.();
     });
   }
 
-  return { run, pending, error };
+  return { run, pending };
 }

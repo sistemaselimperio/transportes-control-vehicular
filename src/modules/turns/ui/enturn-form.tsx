@@ -2,7 +2,6 @@
 
 import { RemissionReview } from "./remission-review";
 import { RemissionUpload } from "./remission-upload";
-import { InlineError } from "./inline-error";
 import { useRemissionDraft } from "./use-remission-draft";
 
 /**
@@ -14,18 +13,18 @@ import { useRemissionDraft } from "./use-remission-draft";
 export function EnturnForm({
   turnDayId,
   addresses,
-  onDone,
+  onCreated,
 }: {
   turnDayId: number;
   addresses: readonly string[];
-  onDone: (message: string) => void;
+  /** Runs once the request was created, to close the dialog around the form. */
+  onCreated?: () => void;
 }) {
-  const state = useRemissionDraft({ turnDayId, onDone });
+  const state = useRemissionDraft({ turnDayId, onCreated });
 
   return (
     <div className="space-y-3">
       {!state.open && <RemissionUpload busy={state.busy} reading={state.reading} onPickFile={(file) => void state.readFile(file)} onManual={state.startManual} />}
-      <InlineError error={state.notice} />
       {state.open && (
         <RemissionReview
           draft={state.draft}
@@ -36,7 +35,6 @@ export function EnturnForm({
           checking={state.checking}
           aiDraft={state.aiDraft}
           reading={state.reading}
-          error={state.error}
           busy={state.busy}
           pending={state.pending}
           addresses={addresses}

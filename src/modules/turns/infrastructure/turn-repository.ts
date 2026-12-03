@@ -38,6 +38,7 @@ const turnRecordColumns = {
   departedAt: turns.departedAt,
   arrivedAt: turns.arrivedAt,
   notFulfilledReason: turns.notFulfilledReason,
+  notes: turns.notes,
   createdBy: turns.createdBy,
   createdByName: user.name,
 };
@@ -184,6 +185,7 @@ export async function loadTurnRows(turnDayId: number): Promise<TurnRow[]> {
       arrivedAt: turns.arrivedAt,
       estimatedDurationMinutes: turns.estimatedDurationMinutes,
       notFulfilledReason: turns.notFulfilledReason,
+      notes: turns.notes,
       filePath: turns.filePath,
       createdBy: turns.createdBy,
       createdByName: user.name,

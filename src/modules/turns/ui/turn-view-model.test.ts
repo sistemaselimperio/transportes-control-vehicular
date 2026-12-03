@@ -9,11 +9,16 @@ import {
   filterTurns,
   formatDayHeading,
   formatWeightTons,
-  hourLabel,
+  enturnStatusLabel,
+  filterOwn,
+  jornadaLabel,
+  nextAction,
+  nextActionLabel,
   remissionCheckState,
   statusMeta,
   summaryItems,
   TURN_FILTERS,
+  counterItems,
 } from "./turn-view-model";
 
 const turn = (status: TurnStatus) => ({ status });
@@ -35,17 +40,6 @@ describe("statusMeta", () => {
     expect(statusMeta("cumplido").tone).toBe("success");
     expect(statusMeta("no_cumplido").tone).toBe("danger");
     expect(statusMeta("cancelado").tone).toBe("muted");
-  });
-});
-
-describe("hourLabel", () => {
-  it("shows Sin hora when the request has no hour", () => {
-    expect(hourLabel(null)).toBe("Sin hora");
-  });
-
-  it("formats the Bogota clock of the needed hour", () => {
-    expect(hourLabel(new Date("2026-11-27T13:30:00Z"))).toBe("8:30 a. m.");
-    expect(hourLabel(new Date("2026-11-27T22:05:00Z"))).toBe("5:05 p. m.");
   });
 });
 
@@ -181,5 +175,91 @@ describe("remissionCheckState", () => {
   it("stays idle until this exact number was checked", () => {
     expect(remissionCheckState(base)).toBe("idle");
     expect(remissionCheckState({ ...base, checkedNumber: "CEM-1" })).toBe("idle");
+  });
+});
+
+describe("filterOwn", () => {
+  const rows = [
+    { id: 1, isOwn: true },
+    { id: 2, isOwn: false },
+    { id: 3, isOwn: true },
+  ];
+
+  it("keeps every request while the switch is off", () => {
+    expect(filterOwn(rows, false).map((r) => r.id)).toEqual([1, 2, 3]);
+  });
+
+  it("keeps only her own requests while the switch is on, in order", () => {
+    expect(filterOwn(rows, true).map((r) => r.id)).toEqual([1, 3]);
+  });
+});
+
+describe("nextAction", () => {
+  const admin = { canAssign: true, canDepart: true, canArrive: true };
+
+  it("asks the admin to assign a pending request", () => {
+    expect(nextAction({ status: "pendiente", ...admin })).toBe("assign");
+    expect(nextActionLabel("assign")).toBe("Asignar");
+  });
+
+  it("asks for Salió on an assigned request and Llegó on one on the road", () => {
+    expect(nextAction({ status: "asignado", ...admin })).toBe("depart");
+    expect(nextActionLabel("depart")).toBe("Salió");
+    expect(nextAction({ status: "en_camino", ...admin })).toBe("arrive");
+    expect(nextActionLabel("arrive")).toBe("Llegó");
+  });
+
+  it("has no next step for finished requests", () => {
+    for (const status of ["cumplido", "no_cumplido", "cancelado"] as const) {
+      expect(nextAction({ status, canAssign: false, canDepart: false, canArrive: false })).toBeNull();
+    }
+  });
+
+  it("has no next step for someone who may not manage the trip", () => {
+    const none = { canAssign: false, canDepart: false, canArrive: false };
+    expect(nextAction({ status: "pendiente", ...none })).toBeNull();
+    expect(nextAction({ status: "asignado", ...none })).toBeNull();
+    expect(nextAction({ status: "en_camino", ...none })).toBeNull();
+  });
+});
+
+describe("jornadaLabel / enturnStatusLabel", () => {
+  // 06:00 and 18:00 in Bogotá (UTC-5).
+  const window = { opensAt: new Date("2026-11-27T11:00:00Z"), closesAt: new Date("2026-11-27T23:00:00Z") };
+
+  it("says there is no jornada", () => {
+    expect(jornadaLabel(null, null)).toBe("Sin jornada");
+    expect(enturnStatusLabel(null, null)).toBe("Sin jornada");
+  });
+
+  it("shows the hours while open and when it opens while pending", () => {
+    expect(jornadaLabel("open", window)).toBe("Abierta 06:00–18:00");
+    expect(jornadaLabel("pending", window)).toBe("Abre 06:00");
+    expect(jornadaLabel("closed", window)).toBe("Cerrada");
+  });
+
+  it("gives the enturn button a status only while it is disabled", () => {
+    expect(enturnStatusLabel("open", window)).toBeNull();
+    expect(enturnStatusLabel("pending", window)).toBe("Abre 06:00");
+    expect(enturnStatusLabel("closed", window)).toBe("Cerrada");
+  });
+});
+
+describe("counterItems", () => {
+  it("lists the active view first, each status with its count, and all last", () => {
+    const turns = [turn("pendiente"), turn("pendiente"), turn("asignado"), turn("en_camino"), turn("cumplido"), turn("no_cumplido")];
+    expect(counterItems(turns)).toEqual([
+      { key: "activas", label: "Activas", count: 4 },
+      { key: "pendiente", label: "Pendientes", count: 2 },
+      { key: "asignado", label: "Asignadas", count: 1 },
+      { key: "en_camino", label: "En camino", count: 1 },
+      { key: "cumplido", label: "Cumplidas", count: 1 },
+      { key: "no_cumplido", label: "No cumplidas", count: 1 },
+      { key: "todas", label: "Todas", count: 6 },
+    ]);
+  });
+
+  it("starts on the active view", () => {
+    expect(DEFAULT_TURN_FILTER).toBe("activas");
   });
 });
