@@ -189,11 +189,11 @@ describe("groupByVehicleBlocks", () => {
 
 describe("filterDeliveries", () => {
   const rows = [
-    row({ id: 1, date: "2026-11-10", clientName: "Agro Ñandú", clientNit: "9001234567", destination: "Susa (Cundinamarca)", shift: "1er viaje" }),
-    row({ id: 2, date: "2026-11-15", clientName: "Lácteos Susa", clientNit: "800555111", destination: "Simijaca (Cundinamarca)", shift: "2do viaje" }),
+    row({ id: 1, date: "2026-11-10", clientName: "Agro Ñandú", clientNit: "9001234567", destination: "Susa (Cundinamarca)", shift: "1er viaje", plate: "ABC123" }),
+    row({ id: 2, date: "2026-11-15", clientName: "Lácteos Susa", clientNit: "800555111", destination: "Simijaca (Cundinamarca)", shift: "2do viaje", plate: "XYZ789" }),
     row({ id: 3, date: "2026-11-20", clientName: "Agro Ñandú", clientNit: "9001234567", destination: "Simijaca (Cundinamarca)", shift: "3er viaje" }),
   ];
-  const none = { query: "", destination: null, shift: null, from: null, to: null };
+  const none = { query: "", destination: null, shift: null, plate: null, from: null, to: null };
 
   it("keeps everything without filters", () => {
     expect(filterDeliveries(rows, none)).toHaveLength(3);
@@ -207,6 +207,11 @@ describe("filterDeliveries", () => {
   it("filters by destination and shift", () => {
     expect(filterDeliveries(rows, { ...none, destination: "Simijaca (Cundinamarca)" }).map((r) => r.id)).toEqual([2, 3]);
     expect(filterDeliveries(rows, { ...none, shift: "2do viaje" }).map((r) => r.id)).toEqual([2]);
+  });
+
+  it("filters by vehicle plate", () => {
+    expect(filterDeliveries(rows, { ...none, plate: "ABC123" }).map((r) => r.id)).toEqual([1]);
+    expect(filterDeliveries(rows, { ...none, plate: "XYZ789" }).map((r) => r.id)).toEqual([2]);
   });
 
   it("filters by an inclusive date range", () => {

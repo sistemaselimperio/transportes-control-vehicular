@@ -12,7 +12,7 @@ export function DeliverySummary({ rows, today }: { rows: readonly DeliveryRow[];
   const [to, setTo] = useState<string | null>(today);
 
   const inRange = useMemo(
-    () => filterDeliveries(rows, { query: "", destination: null, shift: null, from, to }),
+    () => filterDeliveries(rows, { query: "", destination: null, shift: null, plate: null, from, to }),
     [rows, from, to],
   );
   const summary = useMemo(() => summarizeByDestination(inRange), [inRange]);

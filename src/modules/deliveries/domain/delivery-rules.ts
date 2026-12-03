@@ -160,17 +160,20 @@ export interface DeliveryFilters {
   query: string;
   destination: string | null;
   shift: DeliveryShift | null;
+  /** Vehicle plate; null keeps every vehicle. */
+  plate: string | null;
   /** Inclusive ISO days. */
   from: IsoDate | null;
   to: IsoDate | null;
 }
 
 export function filterDeliveries<
-  T extends Pick<DeliveryRow, "date" | "shift" | "destination" | "clientName" | "clientNit">,
+  T extends Pick<DeliveryRow, "date" | "shift" | "destination" | "clientName" | "clientNit" | "plate">,
 >(rows: readonly T[], filters: DeliveryFilters): T[] {
   return rows.filter((r) => {
     if (filters.destination !== null && r.destination !== filters.destination) return false;
     if (filters.shift !== null && r.shift !== filters.shift) return false;
+    if (filters.plate !== null && r.plate !== filters.plate) return false;
     if (filters.from !== null && r.date < filters.from) return false;
     if (filters.to !== null && r.date > filters.to) return false;
     return matchesQuery([r.clientName, r.clientNit], filters.query);

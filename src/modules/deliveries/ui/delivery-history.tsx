@@ -21,7 +21,7 @@ import { DeliveryTable } from "./delivery-table";
 /** Rows drawn at once; the filters and the stats always cover every match. */
 const MAX_ROWS = 300;
 
-const EMPTY_FILTERS: DeliveryFilters = { query: "", destination: null, shift: null, from: null, to: null };
+const EMPTY_FILTERS: DeliveryFilters = { query: "", destination: null, shift: null, plate: null, from: null, to: null };
 const LABEL = "mb-1.5 block text-xs font-medium text-muted-foreground";
 const CONTROL = "h-11 bg-card md:h-9";
 
@@ -34,7 +34,7 @@ function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
-/** "Historial": every delivery with filters by client or NIT, destination, trip and date range, plus the stats of the matches. */
+/** "Historial": every delivery with filters by client or NIT, destination, trip, plate and date range, plus the stats of the matches. */
 export function DeliveryHistory({
   rows,
   canManage,
@@ -48,8 +48,14 @@ export function DeliveryHistory({
 }) {
   const [filters, setFilters] = useState<DeliveryFilters>(EMPTY_FILTERS);
   const active =
-    filters.query.trim() !== "" || filters.destination !== null || filters.shift !== null || filters.from !== null || filters.to !== null;
+    filters.query.trim() !== "" || filters.destination !== null || filters.shift !== null ||
+    filters.plate !== null ||
+    filters.from !== null || filters.to !== null;
   const destinations = useMemo(() => [...new Set(rows.map((r) => r.destination))].sort((a, b) => a.localeCompare(b, "es")), [rows]);
+  const plates = useMemo(
+    () => [...new Set(rows.map((r) => r.plate).filter((p): p is string => p !== null))].sort((a, b) => a.localeCompare(b, "es")),
+    [rows],
+  );
   const shown = useMemo(() => filterDeliveries(rows, filters), [rows, filters]);
   const totals = useMemo(() => totalsOf(shown), [shown]);
 
@@ -59,7 +65,7 @@ export function DeliveryHistory({
       <div
         role="search"
         aria-label="Filtros del historial"
-        className="grid items-end gap-3 rounded-2xl bg-muted/40 p-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,0.8fr)_minmax(0,1.6fr)_auto]"
+        className="grid items-end gap-3 rounded-2xl bg-muted/40 p-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,1.6fr)_auto]"
       >
         <div className="sm:col-span-2 lg:col-span-1">
           <Label htmlFor="history-query" className={LABEL}>
@@ -110,6 +116,24 @@ export function DeliveryHistory({
             {DELIVERY_SHIFTS.map((s) => (
               <option key={s} value={s}>
                 {shiftLabel(s)}
+              </option>
+            ))}
+          </NativeSelect>
+        </div>
+        <div>
+          <Label htmlFor="history-plate" className={LABEL}>
+            Placa
+          </Label>
+          <NativeSelect
+            id="history-plate"
+            className={CONTROL}
+            value={filters.plate ?? ""}
+            onChange={(e) => setFilters((f) => ({ ...f, plate: e.target.value === "" ? null : e.target.value }))}
+          >
+            <option value="">Todas</option>
+            {plates.map((p) => (
+              <option key={p} value={p}>
+                {p}
               </option>
             ))}
           </NativeSelect>
