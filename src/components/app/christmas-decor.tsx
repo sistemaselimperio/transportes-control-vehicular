@@ -59,6 +59,15 @@ export function SidebarGarlandFrame() {
   return <PineGarland mode="frame" />;
 }
 
+/**
+ * Fixed garland along the top of the content area (from where the sidebar's top run ends) and down the
+ * right edge of the viewport, from `md`. Below `md` the phone top bar's strip is the top run. It has its
+ * own light string, separate from the sidebar frame's. Season CSS pads <main> to keep content clear of it.
+ */
+export function ContentGarland() {
+  return <PineGarland mode="content" />;
+}
+
 const RED = "#c8102e";
 const GOLD = "#e0a82e";
 const PINE_DARK = "#1f5a2e";
@@ -127,14 +136,14 @@ const BANK_TOP = "M0 30 Q4 13 40 11 Q90 5 160 10 T300 9 T450 12 T600 7 T760 11 T
 const DRIFT_TOP = "M0 34 Q2 17 24 15 Q36 9 50 14 T96 12 Q120 4 150 11 T200 13 Q225 9 250 14";
 
 /**
- * Seasonal scene fixed at the foot of the content area (right of the sidebar from `md`): a low snow
+ * Seasonal scene fixed at the foot of the content area (between the sidebar and the right garland from `md`): a low snow
  * mound with trees, gnomes, gifts and the snowman, bunched toward both ends so the middle stays
  * clear. Transparent between the figures and below dialogs and the sidebar garland. Season CSS adds
  * matching bottom padding to <main>, so the last content scrolls fully above it.
  */
 export function ChristmasScene() {
   return (
-    <div aria-hidden className="xmas pointer-events-none fixed inset-x-0 bottom-0 z-20 h-[62px] md:left-[calc(15rem+var(--xmas-overhang)+0.5rem)] md:h-[102px] print:hidden" style={{ "--xmas-overhang": `${GARLAND_OVERHANG_PX}px` } as CSSProperties}>
+    <div aria-hidden className="xmas pointer-events-none fixed inset-x-0 bottom-0 z-20 h-[62px] md:left-[calc(15rem+var(--xmas-overhang)+0.5rem)] md:right-[30px] md:h-[102px] print:hidden" style={{ "--xmas-overhang": `${GARLAND_OVERHANG_PX}px` } as CSSProperties}>
       {/* Snow bank: white, a flat cool shadow step in its lower part, a darker cool outline on top. */}
       <svg focusable="false" viewBox="0 0 1200 30" preserveAspectRatio="none" className="absolute inset-x-0 bottom-0 h-[18px] w-full md:h-[30px]">
         <clipPath id="xmas-bank-clip">

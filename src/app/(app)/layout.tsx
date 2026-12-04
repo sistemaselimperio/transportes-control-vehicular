@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { ChristmasScene } from "@/components/app/christmas-decor";
+import { ChristmasScene, ContentGarland } from "@/components/app/christmas-decor";
 import { Sidebar } from "@/components/app/sidebar";
 import { ShellNavSkeleton } from "@/components/app/shell-skeletons";
 import { canUseCoteroPayments, canUseDailyCash, canUsePettyCash, canUseTurns, canViewSection, parseRole } from "@/lib/permissions";
@@ -64,6 +64,7 @@ function Frame({ children }: { children: React.ReactNode }) {
         Saltar al contenido
       </a>
       {children}
+      <ContentGarland />
       <ChristmasScene />
     </div>
   );

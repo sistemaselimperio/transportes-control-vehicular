@@ -235,8 +235,41 @@ html[data-season="christmas"] .xmas-main {
   padding-bottom: calc(1.5rem + 62px);
 }
 @media (min-width: 48rem) {
+  /* From md the content garland also runs along the top (26px of pine) and the right edge (25px): pad past both. */
   html[data-season="christmas"] .xmas-main {
+    padding-top: calc(2rem + 28px);
+    padding-right: calc(2rem + 30px);
     padding-bottom: calc(2rem + 102px);
+  }
+}
+
+/*
+ * Candy-cane scrollbars (page and inner scrollable areas). The thumb is crisp red/white diagonal
+ * stripes (hard stops only) with a dark-red outline on a flat pine-green track. Firefox cannot draw
+ * stripes: it gets a flat red thumb on the green track. The Firefox properties sit behind @supports
+ * because Chromium ignores ::-webkit-scrollbar rules on any element that sets scrollbar-color or
+ * scrollbar-width. The sidebar's own scrollbar stays hidden (see .xmas-aside above).
+ */
+html[data-season="christmas"] ::-webkit-scrollbar {
+  width: 11px;
+  height: 11px;
+}
+html[data-season="christmas"] ::-webkit-scrollbar-track,
+html[data-season="christmas"] ::-webkit-scrollbar-corner {
+  background: #1f5a2e;
+}
+html[data-season="christmas"] ::-webkit-scrollbar-thumb {
+  min-height: 36px;
+  min-width: 36px;
+  border: 1px solid #7a0b1a;
+  border-radius: 6px;
+  background: repeating-linear-gradient(45deg, #c8102e 0 6px, #ffffff 6px 12px);
+}
+@supports not selector(::-webkit-scrollbar) {
+  html[data-season="christmas"],
+  html[data-season="christmas"] * {
+    scrollbar-color: #c8102e #1f5a2e;
+    scrollbar-width: thin;
   }
 }
 

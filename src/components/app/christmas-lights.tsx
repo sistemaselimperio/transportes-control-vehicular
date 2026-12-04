@@ -136,6 +136,22 @@ const MAX_H = 1200;
 /** The phone strip is laid out for a wide screen and clipped by its box. */
 const STRIP_FROM = 8;
 const MAX_STRIP_W = 800;
+/**
+ * The content frame (`content` mode) is two fixed runs: the top one continues the sidebar's top run
+ * from where it ends, and the right one runs down the viewport edge. Both sit left of the page
+ * scrollbar (fixed elements live in the viewport, which excludes the scrollbar).
+ */
+const CONTENT_LEFT = FRAME_W + GARLAND_OVERHANG_PX;
+/** The top run starts this far inside the sidebar frame's top run, over its end, so there is no seam at the join. */
+const CONTENT_JOIN_OVERLAP = 24;
+/** Where the top run's ornaments start, measured from the viewport's left edge, and the gap kept before the right run. */
+const CONTENT_ORNAMENTS_FROM = CONTENT_LEFT - 12;
+const CONTENT_RIGHT_CLEARANCE = 28;
+const MAX_CONTENT_W = 2600;
+const MAX_CONTENT_H = 1800;
+/** Half the width of a bulb and half of the widest bauble: an ornament counts as visible only when fully inside its run. */
+const BULB_HALF = 7;
+const BAUBLE_HALF = 10;
 
 type Spot = { along: number; across: number };
 
@@ -153,9 +169,11 @@ function runSpots(length: number, center: boolean) {
 const H_RUN = runSpots(H_LENGTH, true);
 const V_RUN = runSpots(MAX_H - V_FROM - V_CLIP_BOTTOM, false);
 const STRIP_RUN = runSpots(MAX_STRIP_W - 2 * STRIP_FROM, false);
+const TOP_RUN = runSpots(MAX_CONTENT_W, false);
+const RIGHT_RUN = runSpots(MAX_CONTENT_H, false);
 
 /** Bulb ids per run, so each bulb keeps its colour and blink phase wherever the run is drawn. */
-const BASE = { top: 0, bottom: 100, left: 200, right: 400, strip: 0 } as const;
+const BASE = { top: 0, bottom: 100, left: 200, right: 400, strip: 0, contentTop: 0, contentRight: 400 } as const;
 
 /** Three baubles clustered where two runs meet; `x` and `y` are CSS lengths of the cluster centre. */
 const CORNER_CLUSTER = [
@@ -179,9 +197,10 @@ function Bauble({ i, style }: { i: number; style: CSSProperties }) {
  * bulb" means every visible bulb of the garland. Only that count uses the measured size: nothing is
  * positioned from it, so the garland is final from the first paint.
  */
-export function PineGarland({ mode, className = "" }: { mode: "frame" | "strip"; className?: string }) {
+export function PineGarland({ mode, className = "" }: { mode: "frame" | "strip" | "content"; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState({ w: mode === "frame" ? FRAME_W : 390, h: 800 });
+  // `content` starts unmeasured (0): every ornament renders and the run's own box clips them, so the garland is complete from the first paint; the measure then drops the ones the box would slice.
+  const [size, setSize] = useState({ w: mode === "frame" ? FRAME_W : mode === "content" ? 0 : 390, h: mode === "content" ? 0 : 800 });
 
   useEffect(() => {
     const el = ref.current;
@@ -194,12 +213,20 @@ export function PineGarland({ mode, className = "" }: { mode: "frame" | "strip";
     return () => observer.disconnect();
   }, []);
 
+  // Room for the ornaments of each content run (0 until measured).
+  const topRoom = size.w ? size.w - CONTENT_ORNAMENTS_FROM - CONTENT_RIGHT_CLEARANCE : Infinity;
+  const rightRoom = size.h ? size.h - V_FROM : Infinity;
+
   const total = useMemo(() => {
+    if (mode === "content") {
+      const room = (w: number, spots: typeof TOP_RUN) => spots.bulbs.filter((b) => b.along + BULB_HALF <= w).length;
+      return room(topRoom === Infinity ? 1440 - CONTENT_ORNAMENTS_FROM - CONTENT_RIGHT_CLEARANCE : topRoom, TOP_RUN) + room(rightRoom === Infinity ? 900 - V_FROM : rightRoom, RIGHT_RUN);
+    }
     if (mode === "strip") return STRIP_RUN.bulbs.filter((b) => STRIP_FROM + b.along < size.w - 2).length;
     const visibleHeight = size.h - V_CLIP_BOTTOM - V_FROM;
     const vertical = V_RUN.bulbs.filter((b) => b.along < visibleHeight - 2).length;
     return 2 * H_RUN.bulbs.length + 2 * vertical;
-  }, [mode, size]);
+  }, [mode, size, topRoom, rightRoom]);
   const string = useLightString(total);
 
   const bulb = (base: number, k: number, style: CSSProperties) => {
@@ -222,18 +249,18 @@ export function PineGarland({ mode, className = "" }: { mode: "frame" | "strip";
   };
 
   /** Ornaments of one run, positioned inside the run's own container. */
-  const run = (axis: "h" | "v", base: number, spots: typeof H_RUN) => (
+  const run = (axis: "h" | "v", base: number, spots: typeof H_RUN, room = Infinity) => (
     <>
-      {spots.baubles.map((s, k) => (
+      {spots.baubles.filter((s) => s.along + BAUBLE_HALF <= room).map((s, k) => (
         <Bauble key={`b${k}`} i={base + k} style={axis === "h" ? { left: s.along, top: `calc(50% + ${s.across}px)` } : { top: s.along, left: `calc(50% + ${s.across}px)` }} />
       ))}
-      {spots.bulbs.map((s, j) =>
+      {spots.bulbs.filter((s) => s.along + BULB_HALF <= room).map((s, j) =>
         bulb(base, j + 1, axis === "h" ? { left: s.along, top: `calc(50% + ${s.across}px)` } : { top: s.along, left: `calc(50% + ${s.across}px)` }),
       )}
     </>
   );
 
-  const rootClass = `xmas pointer-events-none print:hidden ${mode === "frame" ? "absolute inset-0 z-30" : "relative overflow-hidden"} ${className}`;
+  const rootClass = `xmas pointer-events-none print:hidden ${mode === "frame" ? "absolute inset-0 z-30" : mode === "content" ? "fixed inset-0 z-30 hidden md:block" : "relative overflow-hidden"} ${className}`;
 
   if (mode === "strip") {
     return (
@@ -257,6 +284,24 @@ export function PineGarland({ mode, className = "" }: { mode: "frame" | "strip";
         <span className="xmas-ball" />
       </span>
     ));
+
+  if (mode === "content") {
+    const edge = LEFT - PINE / 2;
+    return (
+      <div ref={ref} aria-hidden className={rootClass} data-all={string.allFlash ? "" : undefined}>
+        {/* Right band, then the top band over its upper end, then each run's ornaments. */}
+        <div className="xmas-pine-v absolute inset-y-0" style={{ right: -edge, width: PINE }} />
+        <div className="xmas-pine-h absolute" style={{ left: CONTENT_LEFT - CONTENT_JOIN_OVERLAP, right: 0, top: TOP - PINE / 2, height: PINE, backgroundPositionX: -(CONTENT_LEFT - CONTENT_JOIN_OVERLAP) }} />
+        <div className="absolute overflow-x-clip" style={{ left: CONTENT_ORNAMENTS_FROM, right: CONTENT_RIGHT_CLEARANCE, top: TOP - PINE / 2, height: PINE }}>
+          {run("h", BASE.contentTop, TOP_RUN, topRoom)}
+        </div>
+        <div className="absolute overflow-y-clip" style={{ right: -edge, width: PINE, top: V_FROM, bottom: 0 }}>
+          {run("v", BASE.contentRight, RIGHT_RUN, rightRoom)}
+        </div>
+        {corner(`100% - ${LEFT}px`, `${TOP}px`, 1)}
+      </div>
+    );
+  }
 
   return (
     // The pine overshoots its box at the top and bottom (bushy tips): clip that vertically so it adds no page scroll; the right run hangs outside on purpose.
