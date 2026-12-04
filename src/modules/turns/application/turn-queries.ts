@@ -4,21 +4,26 @@
  */
 import { requireTurns } from "@/lib/session";
 import type { IsoDate } from "@/modules/shared/domain/dates";
-import { buildTurnBoard, type TurnBoard } from "../domain/turn-board";
+import { buildTurnBoard, type TurnBoard, type TurnView } from "../domain/turn-board";
+import { isMultiDay, type TurnRange } from "../domain/turn-range";
 import { formatBogotaTime } from "../domain/turn-window";
 import { turnActorOf } from "./turn-actor";
 import {
   loadAssignableVehicles,
   loadDayByDate,
+  loadDaysBetween,
   loadKnownAddresses,
   loadLatestWindow,
-  loadTurnRows,
+  loadTurnRowsByDay,
   turnRepository,
   type AssignableVehicle,
 } from "../infrastructure/turn-repository";
 
 export interface TurnPageData {
+  /** The jornada the controls (Horario, Enturnar) act on: the chosen day, or today for a range. */
   board: TurnBoard;
+  /** The requests of every jornada in the range, by date and then as each day orders them. */
+  turns: TurnView[];
   /** Active vehicles an admin can assign, with their capacity; empty for everyone else. */
   vehicles: AssignableVehicle[];
   /** Addresses already used, the forms suggest them while typing. */
@@ -29,21 +34,31 @@ export interface TurnPageData {
 
 const FALLBACK_TIMES = { opensTime: "06:00", closesTime: "18:00" };
 
-/** The requests of one date as the session user may see and use it. */
-export async function getTurnPage(date: IsoDate, now: Date): Promise<TurnPageData> {
+/** The day the controls act on: the chosen one, or today when several days are shown. */
+export function controlDate(range: TurnRange, today: IsoDate): IsoDate {
+  return isMultiDay(range) ? today : range.from;
+}
+
+/** The requests of a date range as the session user may see and use them. */
+export async function getTurnPage(range: TurnRange, today: IsoDate, now: Date): Promise<TurnPageData> {
   const session = await requireTurns();
   const actor = turnActorOf(session);
-  const day = await loadDayByDate(date);
-  const [turns, vehicles, latest, addresses, history] = await Promise.all([
-    day ? loadTurnRows(day.id) : Promise.resolve([]),
+  const [controlDay, days, vehicles, latest, addresses, history] = await Promise.all([
+    loadDayByDate(controlDate(range, today)),
+    loadDaysBetween(range.from, range.to),
     actor.canAdmin ? loadAssignableVehicles() : Promise.resolve([]),
     loadLatestWindow(),
     loadKnownAddresses(),
     // Only the admin sees the duration estimates, but the board needs them for every row it builds.
     actor.canAdmin ? turnRepository.listFulfilledTrips() : Promise.resolve([]),
   ]);
+  const rowsByDay = await loadTurnRowsByDay(days.map((d) => d.id));
+  // Each day builds its own board, so the permissions of a row follow the window of its own jornada.
+  const turns = days.flatMap((day) => buildTurnBoard({ actor, day, turns: rowsByDay.get(day.id) ?? [], now, history }).turns);
+  const controlTurns = controlDay ? (rowsByDay.get(controlDay.id) ?? []) : [];
   return {
-    board: buildTurnBoard({ actor, day, turns, now, history }),
+    board: buildTurnBoard({ actor, day: controlDay, turns: controlTurns, now, history }),
+    turns,
     vehicles,
     addresses,
     defaultTimes: latest

@@ -9,9 +9,7 @@ import {
   filterTurns,
   formatDayHeading,
   formatWeightTons,
-  enturnStatusLabel,
   filterOwn,
-  jornadaLabel,
   nextAction,
   nextActionLabel,
   remissionCheckState,
@@ -19,6 +17,14 @@ import {
   summaryItems,
   TURN_FILTERS,
   counterItems,
+  ALL_PLACES,
+  filterByPlace,
+  placeGroups,
+  cityOf,
+  rangeLabel,
+  jornadaSummary,
+  filterByWeight,
+  parseTonsBound,
 } from "./turn-view-model";
 
 const turn = (status: TurnStatus) => ({ status });
@@ -223,43 +229,127 @@ describe("nextAction", () => {
   });
 });
 
-describe("jornadaLabel / enturnStatusLabel", () => {
-  // 06:00 and 18:00 in Bogotá (UTC-5).
-  const window = { opensAt: new Date("2026-11-27T11:00:00Z"), closesAt: new Date("2026-11-27T23:00:00Z") };
-
-  it("says there is no jornada", () => {
-    expect(jornadaLabel(null, null)).toBe("Sin jornada");
-    expect(enturnStatusLabel(null, null)).toBe("Sin jornada");
-  });
-
-  it("shows the hours while open and when it opens while pending", () => {
-    expect(jornadaLabel("open", window)).toBe("Abierta 06:00–18:00");
-    expect(jornadaLabel("pending", window)).toBe("Abre 06:00");
-    expect(jornadaLabel("closed", window)).toBe("Cerrada");
-  });
-
-  it("gives the enturn button a status only while it is disabled", () => {
-    expect(enturnStatusLabel("open", window)).toBeNull();
-    expect(enturnStatusLabel("pending", window)).toBe("Abre 06:00");
-    expect(enturnStatusLabel("closed", window)).toBe("Cerrada");
-  });
-});
-
 describe("counterItems", () => {
-  it("lists the active view first, each status with its count, and all last", () => {
+  it("lists the active view, the pending and assigned counts, and all; the trip steps are hidden", () => {
     const turns = [turn("pendiente"), turn("pendiente"), turn("asignado"), turn("en_camino"), turn("cumplido"), turn("no_cumplido")];
     expect(counterItems(turns)).toEqual([
       { key: "activas", label: "Activas", count: 4 },
       { key: "pendiente", label: "Pendientes", count: 2 },
       { key: "asignado", label: "Asignadas", count: 1 },
-      { key: "en_camino", label: "En camino", count: 1 },
-      { key: "cumplido", label: "Cumplidas", count: 1 },
-      { key: "no_cumplido", label: "No cumplidas", count: 1 },
       { key: "todas", label: "Todas", count: 6 },
     ]);
   });
 
   it("starts on the active view", () => {
     expect(DEFAULT_TURN_FILTER).toBe("activas");
+  });
+});
+
+describe("cityOf", () => {
+  it("reads the city of the last line, before the department", () => {
+    expect(cityOf("CR 9A 7 56\nChiquinquirá - Boyacá")).toBe("Chiquinquirá");
+    expect(cityOf("VDA QUEBRADITAS\r\nSaboyá - Boyacá")).toBe("Saboyá");
+  });
+
+  it("is null when the place has no city line", () => {
+    expect(cityOf("BODEGA CUCAITA")).toBeNull();
+    expect(cityOf("CR 7 14B 05")).toBeNull();
+  });
+});
+
+describe("placeGroups", () => {
+  it("groups the places by city, sorted, with the places without a city last", () => {
+    const turns = [
+      { destination: "CR 5 4 27\nChiquinquirá - Boyacá" },
+      { destination: "BODEGA CUCAITA" },
+      { destination: "VDA JUNCAL\nSimijaca - Cundinamarca" },
+      { destination: "CR 9A 7 56\nChiquinquirá - Boyacá" },
+      { destination: "cr 5 4 27\nchiquinquirá - boyacá" },
+    ];
+    expect(placeGroups(turns)).toEqual([
+      {
+        city: "Chiquinquirá",
+        value: "ciudad:chiquinquira",
+        places: [
+          { label: "CR 5 4 27", value: "lugar:cr 5 4 27 chiquinquira - boyaca" },
+          { label: "CR 9A 7 56", value: "lugar:cr 9a 7 56 chiquinquira - boyaca" },
+        ],
+      },
+      { city: "Simijaca", value: "ciudad:simijaca", places: [{ label: "VDA JUNCAL", value: "lugar:vda juncal simijaca - cundinamarca" }] },
+      { city: "Sin ciudad", value: "ciudad:", places: [{ label: "BODEGA CUCAITA", value: "lugar:bodega cucaita" }] },
+    ]);
+  });
+});
+
+describe("filterByPlace", () => {
+  const turns = [
+    { destination: "CR 5 4 27\nChiquinquirá - Boyacá" },
+    { destination: "CR 9A 7 56\nChiquinquirá - Boyacá" },
+    { destination: "VDA JUNCAL\nSimijaca - Cundinamarca" },
+    { destination: "BODEGA CUCAITA" },
+  ];
+
+  it("keeps every request for all places", () => {
+    expect(filterByPlace(turns, ALL_PLACES)).toHaveLength(4);
+  });
+
+  it("keeps a whole city", () => {
+    expect(filterByPlace(turns, "ciudad:chiquinquira")).toEqual([turns[0], turns[1]]);
+    expect(filterByPlace(turns, "ciudad:")).toEqual([turns[3]]);
+  });
+
+  it("keeps one place, ignoring case, accents and spaces", () => {
+    expect(filterByPlace(turns, "lugar:cr 5 4 27 chiquinquira - boyaca")).toEqual([turns[0]]);
+  });
+});
+
+describe("rangeLabel", () => {
+  it("names today, one day or the two ends", () => {
+    expect(rangeLabel({ from: "2026-12-04", to: "2026-12-04" }, "2026-12-04")).toBe("Hoy");
+    expect(rangeLabel({ from: "2026-12-02", to: "2026-12-02" }, "2026-12-04")).toBe("2 dic");
+    expect(rangeLabel({ from: "2026-11-28", to: "2026-12-04" }, "2026-12-04")).toBe("28 nov – 4 dic");
+  });
+});
+
+describe("jornadaSummary", () => {
+  // 06:00 and 18:00 in Bogotá (UTC-5).
+  const window = { opensAt: new Date("2026-11-27T11:00:00Z"), closesAt: new Date("2026-11-27T23:00:00Z") };
+
+  it("names the state and, under it, the day and its hours", () => {
+    expect(jornadaSummary("open", window, "Hoy")).toEqual({ tone: "open", title: "Abierta", detail: "Hoy · 06:00 – 18:00" });
+    expect(jornadaSummary("closed", window, "Hoy")).toEqual({ tone: "closed", title: "Cerrada", detail: "Hoy · 06:00 – 18:00" });
+    expect(jornadaSummary("pending", window, "2 dic")).toEqual({ tone: "pending", title: "Por abrir", detail: "2 dic · abre a las 06:00" });
+  });
+
+  it("says there is no schedule yet when there is no jornada", () => {
+    expect(jornadaSummary(null, null, "Hoy")).toEqual({ tone: "none", title: "Sin jornada", detail: "Hoy · sin horario definido" });
+  });
+});
+
+describe("parseTonsBound", () => {
+  it("reads tons with a comma or a dot; empty or invalid is no bound", () => {
+    expect(parseTonsBound("4,5")).toBe(4.5);
+    expect(parseTonsBound(" 10 ")).toBe(10);
+    expect(parseTonsBound("")).toBeNull();
+    expect(parseTonsBound("abc")).toBeNull();
+    expect(parseTonsBound("-2")).toBeNull();
+  });
+});
+
+describe("filterByWeight", () => {
+  const turns = [{ weightTons: 3 }, { weightTons: 8 }, { weightTons: 15 }, { weightTons: null }];
+
+  it("keeps every request without bounds", () => {
+    expect(filterByWeight(turns, { min: null, max: null })).toHaveLength(4);
+  });
+
+  it("keeps the requests between the bounds, both included", () => {
+    expect(filterByWeight(turns, { min: 3, max: 8 })).toEqual([turns[0], turns[1]]);
+    expect(filterByWeight(turns, { min: 8, max: null })).toEqual([turns[1], turns[2]]);
+    expect(filterByWeight(turns, { min: null, max: 8 })).toEqual([turns[0], turns[1]]);
+  });
+
+  it("drops the requests without a weight once a bound is set", () => {
+    expect(filterByWeight(turns, { min: 0, max: null })).not.toContain(turns[3]);
   });
 });

@@ -1,7 +1,8 @@
 /** Pure view logic of the enturnamientos screen: labels, tones, counts and filters. No React here. */
+import { formatShortDate } from "@/modules/shared/domain/dates";
 import { formatCapacityTons } from "@/modules/vehicles/domain/capacity";
 import { STATUS_LABELS, TURN_STATUSES, type TurnStatus } from "../domain/turn-status";
-import { kgToTons, parseWeightKg } from "../domain/remission";
+import { kgToTons, normalizeAddress, parseWeightKg } from "../domain/remission";
 import type { WindowStatus } from "../domain/turn-rules";
 import { formatBogotaClock, formatBogotaTime } from "../domain/turn-window";
 
@@ -142,25 +143,115 @@ export function nextAction(turn: { status: TurnStatus; canAssign: boolean; canDe
   return null;
 }
 
-/** The state of the jornada for the bar: "Abierta 06:00–18:00", "Abre 06:00", "Cerrada" or "Sin jornada". */
-export function jornadaLabel(status: WindowStatus | null, day: { opensAt: Date; closesAt: Date } | null): string {
-  if (!status || !day) return "Sin jornada";
-  if (status === "open") return `Abierta ${formatBogotaTime(day.opensAt)}–${formatBogotaTime(day.closesAt)}`;
-  if (status === "pending") return `Abre ${formatBogotaTime(day.opensAt)}`;
-  return "Cerrada";
-}
+/** The statuses with their own counter. The trip steps (en camino, cumplida, no cumplida) are hidden for now, like their buttons. */
+const COUNTER_STATUSES = ["pendiente", "asignado"] as const satisfies ReadonlyArray<(typeof SUMMARY_STATUSES)[number]>;
 
-/** Why the "Enturnar" button is off, as a status; null while the window is open. */
-export function enturnStatusLabel(status: WindowStatus | null, day: { opensAt: Date; closesAt: Date } | null): string | null {
-  return status === "open" ? null : jornadaLabel(status, day);
-}
-
-/** The clickable counters that filter the table: the active view, each status with its count and all. */
+/** The clickable counters that filter the table: the active view, the pending and assigned counts, and all. */
 export function counterItems(turns: ReadonlyArray<{ status: TurnStatus }>): Array<{ key: TurnFilter; label: string; count: number }> {
   const counts = countByStatus(turns);
   return [
     { key: "activas", label: "Activas", count: filterTurns(turns, "activas").length },
-    ...SUMMARY_STATUSES.map((status) => ({ key: status as TurnFilter, label: SUMMARY_LABELS[status], count: counts[status] })),
+    ...COUNTER_STATUSES.map((status) => ({ key: status as TurnFilter, label: SUMMARY_LABELS[status], count: counts[status] })),
     { key: "todas", label: "Todas", count: turns.length },
   ];
+}
+
+/** The value of the place filter that keeps every request. */
+export const ALL_PLACES = "";
+
+/** The city of a place: the last line reads "Chiquinquirá - Boyacá". Null when the place has no such line. */
+export function cityOf(destination: string): string | null {
+  const lines = destination.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (lines.length < 2) return null;
+  const city = lines[lines.length - 1].split(" - ")[0].trim();
+  return city === "" ? null : city;
+}
+
+/** The address part of a place: every line but the city one. */
+function streetOf(destination: string): string {
+  const lines = destination.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const street = cityOf(destination) === null ? lines : lines.slice(0, -1);
+  return street.join(" ").replace(/\s+/g, " ");
+}
+
+const NO_CITY = "Sin ciudad";
+const cityValue = (destination: string) => `ciudad:${normalizeAddress(cityOf(destination) ?? "")}`;
+const placeValue = (destination: string) => `lugar:${normalizeAddress(destination)}`;
+
+export interface PlaceGroup {
+  /** The city name, or "Sin ciudad". */
+  city: string;
+  /** The filter value that keeps the whole city. */
+  value: string;
+  places: Array<{ label: string; value: string }>;
+}
+
+/**
+ * The places of the requests grouped by city for the place filter: cities sorted, the places without a
+ * city last; each place once (case, accents and spaces ignored), sorted by its address.
+ */
+export function placeGroups(turns: ReadonlyArray<{ destination: string }>): PlaceGroup[] {
+  const groups = new Map<string, PlaceGroup>();
+  const seen = new Set<string>();
+  for (const { destination } of turns) {
+    const value = placeValue(destination);
+    if (value === "lugar:" || seen.has(value)) continue;
+    seen.add(value);
+    const key = cityValue(destination);
+    const group = groups.get(key) ?? { city: cityOf(destination) ?? NO_CITY, value: key, places: [] };
+    group.places.push({ label: streetOf(destination), value });
+    groups.set(key, group);
+  }
+  const sorted = [...groups.values()].sort((a, b) => Number(a.value === "ciudad:") - Number(b.value === "ciudad:") || a.city.localeCompare(b.city, "es"));
+  for (const group of sorted) group.places.sort((a, b) => a.label.localeCompare(b.label, "es"));
+  return sorted;
+}
+
+/** The requests of a city ("ciudad:…") or of one place ("lugar:…"); all of them for {@link ALL_PLACES}. */
+export function filterByPlace<T extends { destination: string }>(turns: readonly T[], value: string): T[] {
+  if (value === ALL_PLACES) return [...turns];
+  if (value.startsWith("ciudad:")) return turns.filter((t) => cityValue(t.destination) === value);
+  return turns.filter((t) => placeValue(t.destination) === value);
+}
+
+/** The text of the range button: "Hoy", "2 dic" or "28 nov – 4 dic". */
+export function rangeLabel(range: { from: string; to: string }, today: string): string {
+  if (range.from === range.to) return range.from === today ? "Hoy" : formatShortDate(range.from);
+  return `${formatShortDate(range.from)} – ${formatShortDate(range.to)}`;
+}
+
+export type JornadaTone = WindowStatus | "none";
+
+/**
+ * The jornada status block: a short state ("Abierta") and, under it, which day and its hours
+ * ("Hoy · 06:00 – 18:00"). `dayLabel` is "Hoy" or a short date.
+ */
+export function jornadaSummary(
+  status: WindowStatus | null,
+  day: { opensAt: Date; closesAt: Date } | null,
+  dayLabel: string,
+): { tone: JornadaTone; title: string; detail: string } {
+  if (!status || !day) return { tone: "none", title: "Sin jornada", detail: `${dayLabel} · sin horario definido` };
+  const hours = `${formatBogotaTime(day.opensAt)} – ${formatBogotaTime(day.closesAt)}`;
+  if (status === "pending") return { tone: "pending", title: "Por abrir", detail: `${dayLabel} · abre a las ${formatBogotaTime(day.opensAt)}` };
+  return { tone: status, title: status === "open" ? "Abierta" : "Cerrada", detail: `${dayLabel} · ${hours}` };
+}
+
+/** Tons typed in the weight filter ("4,5" or "4.5"); null when empty, not a number or negative. */
+export function parseTonsBound(raw: string): number | null {
+  const text = raw.trim().replace(",", ".");
+  if (text === "") return null;
+  const value = Number(text);
+  return Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+export interface WeightBounds {
+  min: number | null;
+  max: number | null;
+}
+
+/** The requests whose weight is within the bounds (both included); a request without weight only passes with no bounds. */
+export function filterByWeight<T extends { weightTons: number | null }>(turns: readonly T[], { min, max }: WeightBounds): T[] {
+  if (min === null && max === null) return [...turns];
+  return turns.filter((t) => t.weightTons !== null && (min === null || t.weightTons >= min) && (max === null || t.weightTons <= max));
 }

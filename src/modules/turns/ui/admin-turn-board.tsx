@@ -16,12 +16,29 @@ import { remissionText } from "./turn-cells";
 
 const ICONS = { assign: Truck, depart: Route, arrive: Flag } as const;
 
-/** The admin's day: status counters as filters, the table, and the side panel of the open request. */
-export function AdminTurnBoard({ turns, vehicles, addresses }: { turns: readonly TurnView[]; vehicles: ReadonlyArray<SuggestionVehicle>; addresses: readonly string[] }) {
+/**
+ * The admin's requests: status counters as filters, the table, and the side panel of the open request.
+ * `turns` are the ones shown (already filtered by place); `allTurns` every request of the range.
+ */
+export function AdminTurnBoard({
+  turns,
+  allTurns,
+  vehicles,
+  addresses,
+  showDate,
+}: {
+  turns: readonly TurnView[];
+  allTurns: readonly TurnView[];
+  vehicles: ReadonlyArray<SuggestionVehicle>;
+  addresses: readonly string[];
+  showDate: boolean;
+}) {
   const [filter, setFilter] = useState<TurnFilter>(DEFAULT_TURN_FILTER);
   const [selected, setSelected] = useState<{ id: number; panel: DetailPanel } | null>(null);
   // The panel reads the live request, so what a server action changed shows at once; a deleted one closes it.
-  const current = selected ? turns.find((t) => t.id === selected.id) : undefined;
+  const current = selected ? allTurns.find((t) => t.id === selected.id) : undefined;
+  // The assignment weighs the other requests of the same jornada only.
+  const sameDay = current ? allTurns.filter((t) => t.date === current.date) : [];
   const visible = filterTurns(turns, filter);
   const filterLabel = TURN_FILTERS.find((f) => f.key === filter)?.label.toLowerCase() ?? "";
 
@@ -29,15 +46,15 @@ export function AdminTurnBoard({ turns, vehicles, addresses }: { turns: readonly
     if (action === "assign") setSelected({ id: turn.id, panel: "assign" });
   }
 
-  if (turns.length === 0) return <TurnEmpty title="Aún no hay solicitudes" hint="Cuando se cree una solicitud para esta jornada aparecerá aquí." />;
+  if (turns.length === 0) return <TurnEmpty title="Aún no hay solicitudes" hint={showDate ? "No hay solicitudes en estas fechas." : "Cuando se cree una solicitud para esta jornada aparecerá aquí."} />;
 
   return (
-    <section aria-label="Solicitudes del día" className="space-y-3">
+    <section aria-label="Solicitudes" className="space-y-3">
       <StatusCounters turns={turns} value={filter} onChange={setFilter} />
       {visible.length === 0 ? (
         <TurnEmpty
           title={`No hay solicitudes ${filterLabel}`}
-          hint="Prueba con otro filtro para ver el resto del día."
+          hint="Prueba con otro filtro para ver el resto."
           action={
             filter !== "todas" ? (
               <Button variant="outline" className={BTN} onClick={() => setFilter("todas")}>
@@ -50,6 +67,7 @@ export function AdminTurnBoard({ turns, vehicles, addresses }: { turns: readonly
         <TurnTable
           turns={visible}
           variant="admin"
+          showDate={showDate}
           onOpen={(turn) => setSelected({ id: turn.id, panel: null })}
           action={(turn) => {
             const action = nextAction(turn);
@@ -67,7 +85,7 @@ export function AdminTurnBoard({ turns, vehicles, addresses }: { turns: readonly
       )}
 
       <TurnSheet open={current !== undefined} onOpenChange={(open) => !open && setSelected(null)} variant="drawer" title="Solicitud" description={current ? `${remissionText(current)} · ${current.destination}` : undefined}>
-        {current && selected && <TurnDetailPanel key={`${current.id}-${selected.panel}`} turn={current} turns={turns} vehicles={vehicles} addresses={addresses} initialPanel={selected.panel} onClose={() => setSelected(null)} />}
+        {current && selected && <TurnDetailPanel key={`${current.id}-${selected.panel}`} turn={current} turns={sameDay} vehicles={vehicles} addresses={addresses} initialPanel={selected.panel} onClose={() => setSelected(null)} />}
       </TurnSheet>
     </section>
   );

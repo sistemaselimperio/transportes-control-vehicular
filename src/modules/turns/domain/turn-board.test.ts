@@ -142,3 +142,9 @@ describe("buildTurnBoard", () => {
     expect(b.turns[0].isOwn).toBe(false);
   });
 });
+
+describe("buildTurnBoard date", () => {
+  it("stamps every request with the date of its jornada", () => {
+    expect(board(admin, [turn(1, "e1")]).turns[0].date).toBe("2026-11-27");
+  });
+});

@@ -18,7 +18,7 @@ import { useTurnAction } from "./use-turn-action";
 type Dialog = { kind: "file" | "edit"; id: number } | null;
 
 /** The enturner's day: every request, hers highlighted, a switch to see only hers and a menu on her own rows. */
-export function EnturnerTurnBoard({ turns, addresses }: { turns: readonly TurnView[]; addresses: readonly string[] }) {
+export function EnturnerTurnBoard({ turns, addresses, showDate }: { turns: readonly TurnView[]; addresses: readonly string[]; showDate: boolean }) {
   const [onlyMine, setOnlyMine] = useState(false);
   const [dialog, setDialog] = useState<Dialog>(null);
   const { run } = useTurnAction();
@@ -34,7 +34,7 @@ export function EnturnerTurnBoard({ turns, addresses }: { turns: readonly TurnVi
   }
 
   return (
-    <section aria-label="Solicitudes del día" className="space-y-3">
+    <section aria-label="Solicitudes" className="space-y-3">
       <label className="inline-flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-medium md:min-h-9">
         <Switch.Root checked={onlyMine} onCheckedChange={setOnlyMine} className="relative inline-flex h-6 w-10 shrink-0 cursor-pointer items-center rounded-full bg-input p-0.5 outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 data-checked:bg-primary motion-reduce:transition-none">
           <Switch.Thumb className="block size-5 rounded-full bg-background shadow-sm transition-transform data-checked:translate-x-4 motion-reduce:transition-none" />
@@ -43,11 +43,12 @@ export function EnturnerTurnBoard({ turns, addresses }: { turns: readonly TurnVi
       </label>
 
       {visible.length === 0 ? (
-        <TurnEmpty title={onlyMine ? "No has hecho solicitudes" : "Aún no hay solicitudes"} hint={onlyMine ? "Apaga el filtro para ver todas las del día." : "Cuando se cree una solicitud para esta jornada aparecerá aquí."} />
+        <TurnEmpty title={onlyMine ? "No has hecho solicitudes" : "Aún no hay solicitudes"} hint={onlyMine ? "Apaga el filtro para ver todas." : showDate ? "No hay solicitudes en estas fechas." : "Cuando se cree una solicitud para esta jornada aparecerá aquí."} />
       ) : (
         <TurnTable
           turns={visible}
           variant="enturner"
+          showDate={showDate}
           action={(turn) => {
             const items = menuItems(turn);
             return items.length > 0 ? <ActionMenu label={`Acciones de la solicitud ${remissionText(turn)} · ${turn.destination}`} items={items} /> : null;

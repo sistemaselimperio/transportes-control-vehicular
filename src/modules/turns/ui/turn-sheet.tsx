@@ -16,6 +16,7 @@ export function TurnSheet({
   title,
   description,
   variant,
+  size = "default",
   children,
 }: {
   open: boolean;
@@ -23,6 +24,8 @@ export function TurnSheet({
   title: string;
   description?: string;
   variant: "drawer" | "dialog";
+  /** `sm`: a narrow dialog for a couple of fields. */
+  size?: "default" | "sm";
   children: ReactNode;
 }) {
   return (
@@ -35,7 +38,7 @@ export function TurnSheet({
             "inset-0 data-ending-style:opacity-0 data-starting-style:opacity-0",
             variant === "drawer"
               ? "md:inset-y-0 md:right-0 md:left-auto md:w-[min(40rem,100vw)] md:rounded-l-2xl md:border-l md:data-ending-style:translate-x-full md:data-ending-style:opacity-100 md:data-starting-style:translate-x-full md:data-starting-style:opacity-100"
-              : "md:inset-auto md:top-1/2 md:left-1/2 md:max-h-[92dvh] md:w-[min(48rem,95vw)] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-2xl md:border",
+              : `md:inset-auto md:top-1/2 md:left-1/2 md:max-h-[92dvh] ${size === "sm" ? "md:w-[min(26rem,95vw)]" : "md:w-[min(48rem,95vw)]"} md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-2xl md:border`,
           )}
         >
           <header className="flex items-start justify-between gap-3 border-b px-4 py-3 md:px-5">

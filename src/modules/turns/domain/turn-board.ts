@@ -51,6 +51,8 @@ export interface TurnRow {
 }
 
 export interface TurnView extends TurnRow {
+  /** The date of the request's jornada: the table spans several days. */
+  date: IsoDate;
   canEdit: boolean;
   canCancel: boolean;
   canDelete: boolean;
@@ -110,6 +112,8 @@ export function buildTurnBoard(input: {
   const turns = ordered.map(
     (turn): TurnView => ({
       ...turn,
+      // A request only exists inside a jornada, so `day` is set whenever there are turns.
+      date: day?.date ?? "",
       canEdit: day !== null && canEditTurn(actor, turn, day, now),
       canCancel: day !== null && canCancelTurn(actor, turn, day, now),
       canDelete: canDeleteTurn(actor),

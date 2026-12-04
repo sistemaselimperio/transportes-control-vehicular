@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { formatShortDate } from "@/modules/shared/domain/dates";
 import type { TurnView } from "../domain/turn-board";
 import { OwnMarker, PlateOrDash, remissionText, WeightText, WhoText } from "./turn-cells";
 import { TurnStatusBadge } from "./turn-status-badge";
@@ -12,18 +13,21 @@ const OWN_ROW = "bg-brand-soft/40";
  * The requests of the day. From `md` a real table with column headers; on phones compact stacked rows of
  * two lines separated by dividers (no cards). The admin variant adds duration and trip times and opens a
  * request on click; the enturner variant highlights her own rows. `action` is the last cell of each row.
+ * `showDate` adds the date of each request, for a range of several days.
  */
 export function TurnTable({
   turns,
   variant,
   onOpen,
   action,
+  showDate = false,
 }: {
   turns: readonly TurnView[];
   variant: "admin" | "enturner";
   /** Admin: the row opens the request panel. */
   onOpen?: (turn: TurnView) => void;
   action?: (turn: TurnView) => ReactNode;
+  showDate?: boolean;
 }) {
   const admin = variant === "admin";
   const own = (turn: TurnView) => !admin && turn.isOwn;
@@ -32,18 +36,18 @@ export function TurnTable({
 
   return (
     <>
-      <ul aria-label="Solicitudes del día" className="divide-y rounded-xl border bg-card md:hidden">
+      <ul aria-label="Solicitudes" className="divide-y rounded-xl border bg-card md:hidden">
         {turns.map((turn) => (
           <li key={turn.id} className={cn("flex items-center gap-2 pr-2", own(turn) && OWN_ROW)}>
             <div className="min-w-0 flex-1">
               {/* The text area is the control that opens the panel; without one the row is plain text. */}
               {onOpen ? (
                 <button type="button" onClick={() => open(turn)} aria-label={`Abrir ${rowLabel(turn)}`} className="block min-h-14 w-full space-y-1 px-3 py-2.5 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset">
-                  <MobileLines turn={turn} marker={!admin} />
+                  <MobileLines turn={turn} marker={!admin} showDate={showDate} />
                 </button>
               ) : (
                 <div className="min-h-14 space-y-1 px-3 py-2.5">
-                  <MobileLines turn={turn} marker={!admin} />
+                  <MobileLines turn={turn} marker={!admin} showDate={showDate} />
                 </div>
               )}
             </div>
@@ -54,9 +58,10 @@ export function TurnTable({
 
       <div className="hidden overflow-x-auto rounded-xl border bg-card md:block">
         <table className="w-full text-sm">
-          <caption className="sr-only">Solicitudes del día</caption>
+          <caption className="sr-only">Solicitudes</caption>
           <thead className="border-b bg-muted/50">
             <tr>
+              {showDate && <th scope="col" className={TH}>Fecha</th>}
               <th scope="col" className={TH}>Remisión</th>
               <th scope="col" className={TH}>Lugar</th>
               <th scope="col" className={TH}>Peso</th>
@@ -71,6 +76,7 @@ export function TurnTable({
           <tbody className="divide-y">
             {turns.map((turn) => (
               <tr key={turn.id} onClick={onOpen ? () => open(turn) : undefined} className={cn(onOpen && "cursor-pointer hover:bg-muted/50", own(turn) && OWN_ROW)}>
+                {showDate && <td className={cn(TD, "whitespace-nowrap text-muted-foreground")}>{formatShortDate(turn.date)}</td>}
                 <td className={cn(TD, "whitespace-nowrap font-semibold")}>
                   {onOpen ? (
                     <button type="button" onClick={(e) => { e.stopPropagation(); open(turn); }} aria-label={`Abrir ${rowLabel(turn)}`} className="rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
@@ -100,10 +106,11 @@ export function TurnTable({
   );
 }
 
-function MobileLines({ turn, marker }: { turn: TurnView; marker: boolean }) {
+function MobileLines({ turn, marker, showDate }: { turn: TurnView; marker: boolean; showDate: boolean }) {
   return (
     <>
       <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+        {showDate && <span className="text-muted-foreground">{formatShortDate(turn.date)}</span>}
         <span className="font-semibold">{remissionText(turn)}</span>
         {marker && turn.isOwn && <OwnMarker />}
         <span className="ml-auto"><TurnStatusBadge status={turn.status} /></span>

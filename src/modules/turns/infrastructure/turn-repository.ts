@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNotNull, ne, notInArray } from "drizzle-orm";
+import { and, asc, between, desc, eq, inArray, isNotNull, ne, notInArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { isInternalClass } from "@/modules/vehicles/domain/internal-classes";
 import type { IsoDate } from "@/modules/shared/domain/dates";
@@ -168,10 +168,21 @@ export async function loadDayByDate(date: IsoDate): Promise<TurnDayRow | null> {
   return turnRepository.findDayByDate(date);
 }
 
-/** The requests of a jornada that were not cancelled, with the plate (when assigned) and who made them, by needed hour. */
-export async function loadTurnRows(turnDayId: number): Promise<TurnRow[]> {
+/** The jornadas from `from` to `to`, both included, by date. */
+export async function loadDaysBetween(from: IsoDate, to: IsoDate): Promise<TurnDayRow[]> {
+  return db.select(dayColumns).from(turnDays).where(between(turnDays.date, from, to)).orderBy(asc(turnDays.date));
+}
+
+/**
+ * The requests of several jornadas that were not cancelled, with the plate (when assigned) and who made
+ * them, by needed hour, grouped by jornada id.
+ */
+export async function loadTurnRowsByDay(turnDayIds: readonly number[]): Promise<Map<number, TurnRow[]>> {
+  const byDay = new Map<number, TurnRow[]>();
+  if (turnDayIds.length === 0) return byDay;
   const rows = await db
     .select({
+      turnDayId: turns.turnDayId,
       id: turns.id,
       status: turns.status,
       vehicleId: turns.vehicleId,
@@ -194,9 +205,14 @@ export async function loadTurnRows(turnDayId: number): Promise<TurnRow[]> {
     .from(turns)
     .leftJoin(vehicles, eq(vehicles.id, turns.vehicleId))
     .leftJoin(user, eq(user.id, turns.createdBy))
-    .where(and(eq(turns.turnDayId, turnDayId), activeTurn))
+    .where(and(inArray(turns.turnDayId, [...turnDayIds]), activeTurn))
     .orderBy(asc(turns.neededAt), asc(turns.createdAt), asc(turns.id));
-  return rows.map(({ filePath, status, ...row }) => ({ ...row, status: status as TurnStatus, hasFile: filePath !== null }));
+  for (const { turnDayId, filePath, status, ...row } of rows) {
+    const list = byDay.get(turnDayId) ?? [];
+    list.push({ ...row, status: status as TurnStatus, hasFile: filePath !== null });
+    byDay.set(turnDayId, list);
+  }
+  return byDay;
 }
 
 /** An active vehicle an admin can assign, with its capacity in tons (null when unknown). */
