@@ -4,6 +4,7 @@ import { Flag, Route, Truck } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { SuggestionVehicle } from "../domain/assignment-suggestions";
+import type { CompanyPointRow } from "../domain/company-point";
 import type { TurnView } from "../domain/turn-board";
 import type { CatalogClient } from "./stop-draft";
 import { StatusCounters } from "./status-counters";
@@ -27,6 +28,7 @@ export function AdminTurnBoard({
   vehicles,
   addresses,
   clients,
+  points,
   showDate,
 }: {
   turns: readonly TurnView[];
@@ -34,6 +36,7 @@ export function AdminTurnBoard({
   vehicles: ReadonlyArray<SuggestionVehicle>;
   addresses: readonly string[];
   clients: readonly CatalogClient[];
+  points: readonly CompanyPointRow[];
   showDate: boolean;
 }) {
   const [filter, setFilter] = useState<TurnFilter>(DEFAULT_TURN_FILTER);
@@ -88,7 +91,7 @@ export function AdminTurnBoard({
       )}
 
       <TurnSheet open={current !== undefined} onOpenChange={(open) => !open && setSelected(null)} variant="drawer" title="Solicitud" description={current ? `${remissionText(current)} · ${current.destination}` : undefined}>
-        {current && selected && <TurnDetailPanel key={`${current.id}-${selected.panel}`} turn={current} turns={sameDay} vehicles={vehicles} addresses={addresses} clients={clients} initialPanel={selected.panel} onClose={() => setSelected(null)} />}
+        {current && selected && <TurnDetailPanel key={`${current.id}-${selected.panel}`} turn={current} turns={sameDay} vehicles={vehicles} addresses={addresses} clients={clients} points={points} initialPanel={selected.panel} onClose={() => setSelected(null)} />}
       </TurnSheet>
     </section>
   );

@@ -233,6 +233,19 @@ export function requiresClientLocation(flag: unknown): boolean {
   return flag === true;
 }
 
+/**
+ * A user whose turn requests must name, for every stop, a company point (punto de la empresa) instead of
+ * an address or a finca. Closed for anything but `true`.
+ */
+export function requiresCompanyPoint(flag: unknown): boolean {
+  return flag === true;
+}
+
+/** Sees and edits the company points page: administers the turns or has to pick a point on every stop. */
+export function canManageCompanyPoints(adminFlag: unknown, requiresPointFlag: unknown): boolean {
+  return canAdminTurns(adminFlag) || requiresCompanyPoint(requiresPointFlag);
+}
+
 /** Sees the enturnamientos page: administers them or enturns. */
 export function canUseTurns(adminFlag: unknown, enturnFlag: unknown): boolean {
   return canAdminTurns(adminFlag) || canEnturn(enturnFlag);

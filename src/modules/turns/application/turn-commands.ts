@@ -2,12 +2,14 @@
  * Commands of the enturnamientos. Rules live in the domain; this layer re-checks permission and window
  * against the stored jornada on every call (the UI hides controls, it never decides) and talks to the ports.
  * A turn is a request: one vehicle with N ordered stops (each with its remission, place and weight) and a
- * needed hour; an admin assigns the vehicle later and marks the trip steps.
+ * needed hour; an admin assigns the vehicle later and marks the trip steps. A stop names its place with a
+ * typed address, a finca of the clients catalog or a company point.
  */
 import { ForbiddenError } from "@/lib/permissions";
 import { isGoogleMapsLink } from "@/modules/clients/domain/maps-link";
 import type { IsoDate } from "@/modules/shared/domain/dates";
 import { assignmentWarnings, busyUntil } from "../domain/assignment-suggestions";
+import { isUuid } from "../domain/company-point";
 import { estimateDurationMinutes, type TripRecord } from "../domain/duration-estimate";
 import { kgToTons, MAX_WEIGHT_KG, normalizeRemissionNumber } from "../domain/remission";
 import { isTurnFilePath } from "../domain/turn-files";
@@ -47,6 +49,8 @@ export interface TurnStopRecord {
   weightTons: number | null;
   filePath: string | null;
   clientLocationId: number | null;
+  /** The company point (`company_points.id`) the stop is linked to. */
+  companyPointId: number | null;
   cancelledAt: Date | null;
   cancelledBy: string | null;
 }
@@ -79,6 +83,8 @@ export interface TurnRecord {
   createdByName: string | null;
   /** The creator must link every stop to a finca of the clients catalog. */
   creatorRequiresClientLocation: boolean;
+  /** The creator must link every stop to a company point. */
+  creatorRequiresCompanyPoint: boolean;
 }
 
 /** The values of a stop once cleaned and checked. */
@@ -89,6 +95,7 @@ export interface StopValues {
   weightTons: number;
   filePath: string | null;
   clientLocationId: number | null;
+  companyPointId: number | null;
 }
 
 export interface NewStop extends StopValues {
@@ -142,6 +149,13 @@ export interface TurnPorts {
   findVehicle(id: number): Promise<{ id: number; status: string; capacity: number | null } | null>;
   /** Which of these fincas of the clients catalog still exist. */
   findExistingLocationIds(ids: readonly number[]): Promise<number[]>;
+  /** Which of these company points (rows of `company_points`) still exist. */
+  findExistingPointIds(ids: readonly number[]): Promise<number[]>;
+  /**
+   * The `company_points` id of an active public punto, creating its row the first time; null when the punto
+   * does not exist or is not active any more.
+   */
+  ensurePointForPunto(puntoId: string, createdBy: string): Promise<number | null>;
   /** The requests of the jornada that were not cancelled. */
   listActiveTurns(turnDayId: number): Promise<TurnRecord[]>;
   /** A request that was not cancelled; null when it does not exist or was cancelled. */
@@ -193,6 +207,10 @@ export interface StopInput {
   filePath: string | null;
   /** The finca of the clients catalog; required when the creator requires it. */
   clientLocationId?: number | null;
+  /** The company point (`company_points.id`); an own point, or a public one that already has its row. */
+  companyPointId?: number | null;
+  /** The uuid of an active public punto; its `company_points` row is created on demand. */
+  puntoId?: string | null;
 }
 
 /**
@@ -209,6 +227,15 @@ const TEXT_MAX = 500;
 const MAPS_URL_MAX = 2000;
 const CHANGED = "La solicitud cambió mientras la editabas. Recarga la página.";
 const CATALOG_REQUIRED = "Cada parada necesita un cliente y una finca del catálogo.";
+const POINT_REQUIRED = "Cada parada necesita un punto de la empresa.";
+const POINT_GONE = "El punto ya no existe. Elige otro.";
+const ONE_LINK = "Una parada solo puede tener una finca o un punto.";
+
+/** What decides, for the creator of a request, how every stop names its place. */
+interface PlaceRules {
+  requireLocation: boolean;
+  requirePoint: boolean;
+}
 
 /** The request fields cleaned and checked; the needed hour (optional) is read as Bogotá wall-clock on the jornada's date. */
 function requestFields(input: RequestInput, day: TurnDayRecord): TurnFields {
@@ -219,14 +246,33 @@ function requestFields(input: RequestInput, day: TurnDayRecord): TurnFields {
   return { notes: notes === "" ? null : notes, neededAt: neededTime === "" ? null : bogotaInstant(day.date, neededTime) };
 }
 
-/** One stop's own fields cleaned and checked; `locationOk` says whether its finca exists in the catalog. */
-function stopValues(input: StopInput, requireLocation: boolean, existing: ReadonlySet<number>): StopValues {
+/** The stop's values, plus the public punto still to resolve into a company point once everything else checks out. */
+interface CheckedStop {
+  values: StopValues;
+  puntoId: string | null;
+}
+
+/**
+ * One stop's own fields cleaned and checked: the finca and the point must exist, a stop links at most one of
+ * them, and a user that requires a point (or a finca) must pick it.
+ */
+function stopValues(input: StopInput, rules: PlaceRules, existingLocations: ReadonlySet<number>, existingPoints: ReadonlySet<number>): CheckedStop {
   const clientLocationId = input.clientLocationId ?? null;
-  if (clientLocationId === null && requireLocation) throw new TurnError(CATALOG_REQUIRED);
-  if (clientLocationId !== null && !existing.has(clientLocationId)) throw new TurnError("La finca ya no existe. Elige otra del catálogo.");
-  // A stop linked to a finca keeps no address of its own: the catalog is the only source.
+  const companyPointId = input.companyPointId ?? null;
+  const puntoId = companyPointId === null ? (input.puntoId ?? null) : null;
+  const hasPoint = companyPointId !== null || puntoId !== null;
+  if (hasPoint && clientLocationId !== null) throw new TurnError(ONE_LINK);
+  if (rules.requirePoint) {
+    if (!hasPoint) throw new TurnError(POINT_REQUIRED);
+  } else if (clientLocationId === null && rules.requireLocation) {
+    throw new TurnError(CATALOG_REQUIRED);
+  }
+  if (clientLocationId !== null && !existingLocations.has(clientLocationId)) throw new TurnError("La finca ya no existe. Elige otra del catálogo.");
+  if (companyPointId !== null && !existingPoints.has(companyPointId)) throw new TurnError(POINT_GONE);
+  if (puntoId !== null && !isUuid(puntoId)) throw new TurnError(POINT_GONE);
+  // A stop linked to a finca or a point keeps no address of its own: the catalog is the only source.
   let destination: string | null = null;
-  if (clientLocationId === null) {
+  if (clientLocationId === null && !hasPoint) {
     destination = (input.destination ?? "").trim();
     if (destination === "") throw new TurnError("El lugar es obligatorio.");
     if (destination.length > TEXT_MAX) throw new TurnError("El lugar es demasiado largo.");
@@ -242,7 +288,10 @@ function stopValues(input: StopInput, requireLocation: boolean, existing: Readon
   const link = (input.mapsUrl ?? "").trim();
   if (link !== "" && (link.length > MAPS_URL_MAX || !isGoogleMapsLink(link))) throw new TurnError("El enlace de Google Maps no es válido.");
   if (input.filePath !== null && !isTurnFilePath(input.filePath)) throw new TurnError("El archivo de la remisión no es válido.");
-  return { remissionNumber, destination, mapsUrl: link === "" ? null : link, weightTons: kgToTons(input.weightKg), filePath: input.filePath, clientLocationId };
+  return {
+    values: { remissionNumber, destination, mapsUrl: link === "" ? null : link, weightTons: kgToTons(input.weightKg), filePath: input.filePath, clientLocationId, companyPointId },
+    puntoId,
+  };
 }
 
 /** The saved stop as an edit leaves it when nothing about it changes. */
@@ -256,6 +305,7 @@ const unchangedWrite = (s: TurnStopRecord): StopWrite => ({
   weightTons: s.weightTons,
   filePath: s.filePath,
   clientLocationId: s.clientLocationId,
+  companyPointId: s.companyPointId,
   cancelledAt: s.cancelledAt,
   cancelledBy: s.cancelledBy,
 });
@@ -302,18 +352,32 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
 
   /**
    * The stops of a request cleaned and checked, in order: at least one and at most a route allows, each with a
-   * finca of the catalog when `requireLocation`, no remission number twice and none held by another request.
+   * finca of the catalog or a company point when the creator requires it, no remission number twice and none
+   * held by another request. A public punto picked on a stop gets its `company_points` row only after all of
+   * that holds; `actorId` is recorded as its creator.
    */
-  async function checkedStops(inputs: readonly StopInput[], requireLocation: boolean, exceptTurnId: number | null): Promise<StopValues[]> {
+  async function checkedStops(inputs: readonly StopInput[], rules: PlaceRules, exceptTurnId: number | null, actorId: string): Promise<StopValues[]> {
     if (inputs.length === 0) throw new TurnError("Agrega al menos una parada.");
     if (inputs.length > MAX_STOPS) throw new TurnError(`Una solicitud admite hasta ${MAX_STOPS} paradas.`);
-    const ids = [...new Set(inputs.flatMap((s) => s.clientLocationId ?? []))];
-    const existing = new Set(ids.length > 0 ? await ports.findExistingLocationIds(ids) : []);
-    const values = inputs.map((input) => stopValues(input, requireLocation, existing));
-    const numbers = values.flatMap((v) => v.remissionNumber ?? []);
+    const locationIds = [...new Set(inputs.flatMap((s) => s.clientLocationId ?? []))];
+    const existingLocations = new Set(locationIds.length > 0 ? await ports.findExistingLocationIds(locationIds) : []);
+    const pointIds = [...new Set(inputs.flatMap((s) => s.companyPointId ?? []))];
+    const existingPoints = new Set(pointIds.length > 0 ? await ports.findExistingPointIds(pointIds) : []);
+    const checked = inputs.map((input) => stopValues(input, rules, existingLocations, existingPoints));
+    const numbers = checked.flatMap((c) => c.values.remissionNumber ?? []);
     const repeated = numbers.find((n, i) => numbers.indexOf(n) !== i);
     if (repeated) throw new TurnError(`La remisión ${repeated} está repetida en la solicitud.`);
     for (const number of numbers) await assertRemissionFree(number, exceptTurnId);
+    const values: StopValues[] = [];
+    for (const { values: stop, puntoId } of checked) {
+      if (puntoId === null) {
+        values.push(stop);
+        continue;
+      }
+      const companyPointId = await ports.ensurePointForPunto(puntoId, actorId);
+      if (companyPointId === null) throw new TurnError(POINT_GONE);
+      values.push({ ...stop, companyPointId });
+    }
     return values;
   }
 
@@ -354,7 +418,7 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
         );
       }
       const fields = requestFields(input, day);
-      const values = await checkedStops(input.stops, actor.requiresClientLocation, null);
+      const values = await checkedStops(input.stops, { requireLocation: actor.requiresClientLocation, requirePoint: actor.requiresCompanyPoint }, null, actor.userId);
       await ports.insertTurn({ turnDayId: day.id, ...fields, createdBy: actor.userId, stops: values.map((v, i) => ({ position: i + 1, ...v })) });
     },
 
@@ -399,7 +463,8 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
         cancellation = { ...next, cancelledAt: now, cancelledBy: actor.userId };
       }
       const kept = live.map((e) => ({ ...e, filePath: e.filePath === undefined ? (e.id === null ? null : (saved.get(e.id)?.filePath ?? null)) : e.filePath }));
-      const values = live.length === 0 ? [] : await checkedStops(kept, turn.creatorRequiresClientLocation, turn.id);
+      const rules = { requireLocation: turn.creatorRequiresClientLocation, requirePoint: turn.creatorRequiresCompanyPoint };
+      const values = live.length === 0 ? [] : await checkedStops(kept, rules, turn.id, actor.userId);
 
       let next = 0;
       const writes: StopWrite[] = [];

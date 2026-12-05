@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { routeUrl, stopMapsUrl } from "./stop-routes";
+import type { StopPoint } from "./company-point";
 import type { StopLocation, StopRow } from "./turn-stops";
 
 const LOCATION: StopLocation = {
@@ -8,6 +9,15 @@ const LOCATION: StopLocation = {
   locationId: 9,
   locationName: "Finca La Y",
   address: "Vereda Cucaita",
+  mapsUrl: null,
+  latitude: null,
+  longitude: null,
+};
+
+const POINT: StopPoint = {
+  pointId: 4,
+  label: "CUB — Cucaita",
+  address: "Km 3 vía Cucaita",
   mapsUrl: null,
   latitude: null,
   longitude: null,
@@ -23,6 +33,7 @@ const stop = (id: number, over: Partial<StopRow> = {}): StopRow => ({
   weightTons: 2,
   hasFile: false,
   location: null,
+  point: null,
   ...over,
 });
 
@@ -53,6 +64,20 @@ describe("stopMapsUrl", () => {
   });
 });
 
+describe("stopMapsUrl of a company point", () => {
+  const atPoint = (over: Partial<StopPoint> = {}) => stop(1, { destination: null, point: { ...POINT, ...over } });
+  it("prefers the pasted link of the point", () => {
+    expect(stopMapsUrl(atPoint({ mapsUrl: "https://maps.app.goo.gl/punto", latitude: 5.5, longitude: -73.3 }))).toBe("https://maps.app.goo.gl/punto");
+  });
+  it("then its coordinates", () => {
+    expect(stopMapsUrl(atPoint({ latitude: 5.5353, longitude: -73.3678 }))).toBe("https://www.google.com/maps/search/?api=1&query=5.5353,-73.3678");
+  });
+  it("then a search by its address, and by its label without one", () => {
+    expect(stopMapsUrl(atPoint())).toBe(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent("Km 3 vía Cucaita")}`);
+    expect(stopMapsUrl(atPoint({ address: null }))).toBe(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent("CUB — Cucaita")}`);
+  });
+});
+
 describe("routeUrl", () => {
   const ORIGIN = "Chiquinquirá, Boyacá";
   const params = (url: string) => new URL(url).searchParams;
@@ -74,6 +99,11 @@ describe("routeUrl", () => {
     const withAddress = stop(2, { destination: null, location: LOCATION });
     const typed = stop(3, { destination: "CR 9A 7 56\nChiquinquirá - Boyacá" });
     expect(params(routeUrl([withCoords, withAddress, typed])!).get("waypoints")).toBe("5.5353,-73.3678|Vereda Cucaita|CR 9A 7 56, Chiquinquirá - Boyacá");
+  });
+  it("uses lat,lng for a point with coordinates and its address otherwise", () => {
+    const withCoords = stop(1, { destination: null, point: { ...POINT, latitude: 5.5353, longitude: -73.3678 } });
+    const withAddress = stop(2, { destination: null, point: POINT });
+    expect(params(routeUrl([withCoords, withAddress])!).get("waypoints")).toBe("5.5353,-73.3678|Km 3 vía Cucaita");
   });
   it("skips stops with no place and is null when there is none left", () => {
     expect(params(routeUrl([stop(1, { destination: null }), stop(2)])!).get("waypoints")).toBe("Calle 2");

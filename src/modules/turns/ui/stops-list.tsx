@@ -16,7 +16,7 @@ const LINK =
   "inline-flex min-h-11 items-center gap-1.5 rounded-sm text-sm font-medium text-brand underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/70 md:min-h-0";
 
 /**
- * The stops of a request in order: position, client · finca or address, weight, remission, state, "Abrir en Maps"
+ * The stops of a request in order: position, company point (with its address), client · finca or address, weight, remission, state, "Abrir en Maps"
  * and the remission file of each. "Ver ruta" opens the whole route in Maps. Whoever may edit the request can
  * cancel a stop on its own (the last one cancels the request).
  */
@@ -52,6 +52,7 @@ export function StopsList({ turn, onFile }: { turn: TurnView; /** Opens the remi
                 </p>
                 <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-xs font-medium", cancelled ? "bg-destructive-soft text-destructive" : "bg-muted text-muted-foreground")}>{cancelled ? "Cancelada" : "Activa"}</span>
               </div>
+              {stop.point?.address && <p className="mt-0.5 text-xs break-words whitespace-pre-line text-muted-foreground">{stop.point.address}</p>}
               <p className="mt-0.5 text-xs text-muted-foreground">
                 <span className="num">{stop.weightTons === null ? "Sin peso" : formatCapacityTons(stop.weightTons)}</span>
                 {" · "}

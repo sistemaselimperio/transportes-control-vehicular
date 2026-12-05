@@ -2,7 +2,7 @@ import { headers } from "next/headers";
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
-import { canAssignDrivers, canDeleteVehicles, canDeliverOrders, canEditVehicleCapacity, canEditVehicles, canManageSection, canManageVehicleFiles, canTransferVehicles, canUseCoteroPayments, canUseDailyCash, canUseTurns, canUsePettyCash, canViewSection, ForbiddenError, homePath, parseRole, type Section } from "@/lib/permissions";
+import { canAssignDrivers, canDeleteVehicles, canDeliverOrders, canEditVehicleCapacity, canEditVehicles, canManageSection, canManageVehicleFiles, canTransferVehicles, canUseCoteroPayments, canUseDailyCash, canManageCompanyPoints, canUseTurns, canUsePettyCash, canViewSection, ForbiddenError, homePath, parseRole, type Section } from "@/lib/permissions";
 
 /** The session of this request, read once however many components ask. Reads headers: request time only. */
 export const getRequestSession = cache(async () => auth.api.getSession({ headers: await headers() }));
@@ -164,5 +164,24 @@ export async function requireTurnsAccess() {
   const session = await getRequestSession();
   if (!session) redirect("/login");
   if (!canUseTurns(session.user.canAdminTurns, session.user.canEnturn)) redirect(homePath(parseRole(session.user.role)));
+  return session;
+}
+
+/**
+ * Company-point reads and writes (the "Puntos" page of the enturnamientos): users who administer the turns or
+ * must pick a point on every stop. The flags are read from the stored session user on every call. Throws
+ * `ForbiddenError` otherwise.
+ */
+export async function requireCompanyPoints() {
+  const session = await requireSession();
+  if (!canManageCompanyPoints(session.user.canAdminTurns, session.user.requiresCompanyPoint)) throw new ForbiddenError();
+  return session;
+}
+
+/** For the company points page: sends a signed-out user to the login and anyone without access to its home. */
+export async function requireCompanyPointsAccess() {
+  const session = await getRequestSession();
+  if (!session) redirect("/login");
+  if (!canManageCompanyPoints(session.user.canAdminTurns, session.user.requiresCompanyPoint)) redirect(homePath(parseRole(session.user.role)));
   return session;
 }

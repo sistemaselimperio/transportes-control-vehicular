@@ -38,7 +38,7 @@ describe("enturnSchema", () => {
       turnDayId: 3,
       neededTime: "07:30",
       notes: null,
-      stops: [{ remissionNumber: null, destination: "Finca La Esperanza", mapsUrl: null, weightKg: 4200, filePath: null, clientLocationId: null }],
+      stops: [{ remissionNumber: null, destination: "Finca La Esperanza", mapsUrl: null, weightKg: 4200, filePath: null, clientLocationId: null, companyPointId: null, puntoId: null }],
     });
   });
   it("takes several stops in order", () => {
@@ -95,6 +95,15 @@ describe("enturnSchema", () => {
     expect(enturnSchema.parse({ ...valid, stops: [{ ...stop, clientLocationId: null }] }).stops[0].clientLocationId).toBeNull();
     expect(enturnSchema.safeParse({ ...valid, stops: [{ ...stop, clientLocationId: 0 }] }).success).toBe(false);
   });
+  it("takes the company point as a positive id or the uuid of a public punto, null meaning none", () => {
+    const uuid = "11111111-1111-4111-8111-111111111111";
+    expect(enturnSchema.parse({ ...valid, stops: [{ ...stop, companyPointId: 4 }] }).stops[0]).toMatchObject({ companyPointId: 4, puntoId: null });
+    expect(enturnSchema.parse({ ...valid, stops: [{ ...stop, puntoId: uuid }] }).stops[0]).toMatchObject({ companyPointId: null, puntoId: uuid });
+    expect(enturnSchema.parse({ ...valid, stops: [{ ...stop, companyPointId: null, puntoId: null }] }).stops[0]).toMatchObject({ companyPointId: null, puntoId: null });
+    expect(enturnSchema.safeParse({ ...valid, stops: [{ ...stop, companyPointId: 0 }] }).success).toBe(false);
+    expect(enturnSchema.safeParse({ ...valid, stops: [{ ...stop, puntoId: "not-a-uuid" }] }).success).toBe(false);
+  });
+
   it("has no product field any more", () => {
     expect(enturnSchema.parse({ ...valid, product: "Cemento" })).not.toHaveProperty("product");
   });
@@ -108,8 +117,8 @@ describe("updateTurnSchema", () => {
       neededTime: "14:00",
       notes: null,
       stops: [
-        { id: 4, cancelled: false, remissionNumber: "RM3-7", destination: "Obra", mapsUrl: null, weightKg: 1500, filePath: undefined, clientLocationId: null },
-        { id: null, cancelled: true, remissionNumber: null, destination: "Nueva", mapsUrl: null, weightKg: 800, filePath: undefined, clientLocationId: null },
+        { id: 4, cancelled: false, remissionNumber: "RM3-7", destination: "Obra", mapsUrl: null, weightKg: 1500, filePath: undefined, clientLocationId: null, companyPointId: null, puntoId: null },
+        { id: null, cancelled: true, remissionNumber: null, destination: "Nueva", mapsUrl: null, weightKg: 800, filePath: undefined, clientLocationId: null, companyPointId: null, puntoId: null },
       ],
     });
     expect(updateTurnSchema.parse({ notes: " Portón ", stops: [stop] }).notes).toBe("Portón");

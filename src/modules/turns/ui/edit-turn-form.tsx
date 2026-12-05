@@ -9,6 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { updateTurnAction } from "../application/turn-actions";
 import { NOTES_MAX } from "../application/turn-schemas";
+import type { CompanyPointRow } from "../domain/company-point";
 import type { TurnView } from "../domain/turn-board";
 import { MAX_STOPS } from "../domain/turn-stops";
 import { formatBogotaTime } from "../domain/turn-window";
@@ -31,17 +32,19 @@ import { useTurnAction } from "./use-turn-action";
 /**
  * Inline form to change a request: the note and its stops. Stops are reordered by dragging the ⋮⋮ handle, edited,
  * added by hand, or cancelled; nothing is saved until "Guardar". The catalog is required when the user who made
- * the request must pick a client and finca for every stop. The remission file of a stop stays as it is.
+ * the request must pick a client and finca for every stop, a company point when she must pick one. The remission file of a stop stays as it is.
  */
 export function EditTurnForm({
   turn,
   addresses,
   clients,
+  points,
   onClose,
 }: {
   turn: TurnView;
   addresses: readonly string[];
   clients: readonly CatalogClient[];
+  points: readonly CompanyPointRow[];
   onClose: () => void;
 }) {
   const { run, pending } = useTurnAction();
@@ -52,11 +55,12 @@ export function EditTurnForm({
     [...turn.stops]
       .filter((s) => s.status === "activa")
       .sort((a, b) => a.position - b.position)
-      .map((s) => draftFromStop(`saved-${s.id}`, s)),
+      .map((s) => draftFromStop(`saved-${s.id}`, s, points)),
   );
   /** The stop whose fields are open. */
   const [openKey, setOpenKey] = useState<string | null>(null);
   const requireLocation = turn.creatorRequiresClientLocation;
+  const requirePoint = turn.creatorRequiresCompanyPoint;
   const live = drafts.filter((d) => !d.cancelled);
 
   function change(key: string, patch: Partial<StopDraft>) {
@@ -78,7 +82,7 @@ export function EditTurnForm({
 
   function submit() {
     for (const [index, draft] of live.entries()) {
-      const problem = stopDraftProblem(draft, requireLocation);
+      const problem = stopDraftProblem(draft, requireLocation, requirePoint);
       if (problem) {
         setOpenKey(draft.key);
         toast.error(`Parada ${index + 1}: ${problem}`);
@@ -112,10 +116,10 @@ export function EditTurnForm({
         </h3>
         <SortableStops
           items={drafts.filter((d) => !d.cancelled)}
-          label={(d) => stopCaption(d, clients).title}
+          label={(d) => stopCaption(d, clients, points).title}
           onReorder={(active, over) => setDrafts((list) => reorderDrafts(list, active, over))}
           renderItem={(draft, index) => {
-            const { title, detail } = stopCaption(draft, clients);
+            const { title, detail } = stopCaption(draft, clients, points);
             const open = openKey === draft.key;
             return (
               <div className="space-y-2">
@@ -138,7 +142,9 @@ export function EditTurnForm({
                     idPrefix={`${id}-${draft.key}`}
                     draft={draft}
                     requireLocation={requireLocation}
+                    requirePoint={requirePoint}
                     clients={clients}
+                    points={points}
                     addresses={addresses}
                     remissionCheck="idle"
                     remissionTaken={false}
@@ -158,7 +164,7 @@ export function EditTurnForm({
               .filter((d) => d.cancelled)
               .map((d) => (
                 <li key={d.key} className="flex items-center gap-2 rounded-lg border border-dashed bg-card px-3 py-1.5 text-sm">
-                  <span className="min-w-0 flex-1 truncate text-muted-foreground line-through">{stopCaption(d, clients).title}</span>
+                  <span className="min-w-0 flex-1 truncate text-muted-foreground line-through">{stopCaption(d, clients, points).title}</span>
                   <span className="text-xs text-destructive">Se cancela al guardar</span>
                   <Button type="button" variant="ghost" className={BTN} onClick={() => removeOrCancel(d)}>
                     <Undo2 aria-hidden />

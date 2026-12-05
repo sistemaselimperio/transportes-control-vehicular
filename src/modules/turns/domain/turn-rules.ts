@@ -17,6 +17,8 @@ export interface TurnActor {
   canEnturn: boolean;
   /** Every stop of her requests must pick a client and finca of the catalog. */
   requiresClientLocation: boolean;
+  /** Every stop of her requests must pick a company point. */
+  requiresCompanyPoint: boolean;
 }
 
 export interface TurnWindow {

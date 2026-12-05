@@ -10,12 +10,16 @@ export function remissionText(turn: TurnView): string {
   return turn.remissionNumber ?? turn.product ?? "Sin remisión";
 }
 
-/** The "Lugar" of a request: its first stop numbered and how many more follow ("1. Finca La Y" "+2 paradas"). */
-export function LugarText({ turn }: { turn: TurnView }) {
-  const { primary, extraLabel } = lugarSummary(turn.stops);
+/**
+ * The "Lugar" of a request: its first stop numbered and how many more follow ("1. Finca La Y" "+2 paradas").
+ * With `withAddress` a company point also shows its address under its label.
+ */
+export function LugarText({ turn, withAddress = false }: { turn: TurnView; withAddress?: boolean }) {
+  const { primary, secondary, extraLabel } = lugarSummary(turn.stops);
   return (
     <>
       <span className="whitespace-pre-line">{primary || turn.destination}</span>
+      {withAddress && secondary && <span className="mt-0.5 line-clamp-2 block text-xs whitespace-pre-line text-muted-foreground">{secondary}</span>}
       {extraLabel && <span className="ml-1.5 inline-block rounded-full bg-muted px-1.5 py-0.5 align-middle text-[0.7rem] leading-none font-semibold text-muted-foreground">{extraLabel}</span>}
     </>
   );

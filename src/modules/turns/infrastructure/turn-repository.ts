@@ -4,12 +4,15 @@ import { isInternalClass } from "@/modules/vehicles/domain/internal-classes";
 import type { IsoDate } from "@/modules/shared/domain/dates";
 import type { StopWrite, TurnPatch, TurnPorts, TurnRecord, TurnStopRecord } from "../application/turn-commands";
 import type { TripRecord } from "../domain/duration-estimate";
+import { pointLabel } from "../domain/company-point";
 import { distinctAddresses } from "../domain/remission";
 import type { TurnDayRow, TurnRow } from "../domain/turn-board";
 import type { TurnStatus } from "../domain/turn-status";
 import { summarizeStops, type StopRow, type StopStatus } from "../domain/turn-stops";
 
-const { turnDays, turns, turnStops, clientLocations, clients, vehicles, vehicleClasses, user } = schema;
+import { ensurePointForPunto, findExistingPointIds, loadPuntosByIds } from "./company-point-repository";
+
+const { turnDays, turns, turnStops, clientLocations, clients, companyPoints, vehicles, vehicleClasses, user } = schema;
 
 /** Everything but the cancelled requests. */
 const activeTurn = ne(turns.status, "cancelado");
@@ -43,10 +46,11 @@ const turnRecordColumns = {
   createdBy: turns.createdBy,
   createdByName: user.name,
   creatorRequiresClientLocation: user.requiresClientLocation,
+  creatorRequiresCompanyPoint: user.requiresCompanyPoint,
 };
 
-/** A stored stop with the finca (and client) it links to, when it does. */
-type StoredStop = TurnStopRecord & { hasFile: boolean; location: StopRow["location"] };
+/** A stored stop with the finca (and client) or the company point it links to, when it does. */
+type StoredStop = TurnStopRecord & { hasFile: boolean; location: StopRow["location"]; point: StopRow["point"] };
 
 const toStopRecord = (s: StoredStop): TurnStopRecord => ({
   id: s.id,
@@ -58,6 +62,7 @@ const toStopRecord = (s: StoredStop): TurnStopRecord => ({
   weightTons: s.weightTons,
   filePath: s.filePath,
   clientLocationId: s.clientLocationId,
+  companyPointId: s.companyPointId,
   cancelledAt: s.cancelledAt,
   cancelledBy: s.cancelledBy,
 });
@@ -72,6 +77,7 @@ const toStopRow = (s: StoredStop): StopRow => ({
   weightTons: s.weightTons,
   hasFile: s.hasFile,
   location: s.location,
+  point: s.point,
 });
 
 /** The stops of the requests, each list by position, with their catalog link read from the catalog. */
@@ -90,8 +96,16 @@ async function loadStops(turnIds: readonly number[]): Promise<Map<number, Stored
       weightTons: turnStops.weightTons,
       filePath: turnStops.filePath,
       clientLocationId: turnStops.clientLocationId,
+      companyPointId: turnStops.companyPointId,
       cancelledAt: turnStops.cancelledAt,
       cancelledBy: turnStops.cancelledBy,
+      pointPuntoId: companyPoints.puntoId,
+      pointCode: companyPoints.code,
+      pointName: companyPoints.name,
+      pointAddress: companyPoints.address,
+      pointMapsUrl: companyPoints.mapsUrl,
+      pointLatitude: companyPoints.latitude,
+      pointLongitude: companyPoints.longitude,
       clientId: clients.id,
       clientName: clients.name,
       locationId: clientLocations.id,
@@ -104,8 +118,11 @@ async function loadStops(turnIds: readonly number[]): Promise<Map<number, Stored
     .from(turnStops)
     .leftJoin(clientLocations, eq(clientLocations.id, turnStops.clientLocationId))
     .leftJoin(clients, eq(clients.id, clientLocations.clientId))
+    .leftJoin(companyPoints, eq(companyPoints.id, turnStops.companyPointId))
     .where(inArray(turnStops.turnId, [...turnIds]))
     .orderBy(asc(turnStops.turnId), asc(turnStops.position));
+  // The name of a public point lives in the other app's table: one read for all the stops of the page.
+  const puntos = await loadPuntosByIds(rows.flatMap((r) => r.pointPuntoId ?? []));
   for (const row of rows) {
     const stop: StoredStop = {
       id: row.id,
@@ -118,9 +135,21 @@ async function loadStops(turnIds: readonly number[]): Promise<Map<number, Stored
       weightTons: row.weightTons,
       filePath: row.filePath,
       clientLocationId: row.clientLocationId,
+      companyPointId: row.companyPointId,
       cancelledAt: row.cancelledAt,
       cancelledBy: row.cancelledBy,
       hasFile: row.filePath !== null,
+      point:
+        row.companyPointId === null
+          ? null
+          : {
+              pointId: row.companyPointId,
+              label: pointLabel({ punto: row.pointPuntoId === null ? null : (puntos.get(row.pointPuntoId) ?? null), code: row.pointCode, name: row.pointName }),
+              address: row.pointAddress,
+              mapsUrl: row.pointMapsUrl,
+              latitude: row.pointLatitude,
+              longitude: row.pointLongitude,
+            },
       location:
         row.locationId === null || row.clientId === null
           ? null
@@ -161,6 +190,7 @@ interface TurnRecordRow {
   createdBy: string | null;
   createdByName: string | null;
   creatorRequiresClientLocation: boolean | null;
+  creatorRequiresCompanyPoint: boolean | null;
 }
 
 /**
@@ -196,6 +226,7 @@ function toRecord(row: TurnRecordRow, stops: readonly StoredStop[]): TurnRecord 
     createdBy: row.createdBy,
     createdByName: row.createdByName,
     creatorRequiresClientLocation: row.creatorRequiresClientLocation ?? false,
+    creatorRequiresCompanyPoint: row.creatorRequiresCompanyPoint ?? false,
   };
 }
 
@@ -209,6 +240,7 @@ const stopColumns = (w: StopWrite) => ({
   weightTons: w.weightTons,
   filePath: w.filePath,
   clientLocationId: w.clientLocationId,
+  companyPointId: w.companyPointId,
   cancelledAt: w.cancelledAt,
   cancelledBy: w.cancelledBy,
 });
@@ -247,6 +279,9 @@ export const turnRepository: TurnPorts = {
     const rows = await db.select({ id: clientLocations.id }).from(clientLocations).where(inArray(clientLocations.id, [...ids]));
     return rows.map((r) => r.id);
   },
+
+  findExistingPointIds,
+  ensurePointForPunto,
 
   async listActiveTurns(turnDayId): Promise<TurnRecord[]> {
     const rows = await db
@@ -434,6 +469,7 @@ export async function loadTurnRowsByDay(turnDayIds: readonly number[]): Promise<
       weightTons,
       stops: stops.map(toStopRow),
       creatorRequiresClientLocation: row.creatorRequiresClientLocation ?? false,
+      creatorRequiresCompanyPoint: row.creatorRequiresCompanyPoint ?? false,
       neededAt: row.neededAt,
       departedAt: row.departedAt,
       arrivedAt: row.arrivedAt,

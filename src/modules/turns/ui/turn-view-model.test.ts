@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { StopPoint } from "../domain/company-point";
 import { TURN_STATUSES, type TurnStatus } from "../domain/turn-status";
 import {
   availabilityLabel,
@@ -260,7 +261,7 @@ describe("cityOf", () => {
 /** A request whose first stop is at `destination`, plus optional further stops at the other places. */
 const at = (destination: string, ...more: string[]) => ({
   destination,
-  stops: [destination, ...more].map((place, i) => ({ position: i + 1, status: "activa" as const, destination: place, location: null })),
+  stops: [destination, ...more].map((place, i) => ({ position: i + 1, status: "activa" as const, destination: place, location: null, point: null })),
 });
 
 describe("placeGroups", () => {
@@ -318,14 +319,39 @@ describe("filterByPlace", () => {
     const cancelled = {
       destination: "BODEGA CUCAITA",
       stops: [
-        { position: 1, status: "cancelada" as const, destination: "VDA JUNCAL\nSimijaca - Cundinamarca", location: null },
-        { position: 2, status: "activa" as const, destination: "BODEGA CUCAITA", location: null },
+        { position: 1, status: "cancelada" as const, destination: "VDA JUNCAL\nSimijaca - Cundinamarca", location: null, point: null },
+        { position: 2, status: "activa" as const, destination: "BODEGA CUCAITA", location: null, point: null },
       ],
     };
     expect(filterByPlace([cancelled], "ciudad:simijaca")).toEqual([]);
     const location = { clientId: 1, clientName: "C", locationId: 2, locationName: "Finca Y", address: "Vereda X\nSaboyá - Boyacá", mapsUrl: null, latitude: null, longitude: null };
-    const linked = { destination: "Vereda X\nSaboyá - Boyacá", stops: [{ position: 1, status: "activa" as const, destination: null, location }] };
+    const linked = { destination: "Vereda X\nSaboyá - Boyacá", stops: [{ position: 1, status: "activa" as const, destination: null, location, point: null }] };
     expect(filterByPlace([linked], "ciudad:saboya")).toEqual([linked]);
+  });
+});
+
+describe("place filter with company points", () => {
+  const point: StopPoint = { pointId: 4, label: "CUB — Cucaita", address: "Km 3 vía Cucaita\nCucaita - Boyacá", mapsUrl: null, latitude: null, longitude: null };
+  const atPoint = (over: Partial<StopPoint> = {}) => ({
+    destination: "Km 3 vía Cucaita\nCucaita - Boyacá",
+    stops: [{ position: 1, status: "activa" as const, destination: null, location: null, point: { ...point, ...over } }],
+  });
+
+  it("lists a point by its label, under the city of its address", () => {
+    expect(placeGroups([atPoint(), at("CR 5 4 27\nChiquinquirá - Boyacá")])).toEqual([
+      { city: "Chiquinquirá", value: "ciudad:chiquinquira", places: [{ label: "CR 5 4 27", value: "lugar:cr 5 4 27 chiquinquira - boyaca" }] },
+      { city: "Cucaita", value: "ciudad:cucaita", places: [{ label: "CUB — Cucaita", value: "lugar:cub — cucaita" }] },
+    ]);
+  });
+
+  it("lists a point without a city address under Sin ciudad", () => {
+    expect(placeGroups([atPoint({ address: null })])).toEqual([{ city: "Sin ciudad", value: "ciudad:", places: [{ label: "CUB — Cucaita", value: "lugar:cub — cucaita" }] }]);
+  });
+
+  it("keeps the requests with a stop at the point or in its city", () => {
+    const other = at("BODEGA CUCAITA");
+    expect(filterByPlace([atPoint(), other], "lugar:cub — cucaita")).toEqual([atPoint()]);
+    expect(filterByPlace([atPoint(), other], "ciudad:cucaita")).toEqual([atPoint()]);
   });
 });
 

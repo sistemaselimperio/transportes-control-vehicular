@@ -5,6 +5,7 @@ import { Field } from "@/components/app/action-form";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { NOTES_MAX } from "../application/turn-schemas";
+import type { CompanyPointRow } from "../domain/company-point";
 import { RemissionReview } from "./remission-review";
 import { RemissionUpload } from "./remission-upload";
 import { SortableStops } from "./sortable-stops";
@@ -16,25 +17,30 @@ import { useEnturnRequest } from "./use-enturn-request";
  * Creates a request: one vehicle with one or more ordered stops. Each stop comes in by uploading its remission
  * (PDF or photo, read by the AI into a review the user edits) or by typing it by hand; "Agregar parada" keeps it
  * and goes on with the next. Nothing is created until the user confirms the whole request. A user that requires
- * the catalog picks client and finca for every stop. The vehicle is assigned later by Leidy and the server
+ * the catalog picks client and finca for every stop; one that requires company points picks a point. The vehicle is assigned later by Leidy and the server
  * checks the window and the remissions again.
  */
 export function EnturnForm({
   turnDayId,
   addresses,
   requireLocation,
+  requirePoint,
   clients,
+  points,
   onCreated,
 }: {
   turnDayId: number;
   addresses: readonly string[];
   /** Every stop must link to a client and finca of the catalog. */
   requireLocation: boolean;
+  /** Every stop must pick a company point. */
+  requirePoint: boolean;
   clients: readonly CatalogClient[];
+  points: readonly CompanyPointRow[];
   /** Runs once the request was created, to close the dialog around the form. */
   onCreated?: () => void;
 }) {
-  const state = useEnturnRequest({ turnDayId, clients, requireLocation, onCreated });
+  const state = useEnturnRequest({ turnDayId, clients, requireLocation, requirePoint, points, onCreated });
   const hasStops = state.stops.length > 0;
 
   return (
@@ -46,10 +52,10 @@ export function EnturnForm({
           </h3>
           <SortableStops
             items={state.stops}
-            label={(stop) => stopCaption(stop, clients).title}
+            label={(stop) => stopCaption(stop, clients, points).title}
             onReorder={state.moveStop}
             renderItem={(stop, index) => {
-              const { title, detail } = stopCaption(stop, clients);
+              const { title, detail } = stopCaption(stop, clients, points);
               return (
                 <div className="flex items-center gap-2">
                   <div className="min-w-0 flex-1">
@@ -83,7 +89,9 @@ export function EnturnForm({
           pending={state.pending}
           position={state.stops.length + 1}
           requireLocation={requireLocation}
+          requirePoint={requirePoint}
           clients={clients}
+          points={points}
           addresses={addresses}
           onChange={state.updateCurrent}
           onChangeRemissionNumber={state.changeRemissionNumber}

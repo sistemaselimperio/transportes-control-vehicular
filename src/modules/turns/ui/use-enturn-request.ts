@@ -5,12 +5,14 @@ import { toast } from "sonner";
 import { ALLOWED_MIME, MAX_FILE_BYTES } from "@/modules/documents/domain/vehicle-file-rules";
 import { optimizeFile } from "@/modules/documents/ui/optimize-file";
 import { renderForReading } from "@/modules/cotero-payments/ui/page-renditions";
+import type { CompanyPointRow } from "../domain/company-point";
 import { checkRemissionAction, discardTurnUploadsAction, enturnAction, prepareTurnUploadAction } from "../application/turn-actions";
 import { readRemission, uploadToStorage } from "./remission-io";
 import {
   draftFromReading,
   duplicateRemission,
   newStopDraft,
+  pointKeyForRemission,
   reorderDrafts,
   stopDraftProblem,
   toStopPayload,
@@ -33,11 +35,16 @@ export function useEnturnRequest({
   turnDayId,
   clients,
   requireLocation,
+  requirePoint,
+  points,
   onCreated,
 }: {
   turnDayId: number;
   clients: readonly CatalogClient[];
   requireLocation: boolean;
+  /** Every stop must pick a company point; preselected from the series of the remission number. */
+  requirePoint: boolean;
+  points: readonly CompanyPointRow[];
   onCreated?: () => void;
 }) {
   const { run, pending } = useTurnAction();
@@ -108,6 +115,9 @@ export function useEnturnRequest({
   }
 
   async function checkNumber(raw: string) {
+    // A number typed by hand picks the point of its series too, unless one was already chosen.
+    const suggested = pointKeyForRemission(raw, { requirePoint, points });
+    if (suggested) setCurrent((c) => (c && c.pointKey === null ? { ...c, pointKey: suggested } : c));
     if (raw.trim() === "") {
       resetNumberCheck();
       return;
@@ -164,7 +174,7 @@ export function useEnturnRequest({
       const result = page ? await readRemission(page) : { ok: false as const, error: "No se pudo abrir el archivo para leerlo." };
       const key = current?.key ?? nextKey();
       if (result.ok) {
-        setCurrent((c) => ({ ...draftFromReading(key, target.path, result.draft, clients, requireLocation), mapsUrl: c?.mapsUrl ?? "" }));
+        setCurrent((c) => ({ ...draftFromReading(key, target.path, result.draft, clients, requireLocation, { requirePoint, points }), mapsUrl: c?.mapsUrl ?? "" }));
         void checkNumber(result.draft.remissionNumber);
       } else {
         setCurrent({ ...newStopDraft(key), filePath: target.path });
@@ -192,7 +202,7 @@ export function useEnturnRequest({
   /** The stop under review joins the list; returns the new list, or null (with a toast) when it cannot yet. */
   function commitCurrent(): readonly StopDraft[] | null {
     if (!current) return stops;
-    const problem = stopDraftProblem(current, requireLocation);
+    const problem = stopDraftProblem(current, requireLocation, requirePoint);
     if (problem) {
       toast.error(problem);
       return null;

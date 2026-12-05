@@ -18,11 +18,13 @@ const OPEN = new Date("2026-11-27T15:00:00Z");
 const BEFORE = new Date("2026-11-27T11:00:00Z");
 const AFTER = new Date("2026-11-27T23:00:00Z");
 
-const admin: TurnActor = { userId: "admin", canAdmin: true, canEnturn: false, requiresClientLocation: false };
-const enturner: TurnActor = { userId: "e1", canAdmin: false, canEnturn: true, requiresClientLocation: false };
+const admin: TurnActor = { userId: "admin", canAdmin: true, canEnturn: false, requiresClientLocation: false, requiresCompanyPoint: false };
+const enturner: TurnActor = { userId: "e1", canAdmin: false, canEnturn: true, requiresClientLocation: false, requiresCompanyPoint: false };
 /** Sandra: every stop must link to a finca of the catalog. */
-const cataloger: TurnActor = { userId: "e1", canAdmin: false, canEnturn: true, requiresClientLocation: true };
-const nobody: TurnActor = { userId: "x", canAdmin: false, canEnturn: false, requiresClientLocation: false };
+const cataloger: TurnActor = { userId: "e1", canAdmin: false, canEnturn: true, requiresClientLocation: true, requiresCompanyPoint: false };
+/** Yohana: every stop must pick a company point. */
+const pointer: TurnActor = { userId: "e1", canAdmin: false, canEnturn: true, requiresClientLocation: false, requiresCompanyPoint: true };
+const nobody: TurnActor = { userId: "x", canAdmin: false, canEnturn: false, requiresClientLocation: false, requiresCompanyPoint: false };
 
 const DAY: TurnDayRecord = {
   id: 1,
@@ -44,6 +46,7 @@ const stop = (id: number, over: Partial<TurnStopRecord> = {}): TurnStopRecord =>
   weightTons: 4.2,
   filePath: null,
   clientLocationId: null,
+  companyPointId: null,
   cancelledAt: null,
   cancelledBy: null,
   ...over,
@@ -68,6 +71,7 @@ const turn = (over: Partial<TurnRecord> & { id: number }): TurnRecord => {
     createdBy: "e1",
     createdByName: "Rocío",
     creatorRequiresClientLocation: false,
+    creatorRequiresCompanyPoint: false,
     ...over,
   };
   return {
@@ -87,6 +91,10 @@ interface Seed {
   files?: Record<number, { filePath: string | null; createdBy: string | null }>;
   /** Fincas of the catalog. */
   locations?: number[];
+  /** Company points (rows of `company_points`). */
+  points?: number[];
+  /** Active public puntos by uuid: the `company_points` id they already have, or null when they have no row yet (created on demand as 500). */
+  puntos?: Record<string, number | null>;
 }
 
 function fakePorts(seed: Seed = {}) {
@@ -94,6 +102,8 @@ function fakePorts(seed: Seed = {}) {
   const turns = [...(seed.turns ?? [])];
   const vehicles = seed.vehicles ?? { 5: { status: "ACTIVE", capacity: 20 }, 6: { status: "IDLE", capacity: 20 }, 7: { status: "ACTIVE", capacity: 3 }, 8: { status: "ACTIVE", capacity: null } };
   const locations = seed.locations ?? [9, 10];
+  const points = seed.points ?? [4, 5];
+  const puntos = seed.puntos ?? { "11111111-1111-4111-8111-111111111111": 4, "22222222-2222-4222-8222-222222222222": null };
   const calls = {
     insertedDays: [] as unknown[],
     windows: [] as unknown[],
@@ -101,6 +111,7 @@ function fakePorts(seed: Seed = {}) {
     edits: [] as Array<{ id: number; expected: TurnStatus; edit: TurnEdit }>,
     transitions: [] as Array<{ id: number; expected: TurnStatus; patch: TurnPatch }>,
     deleted: [] as unknown[],
+    ensured: [] as Array<{ puntoId: string; createdBy: string }>,
   };
   let transitionApplies = true;
   const ports: TurnPorts = {
@@ -113,6 +124,11 @@ function fakePorts(seed: Seed = {}) {
     updateDayWindow: async (id, opensAt, closesAt) => void calls.windows.push({ id, opensAt, closesAt }),
     findVehicle: async (id) => (id in vehicles ? { id, ...vehicles[id] } : null),
     findExistingLocationIds: async (ids) => ids.filter((id) => locations.includes(id)),
+    findExistingPointIds: async (ids) => ids.filter((id) => points.includes(id)),
+    ensurePointForPunto: async (puntoId, createdBy) => {
+      calls.ensured.push({ puntoId, createdBy });
+      return puntoId in puntos ? (puntos[puntoId] ?? 500) : null;
+    },
     listActiveTurns: async (dayId) => turns.filter((t) => t.turnDayId === dayId),
     findTurn: async (id) => turns.find((t) => t.id === id) ?? null,
     findStopFile: async (stopId) => seed.files?.[stopId] ?? null,
@@ -203,7 +219,7 @@ describe("enturn (create a request)", () => {
         notes: null,
         createdBy: "e1",
         stops: [
-          { position: 1, remissionNumber: "CEM-320", destination: "Finca La Esperanza", mapsUrl: null, weightTons: 4.2, filePath: FILE, clientLocationId: null },
+          { position: 1, remissionNumber: "CEM-320", destination: "Finca La Esperanza", mapsUrl: null, weightTons: 4.2, filePath: FILE, clientLocationId: null, companyPointId: null },
         ],
       },
     ]);
@@ -371,6 +387,58 @@ describe("enturn (create a request)", () => {
   });
 });
 
+describe("company points on a new request", () => {
+  const PUNTO_WITH_ROW = "11111111-1111-4111-8111-111111111111";
+  const PUNTO_NEW = "22222222-2222-4222-8222-222222222222";
+  const base = { destination: "", weightKg: 4200, remissionNumber: "CUB-550", filePath: FILE };
+  const input = { turnDayId: 1, neededTime: "", stops: [{ ...base, puntoId: PUNTO_WITH_ROW }] };
+  const savedStops = (calls: { inserted: Array<Record<string, unknown>> }) => calls.inserted[0].stops as Array<Record<string, unknown>>;
+
+  it("links a stop to a public punto that already has a row, keeping no address", async () => {
+    const { ports, calls } = fakePorts();
+    await createTurnCommands(ports, () => OPEN).enturn(pointer, input);
+    expect(savedStops(calls)[0]).toMatchObject({ companyPointId: 4, clientLocationId: null, destination: null });
+  });
+  it("creates the row of a public punto the first time it is picked", async () => {
+    const { ports, calls } = fakePorts();
+    await createTurnCommands(ports, () => OPEN).enturn(pointer, { ...input, stops: [{ ...base, puntoId: PUNTO_NEW }] });
+    expect(calls.ensured).toEqual([{ puntoId: PUNTO_NEW, createdBy: "e1" }]);
+    expect(savedStops(calls)[0]).toMatchObject({ companyPointId: 500 });
+  });
+  it("links an own point by its id", async () => {
+    const { ports, calls } = fakePorts();
+    await createTurnCommands(ports, () => OPEN).enturn(pointer, { ...input, stops: [{ ...base, companyPointId: 5 }] });
+    expect(savedStops(calls)[0]).toMatchObject({ companyPointId: 5 });
+    expect(calls.ensured).toEqual([]);
+  });
+  it("requires a point on every stop of a user that needs it, and does not accept an address instead", async () => {
+    const { ports, calls } = fakePorts();
+    const commands = createTurnCommands(ports, () => OPEN);
+    await expect(commands.enturn(pointer, { ...input, stops: [{ ...base, destination: "Calle 1" }] })).rejects.toThrow("Cada parada necesita un punto de la empresa.");
+    await expect(commands.enturn(pointer, { ...input, stops: [{ ...base, puntoId: PUNTO_WITH_ROW }, { ...base, remissionNumber: "CUB-551" }] })).rejects.toThrow(
+      "Cada parada necesita un punto de la empresa.",
+    );
+    expect(calls.inserted).toHaveLength(0);
+  });
+  it("refuses a point that does not exist (any more)", async () => {
+    const { ports } = fakePorts();
+    const commands = createTurnCommands(ports, () => OPEN);
+    await expect(commands.enturn(pointer, { ...input, stops: [{ ...base, companyPointId: 77 }] })).rejects.toThrow(/El punto ya no existe/);
+    await expect(commands.enturn(pointer, { ...input, stops: [{ ...base, puntoId: "33333333-3333-4333-8333-333333333333" }] })).rejects.toThrow(/El punto ya no existe/);
+  });
+  it("links at most one of finca and point", async () => {
+    const { ports } = fakePorts();
+    await expect(createTurnCommands(ports, () => OPEN).enturn(pointer, { ...input, stops: [{ ...base, companyPointId: 5, clientLocationId: 9 }] })).rejects.toThrow(
+      "Una parada solo puede tener una finca o un punto.",
+    );
+  });
+  it("a user without the flag is not forced to pick a point", async () => {
+    const { ports, calls } = fakePorts();
+    await createTurnCommands(ports, () => OPEN).enturn(enturner, { ...input, stops: [{ ...base, destination: "Calle 1" }] });
+    expect(savedStops(calls)[0]).toMatchObject({ companyPointId: null, destination: "Calle 1" });
+  });
+});
+
 describe("isRemissionTaken", () => {
   it("tells whether a live request already uses the number, normalized", async () => {
     const { ports } = fakePorts({ turns: [turn({ id: 7, remissionNumber: "CEM-320" })] });
@@ -428,6 +496,7 @@ describe("updateTurn", () => {
         weightTons: 1.5,
         filePath: null,
         clientLocationId: null,
+        companyPointId: null,
         cancelledAt: null,
         cancelledBy: null,
       },
@@ -602,6 +671,40 @@ describe("updateTurn", () => {
       const { ports, calls } = fakePorts({ turns: queue });
       await createTurnCommands(ports, () => OPEN).updateTurn(enturner, 1, { ...fields, stops: [oneStop(1)] });
       expect(calls.edits).toHaveLength(1);
+    });
+  });
+
+  describe("company points", () => {
+    const yohana = (extra: Partial<TurnRecord> = {}) =>
+      turn({ id: 10, creatorRequiresCompanyPoint: true, stops: [stop(101, { destination: null, companyPointId: 4 })], ...extra });
+    const atPoint = { id: 101, destination: null, weightKg: 4200, remissionNumber: null, filePath: null, companyPointId: 4 };
+
+    it("requires a point on every stop of a request of a user that needs it, whoever edits", async () => {
+      const { ports } = fakePorts({ turns: [yohana()] });
+      const commands = createTurnCommands(ports, () => OPEN);
+      await expect(commands.updateTurn(admin, 10, { ...fields, stops: [{ ...atPoint, companyPointId: null, destination: "Calle 1" }] })).rejects.toThrow(
+        "Cada parada necesita un punto de la empresa.",
+      );
+      await expect(commands.updateTurn(admin, 10, { ...fields, stops: [{ ...atPoint, companyPointId: 77 }] })).rejects.toThrow(/El punto ya no existe/);
+    });
+    it("changes the point and keeps no address", async () => {
+      const { ports, calls } = fakePorts({ turns: [yohana()] });
+      await createTurnCommands(ports, () => OPEN).updateTurn(admin, 10, { ...fields, stops: [{ ...atPoint, companyPointId: 5 }] });
+      expect(calls.edits[0].edit.stops[0]).toMatchObject({ companyPointId: 5, clientLocationId: null, destination: null });
+    });
+    it("resolves a public punto picked in the edit, with the editor as creator of its row", async () => {
+      const { ports, calls } = fakePorts({ turns: [yohana()] });
+      await createTurnCommands(ports, () => OPEN).updateTurn(admin, 10, {
+        ...fields,
+        stops: [{ ...atPoint, companyPointId: null, puntoId: "22222222-2222-4222-8222-222222222222" }],
+      });
+      expect(calls.ensured).toEqual([{ puntoId: "22222222-2222-4222-8222-222222222222", createdBy: "admin" }]);
+      expect(calls.edits[0].edit.stops[0]).toMatchObject({ companyPointId: 500 });
+    });
+    it("leaves a stop that keeps its point as it was", async () => {
+      const { ports, calls } = fakePorts({ turns: [yohana()] });
+      await createTurnCommands(ports, () => OPEN).updateTurn(admin, 10, { ...fields, stops: [atPoint] });
+      expect(calls.edits[0].edit.stops[0]).toMatchObject({ companyPointId: 4, destination: null });
     });
   });
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { CompanyPointRow } from "../domain/company-point";
 import type { StopRow } from "../domain/turn-stops";
 import {
   draftFromReading,
@@ -25,6 +26,26 @@ const CLIENTS: CatalogClient[] = [
   { id: 4, name: "Lácteos del Norte", locations: [] },
 ];
 
+const point = (over: Partial<CompanyPointRow> & { key: string; label: string }): CompanyPointRow => ({
+  id: null,
+  puntoId: null,
+  code: null,
+  name: null,
+  address: null,
+  mapsUrl: null,
+  latitude: null,
+  longitude: null,
+  own: false,
+  isInternal: false,
+  ...over,
+});
+
+const POINTS: CompanyPointRow[] = [
+  point({ key: "punto:11111111-1111-4111-8111-111111111111", id: 4, puntoId: "11111111-1111-4111-8111-111111111111", code: "CUB", label: "CUB — Cucaita" }),
+  point({ key: "punto:22222222-2222-4222-8222-222222222222", puntoId: "22222222-2222-4222-8222-222222222222", code: "ZIP", label: "ZIP — Zipaquirá" }),
+  point({ key: "own:9", id: 9, code: "ALM", label: "ALM — Almacén", own: true }),
+];
+
 const draft = (key: string, over: Partial<StopDraft> = {}): StopDraft => ({ ...newStopDraft(key), weightKg: "4200", address: `Calle ${key}`, ...over });
 
 describe("draftFromReading", () => {
@@ -41,6 +62,20 @@ describe("draftFromReading", () => {
   });
 });
 
+describe("draftFromReading with company points", () => {
+  const reading = { remissionNumber: "CUB-550", clientName: "", address: "", weightKg: "4200" };
+
+  it("preselects the point whose code is the series of the remission number, only for a user that requires one", () => {
+    expect(draftFromReading("a", null, reading, CLIENTS, false, { requirePoint: true, points: POINTS }).pointKey).toBe(POINTS[0].key);
+    expect(draftFromReading("a", null, { ...reading, remissionNumber: "alm-3" }, CLIENTS, false, { requirePoint: true, points: POINTS }).pointKey).toBe("own:9");
+    expect(draftFromReading("a", null, reading, CLIENTS, false, { requirePoint: false, points: POINTS }).pointKey).toBeNull();
+    expect(draftFromReading("a", null, reading, CLIENTS, false).pointKey).toBeNull();
+  });
+  it("leaves the point to pick when no code matches", () => {
+    expect(draftFromReading("a", null, { ...reading, remissionNumber: "CEM-1" }, CLIENTS, false, { requirePoint: true, points: POINTS }).pointKey).toBeNull();
+  });
+});
+
 describe("draftFromStop", () => {
   const stop: StopRow = {
     id: 12,
@@ -52,6 +87,7 @@ describe("draftFromStop", () => {
     weightTons: 4.2,
     hasFile: true,
     location: null,
+    point: null,
   };
 
   it("reads a saved stop into the fields of the form: weight in kg, the file kept as it is", () => {
@@ -62,6 +98,32 @@ describe("draftFromStop", () => {
   it("carries the client and the finca of a stop linked to the catalog, and blanks for missing values", () => {
     const linked = { ...stop, destination: null, mapsUrl: null, weightTons: null, location: { clientId: 3, clientName: "x", locationId: 9, locationName: "y", address: null, mapsUrl: null, latitude: null, longitude: null } };
     expect(draftFromStop("k", linked)).toMatchObject({ address: "", mapsUrl: "", weightKg: "", clientId: 3, clientLocationId: 9 });
+  });
+});
+
+describe("draftFromStop of a stop at a company point", () => {
+  const atPoint: StopRow = {
+    id: 12,
+    position: 1,
+    status: "activa",
+    remissionNumber: "CUB-1",
+    destination: null,
+    mapsUrl: null,
+    weightTons: 2,
+    hasFile: false,
+    location: null,
+    point: { pointId: 4, label: "CUB — Cucaita", address: null, mapsUrl: null, latitude: null, longitude: null },
+  };
+
+  it("picks the point by its key in the list", () => {
+    expect(draftFromStop("k", atPoint, POINTS).pointKey).toBe(POINTS[0].key);
+    expect(draftFromStop("k", { ...atPoint, point: { ...atPoint.point!, pointId: 9 } }, POINTS).pointKey).toBe("own:9");
+  });
+  it("keeps a point that left the list (a punto switched off) by its row", () => {
+    expect(draftFromStop("k", { ...atPoint, point: { ...atPoint.point!, pointId: 77 } }, POINTS).pointKey).toBe("row:77");
+  });
+  it("has no point on a stop without one", () => {
+    expect(draftFromStop("k", { ...atPoint, point: null, destination: "Calle 1" }, POINTS).pointKey).toBeNull();
   });
 });
 
@@ -80,6 +142,11 @@ describe("stopDraftProblem", () => {
     expect(stopDraftProblem(draft("a", { address: "" }), true)).toMatch(/cliente y la finca/i);
     expect(stopDraftProblem(draft("a", { address: "", clientId: 3 }), true)).toMatch(/cliente y la finca/i);
     expect(stopDraftProblem(draft("a", { address: "", clientId: 3, clientLocationId: 9 }), true)).toBeNull();
+  });
+  it("wants a point for a user that requires one, and then neither address nor finca", () => {
+    expect(stopDraftProblem(draft("a"), false, true)).toMatch(/punto/i);
+    expect(stopDraftProblem(draft("a", { address: "", pointKey: "own:9" }), false, true)).toBeNull();
+    expect(stopDraftProblem(draft("a", { pointKey: "own:9", weightKg: "" }), false, true)).toMatch(/peso/i);
   });
   it("refuses a pasted link that is not from Google Maps, blank is fine", () => {
     expect(stopDraftProblem(draft("a", { mapsUrl: "https://example.com" }), false)).toMatch(/Google Maps/);
@@ -127,11 +194,32 @@ describe("toStopPayload", () => {
       weightKg: "4200",
       filePath: undefined,
       clientLocationId: null,
+      companyPointId: null,
+      puntoId: null,
     });
   });
   it("leaves the address out when linked to a finca and sends the new file", () => {
     const d = draft("a", { filePath: "turnos/2026/12/x.pdf", clientId: 3, clientLocationId: 9 });
     expect(toStopPayload(d)).toMatchObject({ id: null, cancelled: false, destination: "", filePath: "turnos/2026/12/x.pdf", clientLocationId: 9 });
+  });
+});
+
+describe("toStopPayload with a company point", () => {
+  it("sends the uuid of a public punto, with no address", () => {
+    expect(toStopPayload(draft("a", { pointKey: POINTS[1].key }))).toMatchObject({ destination: "", clientLocationId: null, companyPointId: null, puntoId: "22222222-2222-4222-8222-222222222222" });
+  });
+  it("sends the id of an own point or of a row kept as it was", () => {
+    expect(toStopPayload(draft("a", { pointKey: "own:9" }))).toMatchObject({ destination: "", companyPointId: 9, puntoId: null });
+    expect(toStopPayload(draft("a", { pointKey: "row:77" }))).toMatchObject({ companyPointId: 77, puntoId: null });
+  });
+});
+
+describe("stopCaption with a company point", () => {
+  it("names the point, with the remission and the weight", () => {
+    expect(stopCaption(draft("a", { pointKey: "own:9", remissionNumber: "ALM-1", weightKg: "1500" }), CLIENTS, POINTS)).toEqual({ title: "ALM — Almacén", detail: "ALM-1 · 1,5 t" });
+  });
+  it("copes with a point that left the list", () => {
+    expect(stopCaption(draft("a", { pointKey: "row:77", weightKg: "" }), CLIENTS, POINTS)).toEqual({ title: "Punto de la empresa", detail: "" });
   });
 });
 

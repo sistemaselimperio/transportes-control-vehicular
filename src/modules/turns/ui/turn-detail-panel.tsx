@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { assignTurnAction, cancelTurnAction, deleteTurnAction } from "../application/turn-actions";
 import type { SuggestionVehicle } from "../domain/assignment-suggestions";
+import type { CompanyPointRow } from "../domain/company-point";
 import type { TurnView } from "../domain/turn-board";
 import { AssignPanel } from "./assign-panel";
 import { DeleteConfirm } from "./delete-confirm";
@@ -35,6 +36,7 @@ export function TurnDetailPanel({
   vehicles,
   addresses,
   clients,
+  points,
   initialPanel,
   onClose,
 }: {
@@ -43,6 +45,7 @@ export function TurnDetailPanel({
   vehicles: ReadonlyArray<SuggestionVehicle>;
   addresses: readonly string[];
   clients: readonly CatalogClient[];
+  points: readonly CompanyPointRow[];
   initialPanel: DetailPanel;
   /** Closes the whole side panel. */
   onClose: () => void;
@@ -112,7 +115,7 @@ export function TurnDetailPanel({
       </div>
 
       {panel === "assign" && turn.canAssign && <AssignPanel turn={turn} turns={turns} vehicles={vehicles} onClose={closePanel} />}
-      {panel === "edit" && turn.canEdit && <EditTurnForm turn={turn} addresses={addresses} clients={clients} onClose={closePanel} />}
+      {panel === "edit" && turn.canEdit && <EditTurnForm turn={turn} addresses={addresses} clients={clients} points={points} onClose={closePanel} />}
       {panel === "notFulfilled" && turn.canMarkNotFulfilled && <NotFulfilledForm turn={turn} onClose={closePanel} />}
       {panel === "delete" && turn.canDelete && <DeleteConfirm label={label} pending={pending} onConfirm={() => run(() => deleteTurnAction(turn.id), onClose)} onCancel={closePanel} />}
 

@@ -13,6 +13,8 @@ import {
   canAdminTurns,
   canEnturn,
   requiresClientLocation,
+  requiresCompanyPoint,
+  canManageCompanyPoints,
   canUseCoteroPayments,
   canUseDailyCash,
   canUseTurns,
@@ -354,6 +356,18 @@ describe("enturnamientos flags", () => {
   it("requiresClientLocation is open only for exactly true", () => {
     expect(requiresClientLocation(true)).toBe(true);
     for (const closed of [false, undefined, null, "true", 1]) expect(requiresClientLocation(closed)).toBe(false);
+  });
+
+  it("requiresCompanyPoint is open only for exactly true", () => {
+    expect(requiresCompanyPoint(true)).toBe(true);
+    for (const closed of [false, undefined, null, "true", 1]) expect(requiresCompanyPoint(closed)).toBe(false);
+  });
+
+  it("manages the company points when administering the turns or requiring a point", () => {
+    expect(canManageCompanyPoints(true, false)).toBe(true);
+    expect(canManageCompanyPoints(false, true)).toBe(true);
+    expect(canManageCompanyPoints(false, false)).toBe(false);
+    expect(canManageCompanyPoints(undefined, "true")).toBe(false);
   });
 
   it("show the page to whoever has either flag", () => {

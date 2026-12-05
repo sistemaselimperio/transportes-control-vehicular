@@ -87,7 +87,7 @@ export function TurnTable({
                   )}
                 </td>
                 <td className={cn(TD, "max-w-64 min-w-40 whitespace-pre-line break-words")}>
-                  <LugarText turn={turn} />
+                  <LugarText turn={turn} withAddress />
                   {turn.notes && <span className="mt-0.5 line-clamp-2 block text-xs text-muted-foreground">{turn.notes}</span>}
                 </td>
                 <td className={cn(TD, "whitespace-nowrap")}><WeightText turn={turn} /></td>

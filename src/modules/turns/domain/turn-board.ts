@@ -40,6 +40,8 @@ export interface TurnRow {
   stops: StopRow[];
   /** The creator must link every stop to a finca of the clients catalog. */
   creatorRequiresClientLocation: boolean;
+  /** The creator must link every stop to a company point. */
+  creatorRequiresCompanyPoint: boolean;
   /** Null when the request has no hour. */
   neededAt: Date | null;
   departedAt: Date | null;

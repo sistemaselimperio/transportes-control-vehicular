@@ -1,8 +1,10 @@
 /**
  * The stops of a turn request: one vehicle, N ordered stops ("paradas"), each with its own remission, place
- * and weight. A stop is either linked to a finca of the clients catalog or carries its own address. The
+ * and weight. A stop is linked to a finca of the clients catalog, to a company point, or carries its own address. The
  * request's weight is the sum of its ACTIVE stops. Pure helpers shared by the commands, the board and the UI.
  */
+
+import type { StopPoint } from "./company-point";
 
 export const STOP_STATUSES = ["activa", "cancelada"] as const;
 export type StopStatus = (typeof STOP_STATUSES)[number];
@@ -37,6 +39,8 @@ export interface StopRow {
   weightTons: number | null;
   hasFile: boolean;
   location: StopLocation | null;
+  /** The company point the stop is linked to, read from its tables; null when it is not linked to one. */
+  point: StopPoint | null;
 }
 
 /** The active stops in the order the vehicle visits them. */
@@ -51,24 +55,27 @@ export function totalWeightTons(stops: ReadonlyArray<Pick<StopRow, "status" | "w
   return Math.round(weights.reduce((sum, w) => sum + w, 0) * 1000) / 1000;
 }
 
-type PlaceStop = Pick<StopRow, "destination" | "location">;
+type PlaceStop = Pick<StopRow, "destination" | "location" | "point">;
 
 /**
- * The text that places a stop on a map or in the place filter: the address of the finca (its name when it
- * has none) or the address typed for the stop.
+ * The text that places a stop on a map: the address of its company point or finca (their name when they
+ * have none) or the address typed for the stop.
  */
 export function stopPlaceText(stop: PlaceStop): string {
+  if (stop.point) return stop.point.address?.trim() || stop.point.label;
   if (stop.location) return stop.location.address?.trim() || stop.location.locationName;
   return stop.destination?.trim() ?? "";
 }
 
-/** What the table shows for a stop: the finca name, or the address. */
+/** What the table shows for a stop: the point label, the finca name, or the address. */
 export function stopLabel(stop: PlaceStop): string {
+  if (stop.point) return stop.point.label;
   return stop.location ? stop.location.locationName : (stop.destination?.trim() ?? "");
 }
 
-/** Client and finca ("Agro El Rosal · Finca La Y"), or the address. */
+/** Company point ("CUB — Cucaita"), client and finca ("Agro El Rosal · Finca La Y"), or the address. */
 export function stopTitle(stop: PlaceStop): string {
+  if (stop.point) return stop.point.label;
   return stop.location ? `${stop.location.clientName} · ${stop.location.locationName}` : (stop.destination?.trim() ?? "");
 }
 
@@ -95,13 +102,21 @@ export function summarizeStops(stops: readonly StopRow[]): StopsSummary {
   };
 }
 
-/** The "Lugar" cell: the first active stop numbered ("1. Finca La Y") and how many more follow. */
-export function lugarSummary(stops: readonly StopRow[]): { primary: string; extra: number; extraLabel: string | null } {
+/**
+ * The "Lugar" cell: the first active stop numbered ("1. Finca La Y"), the address of its company point when it
+ * has one, and how many more stops follow.
+ */
+export function lugarSummary(stops: readonly StopRow[]): { primary: string; secondary: string | null; extra: number; extraLabel: string | null } {
   const active = activeStops(stops);
   const first = active[0];
-  if (!first) return { primary: "", extra: 0, extraLabel: null };
+  if (!first) return { primary: "", secondary: null, extra: 0, extraLabel: null };
   const extra = active.length - 1;
-  return { primary: `1. ${stopLabel(first)}`, extra, extraLabel: extra === 0 ? null : `+${extra} ${extra === 1 ? "parada" : "paradas"}` };
+  return {
+    primary: `1. ${stopLabel(first)}`,
+    secondary: first.point?.address?.trim() || null,
+    extra,
+    extraLabel: extra === 0 ? null : `+${extra} ${extra === 1 ? "parada" : "paradas"}`,
+  };
 }
 
 /** Positions 1..N: the active stops in the given order first, the cancelled ones after them in their order. */

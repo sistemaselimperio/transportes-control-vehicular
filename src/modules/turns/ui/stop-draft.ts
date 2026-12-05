@@ -3,6 +3,7 @@ import { isGoogleMapsLink } from "@/modules/clients/domain/maps-link";
 import type { ClientLocationRow } from "@/modules/clients/domain/client-location";
 import type { RemissionDraft } from "../application/remission-extractor";
 import { matchClientByName } from "../domain/client-match";
+import { matchPointByRemission, type CompanyPointRow } from "../domain/company-point";
 import { normalizeRemissionNumber, parseWeightKg, tonsToKg } from "../domain/remission";
 import type { StopRow } from "../domain/turn-stops";
 import { formatWeightTons } from "./turn-view-model";
@@ -31,6 +32,11 @@ export interface StopDraft {
   /** The client picked in the catalog (only to narrow the finca list; the finca is what is saved). */
   clientId: number | null;
   clientLocationId: number | null;
+  /**
+   * The company point picked: `punto:<uuid>` (a public punto), `own:<id>` (an own point) or `row:<id>` (the
+   * stored row of a stop whose point is not in the list any more). Only for users that must pick one.
+   */
+  pointKey: string | null;
   /** Cancelled in the edit form; kept in the list until saved. */
   cancelled: boolean;
   /** What the AI read, to mark the values the user changed afterwards; null for a manual or saved stop. */
@@ -38,14 +44,34 @@ export interface StopDraft {
 }
 
 export function newStopDraft(key: string): StopDraft {
-  return { key, id: null, remissionNumber: "", address: "", mapsUrl: "", weightKg: "", filePath: null, clientId: null, clientLocationId: null, cancelled: false, ai: null };
+  return { key, id: null, remissionNumber: "", address: "", mapsUrl: "", weightKg: "", filePath: null, clientId: null, clientLocationId: null, pointKey: null, cancelled: false, ai: null };
+}
+
+/** What decides how the user picks the point of a stop. */
+export interface PointChoice {
+  /** Every stop must pick one. */
+  requirePoint: boolean;
+  points: readonly CompanyPointRow[];
+}
+
+/** The point whose code is the series of the remission number ("CUB-550" is "CUB"), as a key; null when none. */
+export function pointKeyForRemission(remissionNumber: string, choice: PointChoice | undefined): string | null {
+  return choice?.requirePoint ? (matchPointByRemission(remissionNumber, choice.points)?.key ?? null) : null;
 }
 
 /**
  * The draft of a freshly read remission. A user that requires the catalog gets the client preselected from
- * the printed name (matched in code); the finca is left for her to pick.
+ * the printed name (matched in code); the finca is left for her to pick. A user that requires a company
+ * point gets it preselected from the series of the remission number.
  */
-export function draftFromReading(key: string, filePath: string | null, reading: RemissionDraft, clients: readonly CatalogClient[], requireLocation: boolean): StopDraft {
+export function draftFromReading(
+  key: string,
+  filePath: string | null,
+  reading: RemissionDraft,
+  clients: readonly CatalogClient[],
+  requireLocation: boolean,
+  point?: PointChoice,
+): StopDraft {
   return {
     ...newStopDraft(key),
     remissionNumber: reading.remissionNumber,
@@ -53,12 +79,20 @@ export function draftFromReading(key: string, filePath: string | null, reading: 
     weightKg: reading.weightKg,
     filePath,
     clientId: requireLocation ? matchClientByName(reading.clientName, clients) : null,
+    pointKey: pointKeyForRemission(reading.remissionNumber, point),
     ai: reading,
   };
 }
 
+/** The picker key of the point of a saved stop: its entry in the list, else its stored row. Null without a point. */
+function pointKeyOfStop(stop: StopRow, points: readonly CompanyPointRow[]): string | null {
+  if (!stop.point) return null;
+  const { pointId } = stop.point;
+  return points.find((p) => p.id === pointId)?.key ?? `row:${pointId}`;
+}
+
 /** The form fields of a saved stop; its file stays as it is until the user replaces it. */
-export function draftFromStop(key: string, stop: StopRow): StopDraft {
+export function draftFromStop(key: string, stop: StopRow, points: readonly CompanyPointRow[] = []): StopDraft {
   return {
     ...newStopDraft(key),
     id: stop.id,
@@ -69,13 +103,16 @@ export function draftFromStop(key: string, stop: StopRow): StopDraft {
     filePath: undefined,
     clientId: stop.location?.clientId ?? null,
     clientLocationId: stop.location?.locationId ?? null,
+    pointKey: pointKeyOfStop(stop, points),
   };
 }
 
 /** What is wrong with a stop before it joins the request, in words for the user; null when it is fine. */
-export function stopDraftProblem(draft: StopDraft, requireLocation: boolean): string | null {
+export function stopDraftProblem(draft: StopDraft, requireLocation: boolean, requirePoint = false): string | null {
   if (parseWeightKg(draft.weightKg) === null) return "Escribe el peso en kilos (hasta 100 toneladas).";
-  if (requireLocation) {
+  if (requirePoint) {
+    if (draft.pointKey === null) return "Elige el punto de la empresa.";
+  } else if (requireLocation) {
     if (draft.clientId === null || draft.clientLocationId === null) return "Elige el cliente y la finca.";
   } else if (draft.clientLocationId === null && draft.address.trim() === "") {
     return "Escribe el lugar de entrega.";
@@ -108,25 +145,39 @@ export function reorderDrafts(drafts: readonly StopDraft[], activeKey: string, o
   return next;
 }
 
+/** The fields an action takes for a picked point: the uuid of a public punto, or the id of a stored row. */
+export function pointPayload(pointKey: string | null): { companyPointId: number | null; puntoId: string | null } {
+  if (pointKey === null) return { companyPointId: null, puntoId: null };
+  const [kind, value] = pointKey.split(":");
+  if (kind === "punto") return { companyPointId: null, puntoId: value };
+  return { companyPointId: Number(value), puntoId: null };
+}
+
 /** What an action takes for one stop. */
 export function toStopPayload(d: StopDraft) {
   return {
     id: d.id,
     cancelled: d.cancelled,
     remissionNumber: d.remissionNumber,
-    // A stop linked to a finca keeps no address of its own.
-    destination: d.clientLocationId === null ? d.address : "",
+    // A stop linked to a finca or a point keeps no address of its own.
+    destination: d.clientLocationId === null && d.pointKey === null ? d.address : "",
     mapsUrl: d.mapsUrl,
     weightKg: d.weightKg,
     filePath: d.filePath,
-    clientLocationId: d.clientLocationId,
+    // A stop links at most one of finca / point: the point is what a user that requires one picks.
+    clientLocationId: d.pointKey === null ? d.clientLocationId : null,
+    ...pointPayload(d.pointKey),
   };
 }
 
 /** The two lines of a stop in the list: where it goes, and who / which remission / how heavy. */
-export function stopCaption(draft: StopDraft, clients: readonly CatalogClient[]): { title: string; detail: string } {
+export function stopCaption(draft: StopDraft, clients: readonly CatalogClient[], points: readonly CompanyPointRow[] = []): { title: string; detail: string } {
   const weight = formatWeightTons(draft.weightKg);
   const remission = draft.remissionNumber.trim();
+  if (draft.pointKey !== null) {
+    const point = points.find((p) => p.key === draft.pointKey);
+    return { title: point?.label ?? "Punto de la empresa", detail: [remission, weight].filter((p): p is string => Boolean(p)).join(" · ") };
+  }
   const client = clients.find((c) => c.id === draft.clientId);
   const finca = client?.locations.find((l) => l.id === draft.clientLocationId);
   if (draft.clientLocationId !== null || (client && draft.address.trim() === "")) {

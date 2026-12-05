@@ -5,6 +5,7 @@ import { useEffect, useRef, type ChangeEvent, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
+import type { CompanyPointRow } from "../domain/company-point";
 import { REMISSION_ACCEPT } from "./remission-upload";
 import { RemissionPreview } from "./remission-preview";
 import type { CatalogClient, StopDraft } from "./stop-draft";
@@ -24,7 +25,9 @@ export function RemissionReview({
   pending,
   position,
   requireLocation,
+  requirePoint,
   clients,
+  points,
   addresses,
   onChange,
   onChangeRemissionNumber,
@@ -45,7 +48,9 @@ export function RemissionReview({
   /** Which stop of the request this one will be (1-based). */
   position: number;
   requireLocation: boolean;
+  requirePoint: boolean;
   clients: readonly CatalogClient[];
+  points: readonly CompanyPointRow[];
   addresses: readonly string[];
   onChange: (patch: Partial<StopDraft>) => void;
   onChangeRemissionNumber: (value: string) => void;
@@ -106,7 +111,9 @@ export function RemissionReview({
             idPrefix="turn-stop"
             draft={draft}
             requireLocation={requireLocation}
+            requirePoint={requirePoint}
             clients={clients}
+            points={points}
             addresses={addresses}
             edited={edited}
             remissionCheck={check}

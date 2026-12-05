@@ -3,6 +3,7 @@
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import type { CompanyPointRow } from "../domain/company-point";
 import type { TurnBoard } from "../domain/turn-board";
 import { EnturnForm } from "./enturn-form";
 import type { CatalogClient } from "./stop-draft";
@@ -17,14 +18,18 @@ export function EnturnDialog({
   board,
   addresses,
   requireLocation,
+  requirePoint,
   clients,
+  points,
   large = false,
   dayLabel,
 }: {
   board: TurnBoard;
   addresses: readonly string[];
   requireLocation: boolean;
+  requirePoint: boolean;
   clients: readonly CatalogClient[];
+  points: readonly CompanyPointRow[];
   large?: boolean;
   dayLabel?: string;
 }) {
@@ -39,7 +44,7 @@ export function EnturnDialog({
       </Button>
       {dayLabel && <JornadaStatus status={board.status} day={day} dayLabel={dayLabel} />}
       <TurnSheet open={open} onOpenChange={setOpen} variant="dialog" title="Nueva solicitud" description="Agrega las paradas una a una: sube la remisión y revisa los datos.">
-        {day && <EnturnForm turnDayId={day.id} addresses={addresses} requireLocation={requireLocation} clients={clients} onCreated={() => setOpen(false)} />}
+        {day && <EnturnForm turnDayId={day.id} addresses={addresses} requireLocation={requireLocation} requirePoint={requirePoint} clients={clients} points={points} onCreated={() => setOpen(false)} />}
       </TurnSheet>
     </div>
   );

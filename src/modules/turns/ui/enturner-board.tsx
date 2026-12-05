@@ -4,6 +4,7 @@ import { Eye, Pencil, X } from "lucide-react";
 import { useState } from "react";
 import { Switch } from "@base-ui/react/switch";
 import { cancelTurnAction } from "../application/turn-actions";
+import type { CompanyPointRow } from "../domain/company-point";
 import type { TurnView } from "../domain/turn-board";
 import { ActionMenu, type ActionMenuItem } from "@/modules/petty-cash/ui/action-menu";
 import { EditTurnForm } from "./edit-turn-form";
@@ -19,7 +20,7 @@ import { useTurnAction } from "./use-turn-action";
 type Dialog = { kind: "file" | "edit"; id: number } | null;
 
 /** The enturner's day: every request, hers highlighted, a switch to see only hers and a menu on her own rows. */
-export function EnturnerTurnBoard({ turns, addresses, clients, showDate }: { turns: readonly TurnView[]; addresses: readonly string[]; clients: readonly CatalogClient[]; showDate: boolean }) {
+export function EnturnerTurnBoard({ turns, addresses, clients, points, showDate }: { turns: readonly TurnView[]; addresses: readonly string[]; clients: readonly CatalogClient[]; points: readonly CompanyPointRow[]; showDate: boolean }) {
   const [onlyMine, setOnlyMine] = useState(false);
   const [dialog, setDialog] = useState<Dialog>(null);
   const { run } = useTurnAction();
@@ -59,7 +60,7 @@ export function EnturnerTurnBoard({ turns, addresses, clients, showDate }: { tur
 
       <TurnSheet open={current !== undefined} onOpenChange={(open) => !open && setDialog(null)} variant="dialog" title={dialog?.kind === "edit" ? "Editar la solicitud" : "Paradas"} description={current ? `${remissionText(current)} · ${current.destination}` : undefined}>
         {current && dialog?.kind === "file" && <StopsDetail turn={current} />}
-        {current && dialog?.kind === "edit" && current.canEdit && <EditTurnForm turn={current} addresses={addresses} clients={clients} onClose={() => setDialog(null)} />}
+        {current && dialog?.kind === "edit" && current.canEdit && <EditTurnForm turn={current} addresses={addresses} clients={clients} points={points} onClose={() => setDialog(null)} />}
       </TurnSheet>
     </section>
   );

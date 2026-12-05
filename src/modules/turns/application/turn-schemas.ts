@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { dateField } from "@/modules/vehicles/application/vehicle-action-schemas";
 import { MAX_DURATION_MINUTES } from "../domain/duration-estimate";
+import { isUuid } from "../domain/company-point";
 import { normalizeRemissionNumber, parseWeightKg } from "../domain/remission";
 import { isTurnFilePath } from "../domain/turn-files";
 import { MAX_STOPS } from "../domain/turn-stops";
@@ -103,6 +104,13 @@ const stopFields = {
   weightKg: weightField,
   filePath: filePathField,
   clientLocationId: z.number().int().positive().nullish().transform((v) => v ?? null),
+  /** A company point (`company_points.id`), or the uuid of an active public punto (its row is created on demand). */
+  companyPointId: z.number().int().positive().nullish().transform((v) => v ?? null),
+  puntoId: z
+    .string()
+    .nullish()
+    .transform((v) => (v === undefined || v === null || v === "" ? null : v))
+    .refine((v) => v === null || isUuid(v), "El punto no es válido."),
 };
 
 const stopSchema = z.object(stopFields);

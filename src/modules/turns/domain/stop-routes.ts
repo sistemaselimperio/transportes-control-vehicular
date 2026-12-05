@@ -15,22 +15,25 @@ const oneLine = (text: string) =>
     .join(", ");
 
 /**
- * The link that opens one stop in Maps: the pasted link of its finca, the link pasted on the stop, the
- * coordinates of the finca, then a search by its address. Null when there is nothing to look for.
+ * The link that opens one stop in Maps: the pasted link of its company point or finca, the link pasted on
+ * the stop, the coordinates of the point or finca, then a search by its address. Null when there is nothing
+ * to look for.
  */
-export function stopMapsUrl(stop: Pick<StopRow, "destination" | "mapsUrl" | "location">): string | null {
-  const { location } = stop;
+export function stopMapsUrl(stop: Pick<StopRow, "destination" | "mapsUrl" | "location" | "point">): string | null {
+  const { location, point } = stop;
+  if (point?.mapsUrl) return point.mapsUrl;
   if (location?.mapsUrl) return location.mapsUrl;
   if (stop.mapsUrl) return stop.mapsUrl;
-  if (location && location.latitude !== null && location.longitude !== null) return search(`${location.latitude},${location.longitude}`);
+  const found = point ?? location;
+  if (found && found.latitude !== null && found.longitude !== null) return search(`${found.latitude},${found.longitude}`);
   const place = oneLine(stopPlaceText(stop));
   return place === "" ? null : search(encodeURIComponent(place));
 }
 
-/** One waypoint: lat,lng when the finca has coordinates, else its address. Blank when the stop has neither. */
-function waypoint(stop: Pick<StopRow, "destination" | "location">): string {
-  const { location } = stop;
-  if (location && location.latitude !== null && location.longitude !== null) return `${location.latitude},${location.longitude}`;
+/** One waypoint: lat,lng when the point or finca has coordinates, else its address. Blank when the stop has neither. */
+function waypoint(stop: Pick<StopRow, "destination" | "location" | "point">): string {
+  const found = stop.point ?? stop.location;
+  if (found && found.latitude !== null && found.longitude !== null) return `${found.latitude},${found.longitude}`;
   return oneLine(stopPlaceText(stop));
 }
 

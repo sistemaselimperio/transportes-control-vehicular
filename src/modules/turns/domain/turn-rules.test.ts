@@ -18,9 +18,9 @@ const BEFORE = new Date("2026-11-27T11:59:59Z");
 const INSIDE = new Date("2026-11-27T15:00:00Z");
 const AT_CLOSE = new Date("2026-11-27T22:00:00Z");
 
-const admin: TurnActor = { userId: "admin", canAdmin: true, canEnturn: false, requiresClientLocation: false };
-const enturner: TurnActor = { userId: "e1", canAdmin: false, canEnturn: true, requiresClientLocation: false };
-const nobody: TurnActor = { userId: "x", canAdmin: false, canEnturn: false, requiresClientLocation: false };
+const admin: TurnActor = { userId: "admin", canAdmin: true, canEnturn: false, requiresClientLocation: false, requiresCompanyPoint: false };
+const enturner: TurnActor = { userId: "e1", canAdmin: false, canEnturn: true, requiresClientLocation: false, requiresCompanyPoint: false };
+const nobody: TurnActor = { userId: "x", canAdmin: false, canEnturn: false, requiresClientLocation: false, requiresCompanyPoint: false };
 
 describe("windowStatus", () => {
   it("is pending before the window opens", () => expect(windowStatus(day, BEFORE)).toBe("pending"));

@@ -1,10 +1,12 @@
 "use client";
 
-import { CalendarX } from "lucide-react";
+import { CalendarX, MapPinned } from "lucide-react";
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import { PageHeader } from "@/components/app/page-header";
 import { formatShortDate } from "@/modules/shared/domain/dates";
 import type { SuggestionVehicle } from "../domain/assignment-suggestions";
+import type { CompanyPointRow } from "../domain/company-point";
 import type { TurnBoard, TurnView } from "../domain/turn-board";
 import { isMultiDay, type TurnRange } from "../domain/turn-range";
 import { AdminTurnBoard } from "./admin-turn-board";
@@ -35,7 +37,10 @@ export function TurnsView({
   vehicles,
   addresses,
   requiresClientLocation,
+  requiresCompanyPoint,
+  canManagePoints,
   clients,
+  points,
   defaultTimes,
 }: {
   range: TurnRange;
@@ -46,8 +51,14 @@ export function TurnsView({
   addresses: readonly string[];
   /** The session user must link every stop to a client and finca of the catalog. */
   requiresClientLocation: boolean;
+  /** The session user must link every stop to a company point. */
+  requiresCompanyPoint: boolean;
+  /** Sees the Puntos page: administers the turns or must pick a point. */
+  canManagePoints: boolean;
   /** The catalog for the stop pickers; empty for whoever never needs it. */
   clients: readonly CatalogClient[];
+  /** The company points for the stop pickers; empty for whoever never needs them. */
+  points: readonly CompanyPointRow[];
   defaultTimes: { opensTime: string; closesTime: string };
 }) {
   const { day, canManage } = board;
@@ -76,13 +87,24 @@ export function TurnsView({
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Enturnamientos" description="Solicitudes: un vehículo con una o varias paradas (remisión, lugar y peso). Se puede solicitar solo mientras la jornada está abierta; Leidy asigna el vehículo y registra la salida y la llegada." />
+      <PageHeader
+        title="Enturnamientos"
+        description="Solicitudes: un vehículo con una o varias paradas (remisión, lugar y peso). Se puede solicitar solo mientras la jornada está abierta; Leidy asigna el vehículo y registra la salida y la llegada."
+        actions={
+          canManagePoints ? (
+            <Link href="/enturnamientos/puntos" className="inline-flex h-11 items-center gap-1.5 rounded-lg border bg-card px-4 text-sm font-medium outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 md:h-9">
+              <MapPinned className="size-4" aria-hidden />
+              Puntos
+            </Link>
+          ) : undefined
+        }
+      />
 
       {canManage ? (
-        <JornadaBar range={range} today={today} board={board} defaultTimes={defaultTimes} action={<EnturnDialog board={board} addresses={addresses} requireLocation={requiresClientLocation} clients={clients} />} />
+        <JornadaBar range={range} today={today} board={board} defaultTimes={defaultTimes} action={<EnturnDialog board={board} addresses={addresses} requireLocation={requiresClientLocation} requirePoint={requiresCompanyPoint} clients={clients} points={points} />} />
       ) : (
         <div className="space-y-4">
-          <EnturnDialog board={board} addresses={addresses} requireLocation={requiresClientLocation} clients={clients} large dayLabel={dayLabel} />
+          <EnturnDialog board={board} addresses={addresses} requireLocation={requiresClientLocation} requirePoint={requiresCompanyPoint} clients={clients} points={points} large dayLabel={dayLabel} />
           <RangePicker range={range} today={today} />
         </div>
       )}
@@ -116,9 +138,9 @@ export function TurnsView({
           }
         />
       ) : canManage ? (
-        <AdminTurnBoard turns={shown} allTurns={turns} vehicles={vehicles} addresses={addresses} clients={clients} showDate={multiDay} />
+        <AdminTurnBoard turns={shown} allTurns={turns} vehicles={vehicles} addresses={addresses} clients={clients} points={points} showDate={multiDay} />
       ) : (
-        <EnturnerTurnBoard turns={shown} addresses={addresses} clients={clients} showDate={multiDay} />
+        <EnturnerTurnBoard turns={shown} addresses={addresses} clients={clients} points={points} showDate={multiDay} />
       )}
 
       <TurnToaster />

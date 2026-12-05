@@ -176,8 +176,8 @@ function streetOf(destination: string): string {
 }
 
 const NO_CITY = "Sin ciudad";
-const cityValue = (destination: string) => `ciudad:${normalizeAddress(cityOf(destination) ?? "")}`;
-const placeValue = (destination: string) => `lugar:${normalizeAddress(destination)}`;
+const cityValue = (city: string | null) => `ciudad:${normalizeAddress(city ?? "")}`;
+const placeValue = (text: string) => `lugar:${normalizeAddress(text)}`;
 
 export interface PlaceGroup {
   /** The city name, or "Sin ciudad". */
@@ -190,13 +190,31 @@ export interface PlaceGroup {
 /** What the place filter reads of a request: its stops (any active one counts), or its place when it has none. */
 export interface PlacedTurn {
   destination: string;
-  stops: ReadonlyArray<Pick<StopRow, "position" | "status" | "destination" | "location">>;
+  stops: ReadonlyArray<Pick<StopRow, "position" | "status" | "destination" | "location" | "point">>;
 }
 
-/** The places of a request, one per active stop; the request's own place when it has no stops. */
-function placesOf(turn: PlacedTurn): string[] {
-  const places = activeStops(turn.stops).map(stopPlaceText).filter((p) => p !== "");
-  return places.length > 0 ? places : turn.destination === "" ? [] : [turn.destination];
+/** One place of a request as the filter sees it: what identifies it, its city and how the list names it. */
+interface PlaceEntry {
+  text: string;
+  city: string | null;
+  label: string;
+}
+
+/** A place typed or read from a remission: its city is on its last line. */
+const addressEntry = (place: string): PlaceEntry => ({ text: place, city: cityOf(place), label: streetOf(place) });
+
+/**
+ * The places of a request, one per active stop; the request's own place when it has no stops. A company
+ * point is listed by its label, under the city of its address (when it has one).
+ */
+function placesOf(turn: PlacedTurn): PlaceEntry[] {
+  const entries = activeStops(turn.stops).flatMap((stop): PlaceEntry[] => {
+    if (stop.point) return [{ text: stop.point.label, city: cityOf(stop.point.address ?? ""), label: stop.point.label }];
+    const place = stopPlaceText(stop);
+    return place === "" ? [] : [addressEntry(place)];
+  });
+  if (entries.length > 0) return entries;
+  return turn.destination === "" ? [] : [addressEntry(turn.destination)];
 }
 
 /**
@@ -207,13 +225,13 @@ function placesOf(turn: PlacedTurn): string[] {
 export function placeGroups(turns: readonly PlacedTurn[]): PlaceGroup[] {
   const groups = new Map<string, PlaceGroup>();
   const seen = new Set<string>();
-  for (const destination of turns.flatMap(placesOf)) {
-    const value = placeValue(destination);
+  for (const entry of turns.flatMap(placesOf)) {
+    const value = placeValue(entry.text);
     if (value === "lugar:" || seen.has(value)) continue;
     seen.add(value);
-    const key = cityValue(destination);
-    const group = groups.get(key) ?? { city: cityOf(destination) ?? NO_CITY, value: key, places: [] };
-    group.places.push({ label: streetOf(destination), value });
+    const key = cityValue(entry.city);
+    const group = groups.get(key) ?? { city: entry.city ?? NO_CITY, value: key, places: [] };
+    group.places.push({ label: entry.label, value });
     groups.set(key, group);
   }
   const sorted = [...groups.values()].sort((a, b) => Number(a.value === "ciudad:") - Number(b.value === "ciudad:") || a.city.localeCompare(b.city, "es"));
@@ -224,8 +242,8 @@ export function placeGroups(turns: readonly PlacedTurn[]): PlaceGroup[] {
 /** The requests with a stop in a city ("ciudad:…") or at one place ("lugar:…"); all of them for {@link ALL_PLACES}. */
 export function filterByPlace<T extends PlacedTurn>(turns: readonly T[], value: string): T[] {
   if (value === ALL_PLACES) return [...turns];
-  const key = value.startsWith("ciudad:") ? cityValue : placeValue;
-  return turns.filter((t) => placesOf(t).some((place) => key(place) === value));
+  const keyOf = value.startsWith("ciudad:") ? (e: PlaceEntry) => cityValue(e.city) : (e: PlaceEntry) => placeValue(e.text);
+  return turns.filter((t) => placesOf(t).some((entry) => keyOf(entry) === value));
 }
 
 /** The text of the range button: "Hoy", "2 dic" or "28 nov – 4 dic". */

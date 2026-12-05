@@ -1,6 +1,7 @@
 "use client";
 
 import { CheckCircle2, Loader2, PencilLine, XCircle } from "lucide-react";
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -8,6 +9,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { PLACE_MAX } from "../application/turn-schemas";
+import type { CompanyPointRow } from "../domain/company-point";
 import { AddressInput } from "./address-input";
 import type { CatalogClient, StopDraft } from "./stop-draft";
 import { FIELD } from "./turn-styles";
@@ -138,15 +140,58 @@ export function CatalogPicker({
   );
 }
 
+/** The company points ("puntos de la empresa"). They are created in the Puntos page. */
+export function PointPicker({
+  id,
+  value,
+  points,
+  edited,
+  onChange,
+}: {
+  id: string;
+  value: string | null;
+  points: readonly CompanyPointRow[];
+  edited?: boolean;
+  onChange: (pointKey: string | null) => void;
+}) {
+  const picked = points.find((p) => p.key === value);
+  // A stop kept at a point that is not in the list (a punto switched off) stays pickable as it was.
+  const kept = value !== null && !picked;
+  return (
+    <ReviewField label="Punto de la empresa" htmlFor={id} required edited={edited} className="sm:col-span-3">
+      <NativeSelect id={id} value={value ?? ""} required onChange={(e) => onChange(e.target.value === "" ? null : e.target.value)}>
+        <option value="">Elige el punto</option>
+        {kept && <option value={value}>Punto actual</option>}
+        {points.map((p) => (
+          <option key={p.key} value={p.key}>
+            {p.label}
+          </option>
+        ))}
+      </NativeSelect>
+      <p className="text-xs text-muted-foreground">
+        {picked?.address ? `${picked.address.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).join(", ")}. ` : ""}
+        Si falta uno, créalo en{" "}
+        <Link href="/enturnamientos/puntos" className="font-medium text-brand underline-offset-4 hover:underline">
+          Puntos
+        </Link>
+        .
+      </p>
+    </ReviewField>
+  );
+}
+
 /**
- * The fields of one stop: remission, weight and the place. A user that requires the catalog picks client and
- * finca; everybody else reviews the address and may paste a Google Maps link.
+ * The fields of one stop: remission, weight and the place. A user that requires a company point picks it; one
+ * that requires the catalog picks client and finca; everybody else reviews the address and may paste a Google
+ * Maps link.
  */
 export function StopFields({
   idPrefix,
   draft,
   requireLocation,
+  requirePoint,
   clients,
+  points,
   addresses,
   edited,
   remissionCheck,
@@ -158,7 +203,10 @@ export function StopFields({
   idPrefix: string;
   draft: StopDraft;
   requireLocation: boolean;
+  /** Every stop must pick a company point (instead of an address or a finca). */
+  requirePoint: boolean;
   clients: readonly CatalogClient[];
+  points: readonly CompanyPointRow[];
   addresses: readonly string[];
   /** The values the user changed after the AI read them. */
   edited?: { remissionNumber: boolean; address: boolean; weightKg: boolean; client: boolean };
@@ -214,7 +262,9 @@ export function StopFields({
         </p>
       </ReviewField>
 
-      {requireLocation ? (
+      {requirePoint ? (
+        <PointPicker id={id("point")} value={draft.pointKey} points={points} onChange={(pointKey) => onChange({ pointKey })} />
+      ) : requireLocation ? (
         <div className="grid gap-x-3 gap-y-2 sm:col-span-3 sm:grid-cols-2">
           <CatalogPicker id={idPrefix} draft={draft} clients={clients} edited={edited?.client} onChange={onChange} />
         </div>

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { StopPoint } from "./company-point";
 import {
   activeStops,
   lugarSummary,
@@ -24,6 +25,15 @@ const LOCATION: StopLocation = {
   longitude: null,
 };
 
+const POINT: StopPoint = {
+  pointId: 4,
+  label: "CUB — Cucaita",
+  address: "Km 3 vía Cucaita",
+  mapsUrl: null,
+  latitude: null,
+  longitude: null,
+};
+
 const stop = (id: number, over: Partial<StopRow> = {}): StopRow => ({
   id,
   position: id,
@@ -34,6 +44,7 @@ const stop = (id: number, over: Partial<StopRow> = {}): StopRow => ({
   weightTons: 2,
   hasFile: false,
   location: null,
+  point: null,
   ...over,
 });
 
@@ -74,6 +85,22 @@ describe("stop texts", () => {
   });
 });
 
+describe("stop texts of a company point", () => {
+  const atPoint = stop(1, { destination: null, point: POINT });
+  it("names the point by its label, in the table and in the title", () => {
+    expect(stopLabel(atPoint)).toBe("CUB — Cucaita");
+    expect(stopTitle(atPoint)).toBe("CUB — Cucaita");
+  });
+  it("places it by its address, or by its label when it has none", () => {
+    expect(stopPlaceText(atPoint)).toBe("Km 3 vía Cucaita");
+    expect(stopPlaceText(stop(1, { destination: null, point: { ...POINT, address: " " } }))).toBe("CUB — Cucaita");
+    expect(stopPlaceText(stop(1, { destination: null, point: { ...POINT, address: null } }))).toBe("CUB — Cucaita");
+  });
+  it("shows the point in the lugar summary", () => {
+    expect(lugarSummary([atPoint, stop(2)])).toEqual({ primary: "1. CUB — Cucaita", secondary: "Km 3 vía Cucaita", extra: 1, extraLabel: "+1 parada" });
+  });
+});
+
 describe("summarizeStops", () => {
   it("summarizes the first active stop and the total of the active ones", () => {
     const stops = [
@@ -94,14 +121,14 @@ describe("summarizeStops", () => {
 describe("lugarSummary", () => {
   it("shows the first active stop numbered and how many more there are", () => {
     const stops = [stop(1, { destination: null, location: LOCATION }), stop(2), stop(3), stop(4, { status: "cancelada" })];
-    expect(lugarSummary(stops)).toEqual({ primary: "1. Finca La Y", extra: 2, extraLabel: "+2 paradas" });
+    expect(lugarSummary(stops)).toEqual({ primary: "1. Finca La Y", secondary: null, extra: 2, extraLabel: "+2 paradas" });
   });
   it("uses the singular and no extra for one stop", () => {
     expect(lugarSummary([stop(1), stop(2)]).extraLabel).toBe("+1 parada");
-    expect(lugarSummary([stop(1)])).toEqual({ primary: "1. Calle 1", extra: 0, extraLabel: null });
+    expect(lugarSummary([stop(1)])).toEqual({ primary: "1. Calle 1", secondary: null, extra: 0, extraLabel: null });
   });
   it("is blank without active stops", () => {
-    expect(lugarSummary([stop(1, { status: "cancelada" })])).toEqual({ primary: "", extra: 0, extraLabel: null });
+    expect(lugarSummary([stop(1, { status: "cancelada" })])).toEqual({ primary: "", secondary: null, extra: 0, extraLabel: null });
   });
 });
 
