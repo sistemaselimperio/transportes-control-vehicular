@@ -400,6 +400,13 @@
       "when": 1797792002000,
       "tag": "0056_siesa_dairy_products",
       "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1797792003000,
+      "tag": "0057_turn_stops",
+      "breakpoints": true
     }
   ]
 }

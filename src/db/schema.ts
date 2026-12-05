@@ -838,6 +838,8 @@ export const user = transportes.table("user", {
   canAdminTurns: boolean("can_admin_turns").notNull().default(false),
   /** Enturns vehicles (and cancels own turns) while a jornada window is open. */
   canEnturn: boolean("can_enturn").notNull().default(false),
+  /** Every stop of this user's turn requests must pick a client and finca of the clients catalog (see `src/modules/turns`). */
+  requiresClientLocation: boolean("requires_client_location").notNull().default(false),
   /** Only users with this flag are warned on "Hoy" (and in the nav badge) about a trip programmed on a parked vehicle. */
   receivesParkedTripAlerts: boolean("receives_parked_trip_alerts").notNull().default(false),
 });
@@ -1157,8 +1159,14 @@ export const turnDays = transportes.table(
 );
 
 /**
- * A request of a jornada (remission, address, weight, needed hour); an admin assigns the vehicle later and
- * follows the trip. `status` is explicit (see the domain state machine); cancelling keeps the row (soft).
+ * A request of a jornada: one vehicle with N ordered stops (`turnStops`: remission, place and weight each) and
+ * the needed hour; an admin assigns the vehicle later and follows the trip. `status` is explicit (see the
+ * domain state machine); cancelling keeps the row (soft).
+ *
+ * LEGACY: `remissionNumber`, `destination`, `weightTons` and `filePath` held the single remission of the
+ * request before the stops existed (migration 0057 copied them into one stop per request). New code neither
+ * reads nor writes them; they stay (and `destination` is nullable) only so the previously deployed code keeps
+ * working until this release is live. Drop them, and `turns_remission_active_uq`, in a later migration.
  */
 export const turns = transportes.table(
   "turns",
@@ -1173,13 +1181,13 @@ export const turns = transportes.table(
     vehicleId: integer("vehicle_id").references(() => vehicles.id, { onDelete: "cascade" }),
     /** Old requests only: the free-text product the form used to ask for. */
     product: text(),
-    /** The remission number, normalized ("CEM-320"); null when typed by hand without one. */
+    /** LEGACY (see above): moved to `turnStops`. */
     remissionNumber: text("remission_number"),
-    /** The address ("Lugar"), free text. */
-    destination: text().notNull(),
-    /** The printed total of the remission in tons (kilograms / 1000); null on old requests. */
+    /** LEGACY (see above): moved to `turnStops`; nullable now, new requests leave it empty. */
+    destination: text(),
+    /** LEGACY (see above): moved to `turnStops`. */
     weightTons: numeric("weight_tons", { precision: 9, scale: 3, mode: "number" }),
-    /** The remission file in the `vehicle-files` bucket (`turnos/YYYY/MM/<uuid>.<ext>`). */
+    /** LEGACY (see above): moved to `turnStops`. */
     filePath: text("file_path"),
     /** The instant the request is needed (Bogotá wall-clock on the jornada's date); null when no hour was given. */
     neededAt: timestamp("needed_at", { withTimezone: true }),
@@ -1201,10 +1209,56 @@ export const turns = transportes.table(
     check("turns_status_valid", sql`${t.status} in ('pendiente', 'asignado', 'en_camino', 'cumplido', 'no_cumplido', 'cancelado')`),
     check("turns_weight_positive", sql`${t.weightTons} is null or ${t.weightTons} > 0`),
     check("turns_estimated_duration_positive", sql`${t.estimatedDurationMinutes} is null or ${t.estimatedDurationMinutes} > 0`),
-    // One remission per request: while a turn is alive its number cannot be used by another.
+    // LEGACY: the rule moved to `turn_stops_remission_active_uq`; kept for the previously deployed code.
     uniqueIndex("turns_remission_active_uq")
       .on(t.remissionNumber)
       .where(sql`remission_number is not null and status not in ('cancelado', 'no_cumplido')`),
+  ],
+);
+
+/**
+ * A stop of a request: the ordered places the one vehicle visits, each with its own remission and weight.
+ * `position` is 1..N and unique per request (the active stops first, the cancelled ones after them). A stop
+ * names its place either with a link to a finca of the clients catalog (only the link: client and finca text
+ * are read from the catalog, never copied) or with an `destination` address. Cancelling keeps the row (soft).
+ */
+export const turnStops = transportes.table(
+  "turn_stops",
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    turnId: integer("turn_id")
+      .notNull()
+      .references(() => turns.id, { onDelete: "cascade" }),
+    position: integer().notNull(),
+    /** activa or cancelada. */
+    status: text().notNull().default("activa"),
+    /** The remission number, normalized ("CEM-320"); null when typed by hand without one. */
+    remissionNumber: text("remission_number"),
+    /** The address ("Lugar"), free text; null when the stop is linked to a finca. */
+    destination: text(),
+    /** A Google Maps link pasted by the user (optional). */
+    mapsUrl: text("maps_url"),
+    /** Tons (kilograms / 1000); null only on stops copied from old requests that had no weight. */
+    weightTons: numeric("weight_tons", { precision: 9, scale: 3, mode: "number" }),
+    /** The remission file in the `vehicle-files` bucket (`turnos/YYYY/MM/<uuid>.<ext>`). */
+    filePath: text("file_path"),
+    /** The finca of the catalog; a finca with stops cannot be deleted. */
+    clientLocationId: integer("client_location_id").references(() => clientLocations.id, { onDelete: "restrict" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    cancelledBy: text("cancelled_by").references(() => user.id, { onDelete: "set null" }),
+  },
+  (t) => [
+    index("turn_stops_location_idx").on(t.clientLocationId),
+    uniqueIndex("turn_stops_turn_position_uq").on(t.turnId, t.position),
+    // One remission per live stop: while a stop is active its number cannot be used by another.
+    uniqueIndex("turn_stops_remission_active_uq")
+      .on(t.remissionNumber)
+      .where(sql`remission_number is not null and status = 'activa'`),
+    check("turn_stops_status_valid", sql`${t.status} in ('activa', 'cancelada')`),
+    check("turn_stops_position_positive", sql`${t.position} > 0`),
+    check("turn_stops_weight_positive", sql`${t.weightTons} is null or ${t.weightTons} > 0`),
+    check("turn_stops_place_present", sql`${t.destination} is not null or ${t.clientLocationId} is not null`),
   ],
 );
 
