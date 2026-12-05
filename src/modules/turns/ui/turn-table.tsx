@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { formatShortDate } from "@/modules/shared/domain/dates";
 import type { TurnView } from "../domain/turn-board";
-import { OwnMarker, PlateOrDash, remissionText, WeightText, WhoText } from "./turn-cells";
+import { LugarText, OwnMarker, PlateOrDash, remissionText, WeightText, WhoText } from "./turn-cells";
 import { TurnStatusBadge } from "./turn-status-badge";
 
 const TH = "px-3 py-2 text-left text-xs font-medium whitespace-nowrap text-muted-foreground";
@@ -87,7 +87,7 @@ export function TurnTable({
                   )}
                 </td>
                 <td className={cn(TD, "max-w-64 min-w-40 whitespace-pre-line break-words")}>
-                  {turn.destination}
+                  <LugarText turn={turn} />
                   {turn.notes && <span className="mt-0.5 line-clamp-2 block text-xs text-muted-foreground">{turn.notes}</span>}
                 </td>
                 <td className={cn(TD, "whitespace-nowrap")}><WeightText turn={turn} /></td>
@@ -116,7 +116,7 @@ function MobileLines({ turn, marker, showDate }: { turn: TurnView; marker: boole
         <span className="ml-auto"><TurnStatusBadge status={turn.status} /></span>
       </span>
       <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-muted-foreground">
-        <span className="min-w-0 break-words whitespace-pre-line">{turn.destination}</span>
+        <span className="min-w-0 break-words"><LugarText turn={turn} /></span>
         <span aria-hidden>·</span>
         <WeightText turn={turn} />
         <span aria-hidden>·</span>

@@ -8,7 +8,8 @@ import type { TurnView } from "../domain/turn-board";
 import { ActionMenu, type ActionMenuItem } from "@/modules/petty-cash/ui/action-menu";
 import { EditTurnForm } from "./edit-turn-form";
 import { remissionText } from "./turn-cells";
-import { RemissionViewer } from "./turn-detail-panel";
+import { StopsDetail } from "./turn-detail-panel";
+import type { CatalogClient } from "./stop-draft";
 import { TurnEmpty } from "./turn-empty";
 import { TurnSheet } from "./turn-sheet";
 import { TurnTable } from "./turn-table";
@@ -18,7 +19,7 @@ import { useTurnAction } from "./use-turn-action";
 type Dialog = { kind: "file" | "edit"; id: number } | null;
 
 /** The enturner's day: every request, hers highlighted, a switch to see only hers and a menu on her own rows. */
-export function EnturnerTurnBoard({ turns, addresses, showDate }: { turns: readonly TurnView[]; addresses: readonly string[]; showDate: boolean }) {
+export function EnturnerTurnBoard({ turns, addresses, clients, showDate }: { turns: readonly TurnView[]; addresses: readonly string[]; clients: readonly CatalogClient[]; showDate: boolean }) {
   const [onlyMine, setOnlyMine] = useState(false);
   const [dialog, setDialog] = useState<Dialog>(null);
   const { run } = useTurnAction();
@@ -27,7 +28,7 @@ export function EnturnerTurnBoard({ turns, addresses, showDate }: { turns: reado
 
   function menuItems(turn: TurnView): ActionMenuItem[] {
     const items: ActionMenuItem[] = [];
-    if (turn.canViewFile) items.push({ label: "Ver remisión", icon: Eye, onSelect: () => setDialog({ kind: "file", id: turn.id }) });
+    items.push({ label: "Ver paradas", icon: Eye, onSelect: () => setDialog({ kind: "file", id: turn.id }) });
     if (turn.canEdit) items.push({ label: "Editar", icon: Pencil, onSelect: () => setDialog({ kind: "edit", id: turn.id }) });
     if (turn.canCancel) items.push({ label: "Cancelar", icon: X, destructive: true, onSelect: () => run(() => cancelTurnAction(turn.id)) });
     return items;
@@ -56,9 +57,9 @@ export function EnturnerTurnBoard({ turns, addresses, showDate }: { turns: reado
         />
       )}
 
-      <TurnSheet open={current !== undefined} onOpenChange={(open) => !open && setDialog(null)} variant="dialog" title={dialog?.kind === "edit" ? "Editar la solicitud" : "Remisión"} description={current ? `${remissionText(current)} · ${current.destination}` : undefined}>
-        {current && dialog?.kind === "file" && <RemissionViewer turnId={current.id} label={remissionText(current)} />}
-        {current && dialog?.kind === "edit" && current.canEdit && <EditTurnForm turn={current} addresses={addresses} onClose={() => setDialog(null)} />}
+      <TurnSheet open={current !== undefined} onOpenChange={(open) => !open && setDialog(null)} variant="dialog" title={dialog?.kind === "edit" ? "Editar la solicitud" : "Paradas"} description={current ? `${remissionText(current)} · ${current.destination}` : undefined}>
+        {current && dialog?.kind === "file" && <StopsDetail turn={current} />}
+        {current && dialog?.kind === "edit" && current.canEdit && <EditTurnForm turn={current} addresses={addresses} clients={clients} onClose={() => setDialog(null)} />}
       </TurnSheet>
     </section>
   );

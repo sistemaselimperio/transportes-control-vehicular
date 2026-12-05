@@ -15,6 +15,8 @@ export interface TurnActor {
   canAdmin: boolean;
   /** Creates requests while the window is open. */
   canEnturn: boolean;
+  /** Every stop of her requests must pick a client and finca of the catalog. */
+  requiresClientLocation: boolean;
 }
 
 export interface TurnWindow {

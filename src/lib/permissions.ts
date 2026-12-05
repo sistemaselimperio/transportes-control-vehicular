@@ -225,6 +225,14 @@ export function canEnturn(flag: unknown): boolean {
   return flag === true;
 }
 
+/**
+ * A user whose turn requests must name, for every stop, a client and finca of the clients catalog
+ * (instead of a typed address). Closed for anything but `true`.
+ */
+export function requiresClientLocation(flag: unknown): boolean {
+  return flag === true;
+}
+
 /** Sees the enturnamientos page: administers them or enturns. */
 export function canUseTurns(adminFlag: unknown, enturnFlag: unknown): boolean {
   return canAdminTurns(adminFlag) || canEnturn(enturnFlag);

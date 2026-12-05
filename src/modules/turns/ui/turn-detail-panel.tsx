@@ -10,6 +10,8 @@ import { AssignPanel } from "./assign-panel";
 import { DeleteConfirm } from "./delete-confirm";
 import { EditTurnForm } from "./edit-turn-form";
 import { NotFulfilledForm } from "./not-fulfilled-form";
+import type { CatalogClient } from "./stop-draft";
+import { StopsList } from "./stops-list";
 import { PlateOrDash, remissionText, WeightText, WhoText } from "./turn-cells";
 import { TurnStatusBadge } from "./turn-status-badge";
 import { BTN } from "./turn-styles";
@@ -32,6 +34,7 @@ export function TurnDetailPanel({
   turns,
   vehicles,
   addresses,
+  clients,
   initialPanel,
   onClose,
 }: {
@@ -39,6 +42,7 @@ export function TurnDetailPanel({
   turns: readonly TurnView[];
   vehicles: ReadonlyArray<SuggestionVehicle>;
   addresses: readonly string[];
+  clients: readonly CatalogClient[];
   initialPanel: DetailPanel;
   /** Closes the whole side panel. */
   onClose: () => void;
@@ -47,20 +51,16 @@ export function TurnDetailPanel({
   const [panel, setPanel] = useState<DetailPanel>(initialPanel);
   const toggle = (next: Exclude<DetailPanel, null>) => setPanel((current) => (current === next ? null : next));
   const closePanel = () => setPanel(null);
+  const [fileStop, setFileStop] = useState<number | null>(null);
   const label = `${remissionText(turn)} · ${turn.destination}`;
 
   return (
     <div className="space-y-4">
       <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
         <Fact label="Estado"><TurnStatusBadge status={turn.status} /></Fact>
-        <Fact label="Remisión">{remissionText(turn)}</Fact>
-        <Fact label="Peso"><WeightText turn={turn} /></Fact>
+        <Fact label="Peso total"><WeightText turn={turn} /></Fact>
         <Fact label="Carro"><PlateOrDash turn={turn} /></Fact>
         <Fact label="Quién"><WhoText turn={turn} marker={false} /></Fact>
-        <div className="col-span-2 min-w-0 sm:col-span-3">
-          <dt className="text-xs text-muted-foreground">Lugar</dt>
-          <dd className="text-sm font-medium break-words whitespace-pre-line">{turn.destination}</dd>
-        </div>
         {turn.notes && (
           <div className="col-span-2 min-w-0 sm:col-span-3">
             <dt className="text-xs text-muted-foreground">Observación</dt>
@@ -68,6 +68,7 @@ export function TurnDetailPanel({
           </div>
         )}
       </dl>
+      <StopsList turn={turn} onFile={setFileStop} />
       {turn.notFulfilledReason && <p className="rounded-lg bg-destructive-soft p-2 text-sm text-destructive">No cumplido: {turn.notFulfilledReason}</p>}
 
       <div className="flex flex-wrap items-center gap-2 border-y py-3">
@@ -111,18 +112,29 @@ export function TurnDetailPanel({
       </div>
 
       {panel === "assign" && turn.canAssign && <AssignPanel turn={turn} turns={turns} vehicles={vehicles} onClose={closePanel} />}
-      {panel === "edit" && turn.canEdit && <EditTurnForm turn={turn} addresses={addresses} onClose={closePanel} />}
+      {panel === "edit" && turn.canEdit && <EditTurnForm turn={turn} addresses={addresses} clients={clients} onClose={closePanel} />}
       {panel === "notFulfilled" && turn.canMarkNotFulfilled && <NotFulfilledForm turn={turn} onClose={closePanel} />}
       {panel === "delete" && turn.canDelete && <DeleteConfirm label={label} pending={pending} onConfirm={() => run(() => deleteTurnAction(turn.id), onClose)} onCancel={closePanel} />}
 
-      {turn.canViewFile && <RemissionViewer turnId={turn.id} label={label} />}
+      {fileStop !== null && <RemissionViewer stopId={fileStop} label={label} onClose={() => setFileStop(null)} />}
+    </div>
+  );
+}
+
+/** The stops of a request and, on demand, the remission of one of them (the enturner's view of her requests). */
+export function StopsDetail({ turn }: { turn: TurnView }) {
+  const [fileStop, setFileStop] = useState<number | null>(null);
+  return (
+    <div className="space-y-4">
+      <StopsList turn={turn} onFile={setFileStop} />
+      {fileStop !== null && <RemissionViewer stopId={fileStop} label={remissionText(turn)} onClose={() => setFileStop(null)} />}
     </div>
   );
 }
 
 /** The stored remission shown inline (the route streams it inline: PDF or image). */
-export function RemissionViewer({ turnId, label }: { turnId: number; label: string }) {
-  const src = `/api/enturnamientos/${turnId}/archivo`;
+export function RemissionViewer({ stopId, label, onClose }: { stopId: number; label: string; onClose: () => void }) {
+  const src = `/api/enturnamientos/paradas/${stopId}/archivo`;
   return (
     <section aria-label="Remisión" className="space-y-2">
       <div className="flex items-center justify-between gap-2">
@@ -131,6 +143,9 @@ export function RemissionViewer({ turnId, label }: { turnId: number; label: stri
           <ExternalLink className="size-4" aria-hidden />
           Abrir en otra pestaña
         </a>
+        <Button type="button" variant="ghost" className={BTN} onClick={onClose}>
+          Cerrar
+        </Button>
       </div>
       <iframe src={src} title={`Remisión ${label}`} className="h-[28rem] w-full rounded-lg border bg-muted" />
     </section>

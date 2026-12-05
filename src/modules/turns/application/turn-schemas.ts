@@ -4,11 +4,13 @@ import { dateField } from "@/modules/vehicles/application/vehicle-action-schemas
 import { MAX_DURATION_MINUTES } from "../domain/duration-estimate";
 import { normalizeRemissionNumber, parseWeightKg } from "../domain/remission";
 import { isTurnFilePath } from "../domain/turn-files";
+import { MAX_STOPS } from "../domain/turn-stops";
 import { NOT_FULFILLED_REASON_MAX } from "../domain/turn-status";
 import { isTimeOfDay } from "../domain/turn-window";
 
 export const PLACE_MAX = 500;
 export const NOTES_MAX = 500;
+export const MAPS_URL_MAX = 2000;
 export const MIN_DURATION_MINUTES = 5;
 
 export const idSchema = z.number().int().positive();
@@ -38,12 +40,14 @@ export const createDaySchema = windowTimesSchema.extend({
   date: dateField("La fecha"),
 });
 
-const requiredText = (label: string, max: number) =>
+/** Optional text: blank or missing means none (null); too long is refused. */
+const optionalText = (label: string, max: number) =>
   z
     .string()
-    .default("")
-    .transform((v) => v.trim())
-    .pipe(z.string().min(1, `${label}: es obligatorio.`).max(max, `${label}: es demasiado largo.`));
+    .nullish()
+    .transform((v) => (v ?? "").trim())
+    .pipe(z.string().max(max, `${label}: es demasiado largo.`))
+    .transform((v) => (v === "" ? null : v));
 
 /** Kilograms typed or read from the remission ("4,200.00"); a positive number up to 100 tons. */
 const weightField = z
@@ -75,27 +79,62 @@ const notesField = z
   .pipe(z.string().max(NOTES_MAX, "La observación: es demasiado larga."))
   .transform((v) => (v === "" ? null : v));
 
+/** What every request carries: the optional needed hour and note. */
 const requestFields = {
-  destination: requiredText("El lugar", PLACE_MAX),
-  weightKg: weightField,
   neededTime: optionalTimeField("La hora"),
-  remissionNumber: remissionField,
   notes: notesField,
 };
 
-/** A new request. `filePath` is the remission already uploaded to storage (blank when typed by hand). */
+/** The remission file already uploaded to storage (blank when typed by hand). */
+const filePathField = z
+  .string()
+  .nullish()
+  .transform((v) => (v === undefined || v === null || v === "" ? null : v))
+  .refine((v) => v === null || isTurnFilePath(v), "El archivo de la remisión no es válido.");
+
+/**
+ * One stop. The address may be blank here: a stop linked to a finca of the catalog has none, and the
+ * command (which knows who asks) decides whether the address or the finca is required.
+ */
+const stopFields = {
+  remissionNumber: remissionField,
+  destination: optionalText("El lugar", PLACE_MAX),
+  mapsUrl: optionalText("El enlace de Maps", MAPS_URL_MAX),
+  weightKg: weightField,
+  filePath: filePathField,
+  clientLocationId: z.number().int().positive().nullish().transform((v) => v ?? null),
+};
+
+const stopSchema = z.object(stopFields);
+
+/**
+ * A stop of an edit: `id` is null for a new one; `cancelled` cancels it. Unlike a new stop, a missing
+ * `filePath` means "keep the file it has"; blank or null removes it.
+ */
+const stopEditSchema = z.object({
+  id: z.number().int().positive().nullish().transform((v) => v ?? null),
+  cancelled: z.boolean().default(false),
+  ...stopFields,
+  filePath: z
+    .string()
+    .nullish()
+    .transform((v) => (v === undefined ? undefined : v === null || v === "" ? null : v))
+    .refine((v) => v === undefined || v === null || isTurnFilePath(v), "El archivo de la remisión no es válido."),
+});
+
+/** A new request: the jornada, the hour and note, and its stops in order. */
 export const enturnSchema = z.object({
   turnDayId: z.coerce.number().int().positive("La jornada no es válida."),
   ...requestFields,
-  filePath: z
-    .string()
-    .optional()
-    .transform((v) => (v === undefined || v === "" ? null : v))
-    .refine((v) => v === null || isTurnFilePath(v), "El archivo de la remisión no es válido."),
+  stops: z.array(stopSchema).min(1, "Agrega al menos una parada.").max(MAX_STOPS, `Una solicitud admite hasta ${MAX_STOPS} paradas.`),
 });
 
-/** Editing the request: address, weight, hour, remission number and note. */
-export const updateTurnSchema = z.object(requestFields);
+/** Editing the request: hour, note and every stop (existing ones with their id, new ones with none). */
+export const updateTurnSchema = z.object({
+  ...requestFields,
+  // The cancelled stops the form still shows count here too, so the cap is above the active one.
+  stops: z.array(stopEditSchema).max(MAX_STOPS * 3, "La solicitud tiene demasiadas paradas."),
+});
 
 /** The vehicle to assign (null goes back to pendiente) and, optionally, the minutes the trip is expected to take. */
 export const assignSchema = z.object({

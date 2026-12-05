@@ -1,69 +1,186 @@
 "use client";
 
-import { Loader2 } from "lucide-react";
-import { useId } from "react";
+import { ChevronDown, Loader2, Pencil, Plus, Trash2, Undo2 } from "lucide-react";
+import { useId, useRef, useState } from "react";
+import { toast } from "sonner";
 import { Field } from "@/components/app/action-form";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
 import { updateTurnAction } from "../application/turn-actions";
-import { NOTES_MAX, PLACE_MAX } from "../application/turn-schemas";
-import { tonsToKg } from "../domain/remission";
+import { NOTES_MAX } from "../application/turn-schemas";
 import type { TurnView } from "../domain/turn-board";
-import { AddressInput } from "./address-input";
-import { BTN, FIELD } from "./turn-styles";
+import { MAX_STOPS } from "../domain/turn-stops";
+import { formatBogotaTime } from "../domain/turn-window";
+import { SortableStops } from "./sortable-stops";
+import {
+  draftFromStop,
+  duplicateRemission,
+  newStopDraft,
+  reorderDrafts,
+  stopCaption,
+  stopDraftProblem,
+  toStopPayload,
+  type CatalogClient,
+  type StopDraft,
+} from "./stop-draft";
+import { StopFields } from "./stop-fields";
+import { BTN } from "./turn-styles";
 import { useTurnAction } from "./use-turn-action";
 
-/** Inline form to change remission, address, weight and hour of a request. */
+/**
+ * Inline form to change a request: the note and its stops. Stops are reordered by dragging the ⋮⋮ handle, edited,
+ * added by hand, or cancelled; nothing is saved until "Guardar". The catalog is required when the user who made
+ * the request must pick a client and finca for every stop. The remission file of a stop stays as it is.
+ */
 export function EditTurnForm({
   turn,
   addresses,
+  clients,
   onClose,
 }: {
   turn: TurnView;
   addresses: readonly string[];
+  clients: readonly CatalogClient[];
   onClose: () => void;
 }) {
   const { run, pending } = useTurnAction();
   const id = useId();
+  const keySeq = useRef(0);
+  const [notes, setNotes] = useState(turn.notes ?? "");
+  const [drafts, setDrafts] = useState<readonly StopDraft[]>(() =>
+    [...turn.stops]
+      .filter((s) => s.status === "activa")
+      .sort((a, b) => a.position - b.position)
+      .map((s) => draftFromStop(`saved-${s.id}`, s)),
+  );
+  /** The stop whose fields are open. */
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const requireLocation = turn.creatorRequiresClientLocation;
+  const live = drafts.filter((d) => !d.cancelled);
+
+  function change(key: string, patch: Partial<StopDraft>) {
+    setDrafts((list) => list.map((d) => (d.key === key ? { ...d, ...patch } : d)));
+  }
+
+  function add() {
+    const draft = newStopDraft(`new-${++keySeq.current}`);
+    setDrafts((list) => [...list, draft]);
+    setOpenKey(draft.key);
+  }
+
+  /** A saved stop is cancelled (and can be taken back until saving); a new one is simply dropped. */
+  function removeOrCancel(draft: StopDraft) {
+    if (draft.id === null) setDrafts((list) => list.filter((d) => d.key !== draft.key));
+    else change(draft.key, { cancelled: !draft.cancelled });
+    if (openKey === draft.key) setOpenKey(null);
+  }
+
+  function submit() {
+    for (const [index, draft] of live.entries()) {
+      const problem = stopDraftProblem(draft, requireLocation);
+      if (problem) {
+        setOpenKey(draft.key);
+        toast.error(`Parada ${index + 1}: ${problem}`);
+        return;
+      }
+    }
+    const repeated = duplicateRemission(drafts);
+    if (repeated) {
+      toast.error(`La remisión ${repeated} ya está en otra parada de esta solicitud.`);
+      return;
+    }
+    // The saved stops are sent in their new order; the form never sends a stop that was cancelled earlier.
+    run(
+      () => updateTurnAction(turn.id, { neededTime: turn.neededAt ? formatBogotaTime(turn.neededAt) : "", notes, stops: drafts.map(toStopPayload) }),
+      onClose,
+    );
+  }
+
   return (
     <form
       aria-label="Editar la solicitud"
       className="space-y-3 rounded-lg bg-muted p-3"
       onSubmit={(e) => {
         e.preventDefault();
-        const fd = new FormData(e.currentTarget);
-        run(() => updateTurnAction(turn.id, fd), onClose);
+        submit();
       }}
     >
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Remisión" htmlFor={`${id}-remission`}>
-          <Input id={`${id}-remission`} name="remissionNumber" className={FIELD} defaultValue={turn.remissionNumber ?? ""} maxLength={40} autoComplete="off" />
-        </Field>
-        <Field label="Lugar" htmlFor={`${id}-place`} required>
-          {turn.destination.includes("\n") ? (
-            <Textarea id={`${id}-place`} name="destination" className="field-sizing-content resize-none" rows={2} defaultValue={turn.destination} maxLength={PLACE_MAX} required />
-          ) : (
-            <AddressInput id={`${id}-place`} name="destination" className={FIELD} addresses={addresses} defaultValue={turn.destination} maxLength={PLACE_MAX} required />
-          )}
-        </Field>
-        <Field label="Peso (kg)" htmlFor={`${id}-weight`} required>
-          <Input
-            id={`${id}-weight`}
-            name="weightKg"
-            className={FIELD}
-            inputMode="decimal"
-            defaultValue={turn.weightTons === null ? "" : String(tonsToKg(turn.weightTons))}
-            required
-            autoComplete="off"
-          />
-        </Field>
-        <div className="sm:col-span-2">
-          <Field label="Observación" htmlFor={`${id}-notes`} hint="Opcional">
-            <Textarea id={`${id}-notes`} name="notes" className="field-sizing-content resize-none" rows={2} defaultValue={turn.notes ?? ""} maxLength={NOTES_MAX} />
-          </Field>
-        </div>
-      </div>
+      <section aria-label="Paradas de la solicitud" className="space-y-2">
+        <h3 className="text-sm font-semibold">
+          Paradas <span className="font-normal text-muted-foreground">· arrastra ⋮⋮ para cambiar el orden</span>
+        </h3>
+        <SortableStops
+          items={drafts.filter((d) => !d.cancelled)}
+          label={(d) => stopCaption(d, clients).title}
+          onReorder={(active, over) => setDrafts((list) => reorderDrafts(list, active, over))}
+          renderItem={(draft, index) => {
+            const { title, detail } = stopCaption(draft, clients);
+            const open = openKey === draft.key;
+            return (
+              <div className="space-y-2">
+                <div className="flex items-center gap-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium">
+                      {index + 1}. {title}
+                    </p>
+                    {detail && <p className="truncate text-xs text-muted-foreground">{detail}</p>}
+                  </div>
+                  <Button type="button" variant="ghost" className={BTN} aria-expanded={open} aria-label={`${open ? "Cerrar" : "Editar"} la parada ${index + 1}`} onClick={() => setOpenKey(open ? null : draft.key)}>
+                    {open ? <ChevronDown aria-hidden /> : <Pencil aria-hidden />}
+                  </Button>
+                  <Button type="button" variant="ghost" className={cn(BTN, "text-destructive hover:bg-destructive-soft hover:text-destructive")} aria-label={draft.id === null ? `Quitar la parada ${index + 1}` : `Cancelar la parada ${index + 1}`} onClick={() => removeOrCancel(draft)}>
+                    <Trash2 aria-hidden />
+                  </Button>
+                </div>
+                {open && (
+                  <StopFields
+                    idPrefix={`${id}-${draft.key}`}
+                    draft={draft}
+                    requireLocation={requireLocation}
+                    clients={clients}
+                    addresses={addresses}
+                    remissionCheck="idle"
+                    remissionTaken={false}
+                    onChange={(patch) => change(draft.key, patch)}
+                    onChangeRemission={(value) => change(draft.key, { remissionNumber: value })}
+                    onBlurRemission={() => undefined}
+                  />
+                )}
+              </div>
+            );
+          }}
+        />
+
+        {drafts.some((d) => d.cancelled) && (
+          <ul aria-label="Paradas que se cancelarán" className="space-y-1">
+            {drafts
+              .filter((d) => d.cancelled)
+              .map((d) => (
+                <li key={d.key} className="flex items-center gap-2 rounded-lg border border-dashed bg-card px-3 py-1.5 text-sm">
+                  <span className="min-w-0 flex-1 truncate text-muted-foreground line-through">{stopCaption(d, clients).title}</span>
+                  <span className="text-xs text-destructive">Se cancela al guardar</span>
+                  <Button type="button" variant="ghost" className={BTN} onClick={() => removeOrCancel(d)}>
+                    <Undo2 aria-hidden />
+                    Deshacer
+                  </Button>
+                </li>
+              ))}
+          </ul>
+        )}
+
+        {live.length === 0 && <p className="text-xs text-destructive">Sin paradas activas, la solicitud se cancela al guardar.</p>}
+
+        <Button type="button" variant="outline" className={BTN} disabled={pending || live.length >= MAX_STOPS} onClick={add}>
+          <Plus aria-hidden />
+          Agregar parada
+        </Button>
+      </section>
+
+      <Field label="Observación" htmlFor={`${id}-notes`} hint="Opcional">
+        <Textarea id={`${id}-notes`} className="field-sizing-content resize-none" rows={2} value={notes} maxLength={NOTES_MAX} onChange={(e) => setNotes(e.target.value)} />
+      </Field>
+
       <div className="flex flex-wrap gap-2">
         <Button type="submit" className={BTN} disabled={pending}>
           {pending ? <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden /> : null}

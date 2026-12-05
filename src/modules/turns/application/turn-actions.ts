@@ -36,6 +36,8 @@ const commands = createTurnCommands(turnRepository);
 const UNIQUE = {
   turn_days_date_uq: "Ya existe una jornada para esa fecha.",
   turns_remission_active_uq: "Esa remisión ya tiene una solicitud activa.",
+  turn_stops_remission_active_uq: "Esa remisión ya tiene una solicitud activa.",
+  turn_stops_turn_position_uq: "La solicitud cambió mientras la editabas. Recarga la página.",
 };
 
 const formValues = (fd: FormData) => Object.fromEntries(fd.entries());
@@ -131,31 +133,40 @@ export async function discardTurnUploadsAction(paths: unknown): Promise<void> {
 
 export type CheckRemissionResult = { ok: true; number: string | null; taken: boolean } | { ok: false; error: string };
 
-/** Whether a live request already holds this remission number: the review marks it before saving. */
-export async function checkRemissionAction(raw: unknown): Promise<CheckRemissionResult> {
+/** Whether a live request already holds this remission number (other than `exceptTurnId`, the one being edited): the review marks it before saving. */
+export async function checkRemissionAction(raw: unknown, exceptTurnId?: number | null): Promise<CheckRemissionResult> {
   try {
     const session = await requireTurns();
     const text = typeof raw === "string" ? raw.slice(0, 80) : "";
-    return { ok: true, ...(await commands.isRemissionTaken(turnActorOf(session), text)) };
+    const except = idSchema.nullish().parse(exceptTurnId) ?? null;
+    return { ok: true, ...(await commands.isRemissionTaken(turnActorOf(session), text, except)) };
   } catch (e) {
     const failure = actionFailure(e, { label: "turn remission check", expected: [TurnError] });
     return { ok: false, error: failure.error };
   }
 }
 
-/** Creates a request: the remission (already uploaded), its address, weight and needed hour. */
-export async function enturnAction(fd: FormData): Promise<TurnActionResult> {
+/** Creates a request: the hour, the note and its stops in order (each with its remission, already uploaded, place and weight). */
+export async function enturnAction(input: unknown): Promise<TurnActionResult> {
   return run(async (actor) => {
-    await commands.enturn(actor, enturnSchema.parse(formValues(fd)));
+    await commands.enturn(actor, enturnSchema.parse(input));
     return "Solicitud creada.";
   });
 }
 
-/** Edits address, weight, hour and remission number of a request. */
-export async function updateTurnAction(turnId: number, fd: FormData): Promise<TurnActionResult> {
+/** Saves a request as its form leaves it: hour, note and every stop (reordered, edited, added or cancelled). */
+export async function updateTurnAction(turnId: number, input: unknown): Promise<TurnActionResult> {
   return run(async (actor) => {
-    await commands.updateTurn(actor, idSchema.parse(turnId), updateTurnSchema.parse(formValues(fd)));
+    await commands.updateTurn(actor, idSchema.parse(turnId), updateTurnSchema.parse(input));
     return "Solicitud actualizada.";
+  });
+}
+
+/** Cancels one stop of a request; the last active one cancels the whole request. */
+export async function cancelStopAction(turnId: number, stopId: number): Promise<TurnActionResult> {
+  return run(async (actor) => {
+    await commands.cancelStop(actor, idSchema.parse(turnId), idSchema.parse(stopId));
+    return "Parada cancelada.";
   });
 }
 

@@ -24,6 +24,7 @@ function ports(over: Partial<ClientPorts> = {}): ClientPorts {
     insertClient: vi.fn(async () => undefined),
     updateClient: vi.fn(async () => true),
     countDeliveries: vi.fn(async () => 0),
+    countTurnStops: vi.fn(async () => 0),
     deleteClient: vi.fn(async () => true),
     ...over,
   };
@@ -129,6 +130,7 @@ function locationPorts(over: Partial<LocationPorts> = {}): LocationPorts {
     insertLocation: vi.fn(async () => undefined),
     updateLocation: vi.fn(async () => true),
     deleteLocation: vi.fn(async () => true),
+    countTurnStops: vi.fn(async () => 0),
     expandMapsLink: vi.fn(async () => null),
     ...over,
   };
@@ -202,6 +204,18 @@ describe("locations", () => {
     await expect(createLocationCommands(raced).update(8, location())).rejects.toThrow("La finca ya no existe.");
     const gone = locationPorts({ deleteLocation: vi.fn(async () => false) });
     await expect(createLocationCommands(gone).remove(8)).rejects.toThrow("La finca ya no existe.");
+  });
+
+  it("blocks the delete of a finca that turn stops use", async () => {
+    const p = locationPorts({ countTurnStops: vi.fn(async () => 3) });
+    await expect(createLocationCommands(p).remove(8)).rejects.toThrow("La finca tiene 3 enturnamientos; no se puede borrar.");
+    expect(p.countTurnStops).toHaveBeenCalledWith(8);
+    expect(p.deleteLocation).not.toHaveBeenCalled();
+  });
+
+  it("uses the singular for one turn stop of a finca", async () => {
+    const p = locationPorts({ countTurnStops: vi.fn(async () => 1) });
+    await expect(createLocationCommands(p).remove(8)).rejects.toThrow("La finca tiene 1 enturnamiento; no se puede borrar.");
   });
 
   it("deletes a finca", async () => {

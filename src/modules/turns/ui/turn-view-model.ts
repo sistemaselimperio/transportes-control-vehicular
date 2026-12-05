@@ -4,6 +4,7 @@ import { formatCapacityTons } from "@/modules/vehicles/domain/capacity";
 import { STATUS_LABELS, TURN_STATUSES, type TurnStatus } from "../domain/turn-status";
 import { kgToTons, normalizeAddress, parseWeightKg } from "../domain/remission";
 import type { WindowStatus } from "../domain/turn-rules";
+import { activeStops, stopPlaceText, type StopRow } from "../domain/turn-stops";
 import { formatBogotaClock, formatBogotaTime } from "../domain/turn-window";
 
 export type StatusTone = "warning" | "info" | "progress" | "success" | "danger" | "muted";
@@ -186,14 +187,27 @@ export interface PlaceGroup {
   places: Array<{ label: string; value: string }>;
 }
 
+/** What the place filter reads of a request: its stops (any active one counts), or its place when it has none. */
+export interface PlacedTurn {
+  destination: string;
+  stops: ReadonlyArray<Pick<StopRow, "position" | "status" | "destination" | "location">>;
+}
+
+/** The places of a request, one per active stop; the request's own place when it has no stops. */
+function placesOf(turn: PlacedTurn): string[] {
+  const places = activeStops(turn.stops).map(stopPlaceText).filter((p) => p !== "");
+  return places.length > 0 ? places : turn.destination === "" ? [] : [turn.destination];
+}
+
 /**
  * The places of the requests grouped by city for the place filter: cities sorted, the places without a
- * city last; each place once (case, accents and spaces ignored), sorted by its address.
+ * city last; each place once (case, accents and spaces ignored), sorted by its address. Every active
+ * stop of a request adds its place.
  */
-export function placeGroups(turns: ReadonlyArray<{ destination: string }>): PlaceGroup[] {
+export function placeGroups(turns: readonly PlacedTurn[]): PlaceGroup[] {
   const groups = new Map<string, PlaceGroup>();
   const seen = new Set<string>();
-  for (const { destination } of turns) {
+  for (const destination of turns.flatMap(placesOf)) {
     const value = placeValue(destination);
     if (value === "lugar:" || seen.has(value)) continue;
     seen.add(value);
@@ -207,11 +221,11 @@ export function placeGroups(turns: ReadonlyArray<{ destination: string }>): Plac
   return sorted;
 }
 
-/** The requests of a city ("ciudad:…") or of one place ("lugar:…"); all of them for {@link ALL_PLACES}. */
-export function filterByPlace<T extends { destination: string }>(turns: readonly T[], value: string): T[] {
+/** The requests with a stop in a city ("ciudad:…") or at one place ("lugar:…"); all of them for {@link ALL_PLACES}. */
+export function filterByPlace<T extends PlacedTurn>(turns: readonly T[], value: string): T[] {
   if (value === ALL_PLACES) return [...turns];
-  if (value.startsWith("ciudad:")) return turns.filter((t) => cityValue(t.destination) === value);
-  return turns.filter((t) => placeValue(t.destination) === value);
+  const key = value.startsWith("ciudad:") ? cityValue : placeValue;
+  return turns.filter((t) => placesOf(t).some((place) => key(place) === value));
 }
 
 /** The text of the range button: "Hoy", "2 dic" or "28 nov – 4 dic". */

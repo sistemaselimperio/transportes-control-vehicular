@@ -30,18 +30,28 @@ describe("createDaySchema", () => {
 });
 
 describe("enturnSchema", () => {
-  const valid = { turnDayId: "3", destination: " Finca La Esperanza ", weightKg: "4,200.00", neededTime: "07:30" };
+  const stop = { destination: " Finca La Esperanza ", weightKg: "4,200.00" };
+  const valid = { turnDayId: "3", neededTime: "07:30", stops: [stop] };
 
-  it("coerces the id, trims the address and reads the weight in kilograms", () => {
+  it("coerces the id, trims the address and reads each weight in kilograms", () => {
     expect(enturnSchema.parse(valid)).toEqual({
       turnDayId: 3,
-      destination: "Finca La Esperanza",
-      weightKg: 4200,
       neededTime: "07:30",
-      remissionNumber: null,
       notes: null,
-      filePath: null,
+      stops: [{ remissionNumber: null, destination: "Finca La Esperanza", mapsUrl: null, weightKg: 4200, filePath: null, clientLocationId: null }],
     });
+  });
+  it("takes several stops in order", () => {
+    const parsed = enturnSchema.parse({ ...valid, stops: [stop, { ...stop, destination: "Obra", weightKg: "1500" }] });
+    expect(parsed.stops.map((s) => [s.destination, s.weightKg])).toEqual([
+      ["Finca La Esperanza", 4200],
+      ["Obra", 1500],
+    ]);
+  });
+  it("needs at least one stop and at most the ones a route allows", () => {
+    expect(enturnSchema.safeParse({ ...valid, stops: [] }).success).toBe(false);
+    expect(enturnSchema.safeParse({ ...valid, stops: Array.from({ length: 9 }, () => stop) }).success).toBe(true);
+    expect(enturnSchema.safeParse({ ...valid, stops: Array.from({ length: 10 }, () => stop) }).success).toBe(false);
   });
   it("the note is optional: blank or missing is null, text is trimmed", () => {
     expect(enturnSchema.parse({ ...valid, notes: "  Llamar antes  " }).notes).toBe("Llamar antes");
@@ -52,45 +62,70 @@ describe("enturnSchema", () => {
   it("the hour is optional: blank or missing becomes null, a wrong one is still refused", () => {
     expect(enturnSchema.parse({ ...valid, neededTime: "" }).neededTime).toBeNull();
     expect(enturnSchema.parse({ ...valid, neededTime: undefined }).neededTime).toBeNull();
-    expect(updateTurnSchema.parse({ destination: "Obra", weightKg: "1500" }).neededTime).toBeNull();
-  });
-  it("requires address, weight; the hour, when typed, must be valid; the remission number is optional", () => {
-    expect(enturnSchema.safeParse({ ...valid, destination: "  " }).success).toBe(false);
-    expect(enturnSchema.safeParse({ ...valid, weightKg: "" }).success).toBe(false);
-    expect(enturnSchema.safeParse({ ...valid, weightKg: "abc" }).success).toBe(false);
-    expect(enturnSchema.safeParse({ ...valid, weightKg: "0" }).success).toBe(false);
+    expect(updateTurnSchema.parse({ stops: [] }).neededTime).toBeNull();
     expect(enturnSchema.safeParse({ ...valid, neededTime: "25:00" }).success).toBe(false);
-    expect(enturnSchema.safeParse({ ...valid, remissionNumber: "" }).success).toBe(true);
+  });
+  it("requires the weight of every stop; the address and the remission number are optional here (the command decides)", () => {
+    expect(enturnSchema.safeParse({ ...valid, stops: [{ ...stop, weightKg: "" }] }).success).toBe(false);
+    expect(enturnSchema.safeParse({ ...valid, stops: [{ ...stop, weightKg: "abc" }] }).success).toBe(false);
+    expect(enturnSchema.safeParse({ ...valid, stops: [{ ...stop, weightKg: "0" }] }).success).toBe(false);
+    expect(enturnSchema.parse({ ...valid, stops: [{ weightKg: "100", destination: "  " }] }).stops[0].destination).toBeNull();
+    expect(enturnSchema.safeParse({ ...valid, stops: [{ ...stop, remissionNumber: "" }] }).success).toBe(true);
+  });
+  it("normalizes the remission number and refuses one that cannot be", () => {
+    expect(enturnSchema.parse({ ...valid, stops: [{ ...stop, remissionNumber: " cem - 320 " }] }).stops[0].remissionNumber).toBe("CEM-320");
+    expect(enturnSchema.safeParse({ ...valid, stops: [{ ...stop, remissionNumber: "---" }] }).success).toBe(false);
+  });
+  it("caps the address", () => {
+    expect(enturnSchema.safeParse({ ...valid, stops: [{ ...stop, destination: "x".repeat(501) }] }).success).toBe(false);
+    expect(enturnSchema.safeParse({ ...valid, stops: [{ ...stop, destination: "x".repeat(500) }] }).success).toBe(true);
+  });
+  it("accepts only a file path of the turns, blank meaning none", () => {
+    expect(enturnSchema.parse({ ...valid, stops: [{ ...stop, filePath: FILE }] }).stops[0].filePath).toBe(FILE);
+    expect(enturnSchema.parse({ ...valid, stops: [{ ...stop, filePath: "" }] }).stops[0].filePath).toBeNull();
+    expect(enturnSchema.safeParse({ ...valid, stops: [{ ...stop, filePath: "recibos/2026/11/123e4567-e89b-42d3-a456-426614174000.pdf" }] }).success).toBe(false);
+  });
+  it("keeps the optional Google Maps link trimmed, blank meaning none", () => {
+    expect(enturnSchema.parse({ ...valid, stops: [{ ...stop, mapsUrl: " https://maps.app.goo.gl/AbC " }] }).stops[0].mapsUrl).toBe("https://maps.app.goo.gl/AbC");
+    expect(enturnSchema.parse({ ...valid, stops: [{ ...stop, mapsUrl: "" }] }).stops[0].mapsUrl).toBeNull();
+    expect(enturnSchema.safeParse({ ...valid, stops: [{ ...stop, mapsUrl: "x".repeat(2001) }] }).success).toBe(false);
+  });
+  it("takes the finca of the catalog as a positive id, null meaning none", () => {
+    expect(enturnSchema.parse({ ...valid, stops: [{ ...stop, clientLocationId: 9 }] }).stops[0].clientLocationId).toBe(9);
+    expect(enturnSchema.parse({ ...valid, stops: [{ ...stop, clientLocationId: null }] }).stops[0].clientLocationId).toBeNull();
+    expect(enturnSchema.safeParse({ ...valid, stops: [{ ...stop, clientLocationId: 0 }] }).success).toBe(false);
   });
   it("has no product field any more", () => {
     expect(enturnSchema.parse({ ...valid, product: "Cemento" })).not.toHaveProperty("product");
   });
-  it("normalizes the remission number and refuses one that cannot be", () => {
-    expect(enturnSchema.parse({ ...valid, remissionNumber: " cem - 320 " }).remissionNumber).toBe("CEM-320");
-    expect(enturnSchema.safeParse({ ...valid, remissionNumber: "---" }).success).toBe(false);
-  });
-  it("caps the address", () => {
-    expect(enturnSchema.safeParse({ ...valid, destination: "x".repeat(501) }).success).toBe(false);
-    expect(enturnSchema.safeParse({ ...valid, destination: "x".repeat(500) }).success).toBe(true);
-  });
-  it("accepts only a file path of the turns, blank meaning none", () => {
-    expect(enturnSchema.parse({ ...valid, filePath: FILE }).filePath).toBe(FILE);
-    expect(enturnSchema.parse({ ...valid, filePath: "" }).filePath).toBeNull();
-    expect(enturnSchema.safeParse({ ...valid, filePath: "recibos/2026/11/123e4567-e89b-42d3-a456-426614174000.pdf" }).success).toBe(false);
-  });
 });
 
 describe("updateTurnSchema", () => {
-  it("takes address, weight, hour and the remission number", () => {
-    expect(updateTurnSchema.parse({ destination: "Obra", weightKg: "1500", neededTime: "14:00", remissionNumber: "rm3 7" })).toEqual({
-      destination: "Obra",
-      weightKg: 1500,
+  const stop = { id: 4, destination: "Obra", weightKg: "1500" };
+
+  it("takes the hour, the note and every stop with its id (null when new) and whether it is cancelled", () => {
+    expect(updateTurnSchema.parse({ neededTime: "14:00", stops: [{ ...stop, remissionNumber: "rm3 7" }, { destination: "Nueva", weightKg: "800", id: null, cancelled: true }] })).toEqual({
       neededTime: "14:00",
-      remissionNumber: "RM3-7",
       notes: null,
+      stops: [
+        { id: 4, cancelled: false, remissionNumber: "RM3-7", destination: "Obra", mapsUrl: null, weightKg: 1500, filePath: undefined, clientLocationId: null },
+        { id: null, cancelled: true, remissionNumber: null, destination: "Nueva", mapsUrl: null, weightKg: 800, filePath: undefined, clientLocationId: null },
+      ],
     });
-    expect(updateTurnSchema.parse({ destination: "Obra", weightKg: "1500", notes: " Portón " }).notes).toBe("Portón");
-    expect(updateTurnSchema.safeParse({ destination: "", weightKg: "1500", neededTime: "14:00" }).success).toBe(false);
+    expect(updateTurnSchema.parse({ notes: " Portón ", stops: [stop] }).notes).toBe("Portón");
+  });
+  it("leaves the file out when the form does not send it (keep), and removes or replaces it otherwise", () => {
+    const filePath = (extra: object) => updateTurnSchema.parse({ stops: [{ ...stop, ...extra }] }).stops[0].filePath;
+    expect(filePath({})).toBeUndefined();
+    expect(filePath({ filePath: null })).toBeNull();
+    expect(filePath({ filePath: "" })).toBeNull();
+    expect(filePath({ filePath: FILE })).toBe(FILE);
+    expect(updateTurnSchema.safeParse({ stops: [{ ...stop, filePath: "recibos/2026/11/123e4567-e89b-42d3-a456-426614174000.pdf" }] }).success).toBe(false);
+  });
+  it("may list only cancelled stops (the request is then cancelled) but not a stop without weight", () => {
+    expect(updateTurnSchema.safeParse({ stops: [{ ...stop, cancelled: true }] }).success).toBe(true);
+    expect(updateTurnSchema.safeParse({ stops: [{ ...stop, weightKg: "" }] }).success).toBe(false);
+    expect(updateTurnSchema.safeParse({ stops: [{ ...stop, id: 0 }] }).success).toBe(false);
   });
 });
 

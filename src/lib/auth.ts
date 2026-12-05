@@ -40,6 +40,8 @@ export const auth = betterAuth({
       // Same for the enturnamientos flags.
       canAdminTurns: { type: "boolean", required: true, defaultValue: false, input: false },
       canEnturn: { type: "boolean", required: true, defaultValue: false, input: false },
+      // Same for the flag that makes every turn stop pick a client and finca from the catalog.
+      requiresClientLocation: { type: "boolean", required: true, defaultValue: false, input: false },
     },
   },
   rateLimit: {

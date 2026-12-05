@@ -12,6 +12,7 @@ import {
   canSetKgPerBag,
   canAdminTurns,
   canEnturn,
+  requiresClientLocation,
   canUseCoteroPayments,
   canUseDailyCash,
   canUseTurns,
@@ -348,6 +349,11 @@ describe("enturnamientos flags", () => {
       expect(fn(true)).toBe(true);
       for (const closed of [false, undefined, null, "true", 1]) expect(fn(closed)).toBe(false);
     }
+  });
+
+  it("requiresClientLocation is open only for exactly true", () => {
+    expect(requiresClientLocation(true)).toBe(true);
+    for (const closed of [false, undefined, null, "true", 1]) expect(requiresClientLocation(closed)).toBe(false);
   });
 
   it("show the page to whoever has either flag", () => {

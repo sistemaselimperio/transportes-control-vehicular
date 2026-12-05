@@ -13,11 +13,18 @@ export interface ClientPorts {
   /** False when no client has that id. */
   updateClient(id: number, values: ClientInput): Promise<boolean>;
   countDeliveries(clientId: number): Promise<number>;
+  /** Turn stops (enturnamientos) linked to any finca of the client; they block the delete. */
+  countTurnStops(clientId: number): Promise<number>;
   /** False when no client has that id. */
   deleteClient(id: number): Promise<boolean>;
 }
 
 const GONE = "El cliente ya no existe.";
+
+/** Refuses a delete that the turn stops using the finca (or the client's fincas) would break. */
+const turnStopsMessage = (subject: string, count: number) =>
+  `${subject} tiene ${count} ${count === 1 ? "enturnamiento" : "enturnamientos"}; no se puede borrar.`;
+
 export const NIT_TAKEN = "Ya existe un cliente con ese NIT.";
 export const NAME_TAKEN = "Ya existe un cliente con ese nombre.";
 
@@ -47,6 +54,8 @@ export function createClientCommands(ports: ClientPorts) {
           `No se puede eliminar: el cliente tiene ${deliveries} ${deliveries === 1 ? "entrega registrada" : "entregas registradas"}.`,
         );
       }
+      const stops = await ports.countTurnStops(id);
+      if (stops > 0) throw new ClientError(turnStopsMessage("El cliente", stops));
       if (!(await ports.deleteClient(id))) throw new ClientError(GONE);
     },
   };
@@ -63,6 +72,8 @@ export interface LocationPorts {
   updateLocation(id: number, values: LocationInput): Promise<boolean>;
   /** False when no finca has that id. Deliveries that used it keep existing without a finca. */
   deleteLocation(id: number): Promise<boolean>;
+  /** Turn stops (enturnamientos) linked to the finca; they block the delete. */
+  countTurnStops(id: number): Promise<number>;
   /** The URL a short Maps link redirects to; null when it cannot be expanded. Never throws. */
   expandMapsLink(url: string): Promise<string | null>;
 }
@@ -100,6 +111,8 @@ export function createLocationCommands(ports: LocationPorts) {
     },
 
     async remove(id: number) {
+      const stops = await ports.countTurnStops(id);
+      if (stops > 0) throw new ClientError(turnStopsMessage("La finca", stops));
       if (!(await ports.deleteLocation(id))) throw new ClientError(LOCATION_GONE);
     },
   };

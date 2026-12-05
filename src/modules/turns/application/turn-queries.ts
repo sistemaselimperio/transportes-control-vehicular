@@ -3,6 +3,7 @@
  * turns right away. The guard runs on every call.
  */
 import { requireTurns } from "@/lib/session";
+import { loadClientCatalog, type ClientCatalogEntry } from "@/modules/clients/infrastructure/client-repository";
 import type { IsoDate } from "@/modules/shared/domain/dates";
 import { buildTurnBoard, type TurnBoard, type TurnView } from "../domain/turn-board";
 import { isMultiDay, type TurnRange } from "../domain/turn-range";
@@ -28,6 +29,10 @@ export interface TurnPageData {
   vehicles: AssignableVehicle[];
   /** Addresses already used, the forms suggest them while typing. */
   addresses: string[];
+  /** The session user must link every stop to a client and finca of the catalog. */
+  requiresClientLocation: boolean;
+  /** The clients with their fincas, for the stops that link to the catalog; empty for whoever never edits such stops. */
+  clients: ClientCatalogEntry[];
   /** "HH:mm" the create form starts from: the hours of the latest jornada. */
   defaultTimes: { opensTime: string; closesTime: string };
 }
@@ -43,7 +48,7 @@ export function controlDate(range: TurnRange, today: IsoDate): IsoDate {
 export async function getTurnPage(range: TurnRange, today: IsoDate, now: Date): Promise<TurnPageData> {
   const session = await requireTurns();
   const actor = turnActorOf(session);
-  const [controlDay, days, vehicles, latest, addresses, history] = await Promise.all([
+  const [controlDay, days, vehicles, latest, addresses, history, clients] = await Promise.all([
     loadDayByDate(controlDate(range, today)),
     loadDaysBetween(range.from, range.to),
     actor.canAdmin ? loadAssignableVehicles() : Promise.resolve([]),
@@ -51,6 +56,8 @@ export async function getTurnPage(range: TurnRange, today: IsoDate, now: Date): 
     loadKnownAddresses(),
     // Only the admin sees the duration estimates, but the board needs them for every row it builds.
     actor.canAdmin ? turnRepository.listFulfilledTrips() : Promise.resolve([]),
+    // The admin edits the requests of the users that need the catalog too.
+    actor.requiresClientLocation || actor.canAdmin ? loadClientCatalog() : Promise.resolve([]),
   ]);
   const rowsByDay = await loadTurnRowsByDay(days.map((d) => d.id));
   // Each day builds its own board, so the permissions of a row follow the window of its own jornada.
@@ -61,6 +68,8 @@ export async function getTurnPage(range: TurnRange, today: IsoDate, now: Date): 
     turns,
     vehicles,
     addresses,
+    requiresClientLocation: actor.requiresClientLocation,
+    clients,
     defaultTimes: latest
       ? { opensTime: formatBogotaTime(latest.opensAt), closesTime: formatBogotaTime(latest.closesAt) }
       : FALLBACK_TIMES,

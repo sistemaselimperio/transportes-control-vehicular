@@ -1,20 +1,21 @@
-import { and, asc, between, desc, eq, inArray, isNotNull, ne, notInArray } from "drizzle-orm";
+import { and, asc, between, desc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { isInternalClass } from "@/modules/vehicles/domain/internal-classes";
 import type { IsoDate } from "@/modules/shared/domain/dates";
-import type { TurnPatch, TurnPorts, TurnRecord } from "../application/turn-commands";
+import type { StopWrite, TurnPatch, TurnPorts, TurnRecord, TurnStopRecord } from "../application/turn-commands";
 import type { TripRecord } from "../domain/duration-estimate";
 import { distinctAddresses } from "../domain/remission";
 import type { TurnDayRow, TurnRow } from "../domain/turn-board";
 import type { TurnStatus } from "../domain/turn-status";
+import { summarizeStops, type StopRow, type StopStatus } from "../domain/turn-stops";
 
-const { turnDays, turns, vehicles, vehicleClasses, user } = schema;
+const { turnDays, turns, turnStops, clientLocations, clients, vehicles, vehicleClasses, user } = schema;
 
 /** Everything but the cancelled requests. */
 const activeTurn = ne(turns.status, "cancelado");
 
-/** The trips that will not happen: their remission number may be used again. */
-const INACTIVE: TurnStatus[] = ["cancelado", "no_cumplido"];
+/** Moves the stops of an edit out of the way of each other's positions (the unique index) before they are placed. */
+const POSITION_PARK = 1000;
 
 /** How many fulfilled trips are read for the duration estimates (the estimate uses 5 per address). */
 const HISTORY_LIMIT = 600;
@@ -29,10 +30,10 @@ const turnRecordColumns = {
   status: turns.status,
   vehicleId: turns.vehicleId,
   product: turns.product,
-  remissionNumber: turns.remissionNumber,
-  destination: turns.destination,
-  weightTons: turns.weightTons,
-  filePath: turns.filePath,
+  legacyRemissionNumber: turns.remissionNumber,
+  legacyDestination: turns.destination,
+  legacyWeightTons: turns.weightTons,
+  legacyFilePath: turns.filePath,
   neededAt: turns.neededAt,
   estimatedDurationMinutes: turns.estimatedDurationMinutes,
   departedAt: turns.departedAt,
@@ -41,12 +42,176 @@ const turnRecordColumns = {
   notes: turns.notes,
   createdBy: turns.createdBy,
   createdByName: user.name,
+  creatorRequiresClientLocation: user.requiresClientLocation,
 };
 
-type TurnRecordRow = Omit<TurnRecord, "status"> & { status: string };
+/** A stored stop with the finca (and client) it links to, when it does. */
+type StoredStop = TurnStopRecord & { hasFile: boolean; location: StopRow["location"] };
+
+const toStopRecord = (s: StoredStop): TurnStopRecord => ({
+  id: s.id,
+  position: s.position,
+  status: s.status,
+  remissionNumber: s.remissionNumber,
+  destination: s.destination,
+  mapsUrl: s.mapsUrl,
+  weightTons: s.weightTons,
+  filePath: s.filePath,
+  clientLocationId: s.clientLocationId,
+  cancelledAt: s.cancelledAt,
+  cancelledBy: s.cancelledBy,
+});
+
+const toStopRow = (s: StoredStop): StopRow => ({
+  id: s.id,
+  position: s.position,
+  status: s.status,
+  remissionNumber: s.remissionNumber,
+  destination: s.destination,
+  mapsUrl: s.mapsUrl,
+  weightTons: s.weightTons,
+  hasFile: s.hasFile,
+  location: s.location,
+});
+
+/** The stops of the requests, each list by position, with their catalog link read from the catalog. */
+async function loadStops(turnIds: readonly number[]): Promise<Map<number, StoredStop[]>> {
+  const byTurn = new Map<number, StoredStop[]>();
+  if (turnIds.length === 0) return byTurn;
+  const rows = await db
+    .select({
+      id: turnStops.id,
+      turnId: turnStops.turnId,
+      position: turnStops.position,
+      status: turnStops.status,
+      remissionNumber: turnStops.remissionNumber,
+      destination: turnStops.destination,
+      mapsUrl: turnStops.mapsUrl,
+      weightTons: turnStops.weightTons,
+      filePath: turnStops.filePath,
+      clientLocationId: turnStops.clientLocationId,
+      cancelledAt: turnStops.cancelledAt,
+      cancelledBy: turnStops.cancelledBy,
+      clientId: clients.id,
+      clientName: clients.name,
+      locationId: clientLocations.id,
+      locationName: clientLocations.name,
+      locationAddress: clientLocations.address,
+      locationMapsUrl: clientLocations.mapsUrl,
+      latitude: clientLocations.latitude,
+      longitude: clientLocations.longitude,
+    })
+    .from(turnStops)
+    .leftJoin(clientLocations, eq(clientLocations.id, turnStops.clientLocationId))
+    .leftJoin(clients, eq(clients.id, clientLocations.clientId))
+    .where(inArray(turnStops.turnId, [...turnIds]))
+    .orderBy(asc(turnStops.turnId), asc(turnStops.position));
+  for (const row of rows) {
+    const stop: StoredStop = {
+      id: row.id,
+      position: row.position,
+      // The column is plain text guarded by a check constraint: it only ever holds a known status.
+      status: row.status as StopStatus,
+      remissionNumber: row.remissionNumber,
+      destination: row.destination,
+      mapsUrl: row.mapsUrl,
+      weightTons: row.weightTons,
+      filePath: row.filePath,
+      clientLocationId: row.clientLocationId,
+      cancelledAt: row.cancelledAt,
+      cancelledBy: row.cancelledBy,
+      hasFile: row.filePath !== null,
+      location:
+        row.locationId === null || row.clientId === null
+          ? null
+          : {
+              clientId: row.clientId,
+              clientName: row.clientName ?? "",
+              locationId: row.locationId,
+              locationName: row.locationName ?? "",
+              address: row.locationAddress,
+              mapsUrl: row.locationMapsUrl,
+              latitude: row.latitude,
+              longitude: row.longitude,
+            },
+    };
+    const list = byTurn.get(row.turnId) ?? [];
+    list.push(stop);
+    byTurn.set(row.turnId, list);
+  }
+  return byTurn;
+}
+
+interface TurnRecordRow {
+  id: number;
+  turnDayId: number;
+  status: string;
+  vehicleId: number | null;
+  product: string | null;
+  legacyRemissionNumber: string | null;
+  legacyDestination: string | null;
+  legacyWeightTons: number | null;
+  legacyFilePath: string | null;
+  neededAt: Date | null;
+  estimatedDurationMinutes: number | null;
+  departedAt: Date | null;
+  arrivedAt: Date | null;
+  notFulfilledReason: string | null;
+  notes: string | null;
+  createdBy: string | null;
+  createdByName: string | null;
+  creatorRequiresClientLocation: boolean | null;
+}
+
+/**
+ * The flat fields of a request come from its stops. A request without stops (created by the previous
+ * release between the migration and this one) falls back to its legacy columns for display.
+ */
+function flatFields(row: TurnRecordRow, stops: readonly StoredStop[]) {
+  if (stops.length === 0) {
+    return { destination: row.legacyDestination ?? "", remissionNumber: row.legacyRemissionNumber, weightTons: row.legacyWeightTons, hasFile: row.legacyFilePath !== null };
+  }
+  return summarizeStops(stops.map(toStopRow));
+}
 
 /** The column is plain text guarded by a check constraint: it only ever holds a known status. */
-const toRecord = (row: TurnRecordRow): TurnRecord => ({ ...row, status: row.status as TurnStatus });
+function toRecord(row: TurnRecordRow, stops: readonly StoredStop[]): TurnRecord {
+  const { destination, remissionNumber, weightTons } = flatFields(row, stops);
+  return {
+    id: row.id,
+    turnDayId: row.turnDayId,
+    status: row.status as TurnStatus,
+    vehicleId: row.vehicleId,
+    product: row.product,
+    remissionNumber,
+    destination,
+    weightTons,
+    stops: stops.map(toStopRecord),
+    neededAt: row.neededAt,
+    estimatedDurationMinutes: row.estimatedDurationMinutes,
+    departedAt: row.departedAt,
+    arrivedAt: row.arrivedAt,
+    notFulfilledReason: row.notFulfilledReason,
+    notes: row.notes,
+    createdBy: row.createdBy,
+    createdByName: row.createdByName,
+    creatorRequiresClientLocation: row.creatorRequiresClientLocation ?? false,
+  };
+}
+
+/** The columns an edit writes for one stop. */
+const stopColumns = (w: StopWrite) => ({
+  position: w.position,
+  status: w.status,
+  remissionNumber: w.remissionNumber,
+  destination: w.destination,
+  mapsUrl: w.mapsUrl,
+  weightTons: w.weightTons,
+  filePath: w.filePath,
+  clientLocationId: w.clientLocationId,
+  cancelledAt: w.cancelledAt,
+  cancelledBy: w.cancelledBy,
+});
 
 /** The commands' port, backed by the database. */
 export const turnRepository: TurnPorts = {
@@ -77,6 +242,12 @@ export const turnRepository: TurnPorts = {
     return row ?? null;
   },
 
+  async findExistingLocationIds(ids) {
+    if (ids.length === 0) return [];
+    const rows = await db.select({ id: clientLocations.id }).from(clientLocations).where(inArray(clientLocations.id, [...ids]));
+    return rows.map((r) => r.id);
+  },
+
   async listActiveTurns(turnDayId): Promise<TurnRecord[]> {
     const rows = await db
       .select(turnRecordColumns)
@@ -84,7 +255,8 @@ export const turnRepository: TurnPorts = {
       .leftJoin(user, eq(user.id, turns.createdBy))
       .where(and(eq(turns.turnDayId, turnDayId), activeTurn))
       .orderBy(asc(turns.neededAt), asc(turns.createdAt), asc(turns.id));
-    return rows.map(toRecord);
+    const stops = await loadStops(rows.map((r) => r.id));
+    return rows.map((row) => toRecord(row, stops.get(row.id) ?? []));
   },
 
   async findTurn(id) {
@@ -93,63 +265,114 @@ export const turnRepository: TurnPorts = {
       .from(turns)
       .leftJoin(user, eq(user.id, turns.createdBy))
       .where(and(eq(turns.id, id), activeTurn));
-    return row ? toRecord(row) : null;
+    if (!row) return null;
+    return toRecord(row, (await loadStops([id])).get(id) ?? []);
   },
 
-  async findTurnFile(id) {
-    const [row] = await db.select({ filePath: turns.filePath, createdBy: turns.createdBy }).from(turns).where(eq(turns.id, id));
+  async findStopFile(stopId) {
+    const [row] = await db
+      .select({ filePath: turnStops.filePath, createdBy: turns.createdBy })
+      .from(turnStops)
+      .innerJoin(turns, eq(turns.id, turnStops.turnId))
+      .where(eq(turnStops.id, stopId));
     return row ?? null;
   },
 
   async findLiveRemission(number) {
     const [row] = await db
-      .select({ id: turns.id })
-      .from(turns)
-      .where(and(eq(turns.remissionNumber, number), notInArray(turns.status, INACTIVE)))
+      .select({ id: turnStops.turnId })
+      .from(turnStops)
+      .where(and(eq(turnStops.remissionNumber, number), eq(turnStops.status, "activa")))
       .limit(1);
     return row ?? null;
   },
 
   async listFulfilledTrips(): Promise<TripRecord[]> {
+    // The trip steps are on standby: only requests fulfilled before the stops (with the legacy place) feed the history.
     const rows = await db
       .select({ destination: turns.destination, status: turns.status, departedAt: turns.departedAt, arrivedAt: turns.arrivedAt })
       .from(turns)
-      .where(and(eq(turns.status, "cumplido"), isNotNull(turns.departedAt), isNotNull(turns.arrivedAt)))
+      .where(and(eq(turns.status, "cumplido"), isNotNull(turns.destination), isNotNull(turns.departedAt), isNotNull(turns.arrivedAt)))
       .orderBy(desc(turns.arrivedAt))
       .limit(HISTORY_LIMIT);
-    return rows.map((r) => ({ ...r, status: r.status as TurnStatus }));
+    return rows.flatMap((r) => (r.destination === null ? [] : [{ ...r, destination: r.destination, status: r.status as TurnStatus }]));
   },
 
   async insertTurn(input) {
-    await db.insert(turns).values(input);
+    await db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(turns)
+        .values({ turnDayId: input.turnDayId, neededAt: input.neededAt, notes: input.notes, createdBy: input.createdBy })
+        .returning({ id: turns.id });
+      await tx.insert(turnStops).values(input.stops.map((stop) => ({ turnId: created.id, ...stop })));
+    });
   },
 
-  async updateTurn(id, expected, fields) {
-    const updated = await db
-      .update(turns)
-      .set(fields)
-      .where(and(eq(turns.id, id), activeTurn, eq(turns.status, expected)))
-      .returning({ id: turns.id });
-    return updated.length > 0;
+  async saveEdit(id, expected, edit) {
+    return db.transaction(async (tx) => {
+      const { cancellation } = edit;
+      // Guards the whole edit: nothing is written when the request changed since it was read.
+      const changes = cancellation
+        ? {
+            status: cancellation.status,
+            vehicleId: cancellation.vehicleId,
+            departedAt: cancellation.departedAt,
+            arrivedAt: cancellation.arrivedAt,
+            notFulfilledReason: cancellation.notFulfilledReason,
+            cancelledAt: cancellation.cancelledAt,
+            cancelledBy: cancellation.cancelledBy,
+          }
+        : {};
+      const updated = await tx
+        .update(turns)
+        .set({ status: expected, ...edit.fields, ...changes })
+        .where(and(eq(turns.id, id), activeTurn, eq(turns.status, expected)))
+        .returning({ id: turns.id });
+      if (updated.length === 0) return false;
+
+      // Park the saved stops first so reordering never hits the unique position (or a swapped remission number).
+      const savedIds = edit.stops.flatMap((w) => w.id ?? []);
+      if (savedIds.length > 0) {
+        await tx
+          .update(turnStops)
+          .set({ position: sql`${turnStops.position} + ${POSITION_PARK}`, remissionNumber: null })
+          .where(and(eq(turnStops.turnId, id), inArray(turnStops.id, savedIds)));
+      }
+      for (const write of edit.stops) {
+        if (write.id === null) await tx.insert(turnStops).values({ turnId: id, ...stopColumns(write) });
+        else await tx.update(turnStops).set(stopColumns(write)).where(and(eq(turnStops.id, write.id), eq(turnStops.turnId, id)));
+      }
+      return true;
+    });
   },
 
   async saveTransition(id, expected, patch: TurnPatch) {
-    const updated = await db
-      .update(turns)
-      .set({
-        status: patch.status,
-        vehicleId: patch.vehicleId,
-        departedAt: patch.departedAt,
-        arrivedAt: patch.arrivedAt,
-        notFulfilledReason: patch.notFulfilledReason,
-        // Undefined keys are left out by the query builder: the estimate and the cancellation only change when the event carries them.
-        estimatedDurationMinutes: patch.estimatedDurationMinutes,
-        cancelledAt: patch.cancelledAt,
-        cancelledBy: patch.cancelledBy,
-      })
-      .where(and(eq(turns.id, id), eq(turns.status, expected)))
-      .returning({ id: turns.id });
-    return updated.length > 0;
+    return db.transaction(async (tx) => {
+      const updated = await tx
+        .update(turns)
+        .set({
+          status: patch.status,
+          vehicleId: patch.vehicleId,
+          departedAt: patch.departedAt,
+          arrivedAt: patch.arrivedAt,
+          notFulfilledReason: patch.notFulfilledReason,
+          // Undefined keys are left out by the query builder: the estimate and the cancellation only change when the event carries them.
+          estimatedDurationMinutes: patch.estimatedDurationMinutes,
+          cancelledAt: patch.cancelledAt,
+          cancelledBy: patch.cancelledBy,
+        })
+        .where(and(eq(turns.id, id), eq(turns.status, expected)))
+        .returning({ id: turns.id });
+      if (updated.length === 0) return false;
+      // Cancelling a request cancels every stop it still has active (their remission numbers are free again).
+      if (patch.status === "cancelado") {
+        await tx
+          .update(turnStops)
+          .set({ status: "cancelada", cancelledAt: patch.cancelledAt ?? new Date(), cancelledBy: patch.cancelledBy })
+          .where(and(eq(turnStops.turnId, id), eq(turnStops.status, "activa")));
+      }
+      return true;
+    });
   },
 
   async deleteTurn(id) {
@@ -157,10 +380,13 @@ export const turnRepository: TurnPorts = {
   },
 };
 
-/** Whether a request still points at this stored file. */
+/** Whether a stop (or an old request) still points at this stored file. */
 export async function isFileReferenced(path: string): Promise<boolean> {
-  const [row] = await db.select({ id: turns.id }).from(turns).where(eq(turns.filePath, path)).limit(1);
-  return row !== undefined;
+  const [stop] = await db.select({ id: turnStops.id }).from(turnStops).where(eq(turnStops.filePath, path)).limit(1);
+  if (stop) return true;
+  // Requests of the previous release kept the file on the request itself.
+  const [legacy] = await db.select({ id: turns.id }).from(turns).where(eq(turns.filePath, path)).limit(1);
+  return legacy !== undefined;
 }
 
 /** The jornada of a date, if any. */
@@ -182,24 +408,8 @@ export async function loadTurnRowsByDay(turnDayIds: readonly number[]): Promise<
   if (turnDayIds.length === 0) return byDay;
   const rows = await db
     .select({
-      turnDayId: turns.turnDayId,
-      id: turns.id,
-      status: turns.status,
-      vehicleId: turns.vehicleId,
+      ...turnRecordColumns,
       plate: vehicles.plate,
-      product: turns.product,
-      remissionNumber: turns.remissionNumber,
-      destination: turns.destination,
-      weightTons: turns.weightTons,
-      neededAt: turns.neededAt,
-      departedAt: turns.departedAt,
-      arrivedAt: turns.arrivedAt,
-      estimatedDurationMinutes: turns.estimatedDurationMinutes,
-      notFulfilledReason: turns.notFulfilledReason,
-      notes: turns.notes,
-      filePath: turns.filePath,
-      createdBy: turns.createdBy,
-      createdByName: user.name,
       createdAt: turns.createdAt,
     })
     .from(turns)
@@ -207,10 +417,35 @@ export async function loadTurnRowsByDay(turnDayIds: readonly number[]): Promise<
     .leftJoin(user, eq(user.id, turns.createdBy))
     .where(and(inArray(turns.turnDayId, [...turnDayIds]), activeTurn))
     .orderBy(asc(turns.neededAt), asc(turns.createdAt), asc(turns.id));
-  for (const { turnDayId, filePath, status, ...row } of rows) {
-    const list = byDay.get(turnDayId) ?? [];
-    list.push({ ...row, status: status as TurnStatus, hasFile: filePath !== null });
-    byDay.set(turnDayId, list);
+  const stopsByTurn = await loadStops(rows.map((r) => r.id));
+  for (const row of rows) {
+    const stops = stopsByTurn.get(row.id) ?? [];
+    const { destination, remissionNumber, weightTons, hasFile } = flatFields(row, stops);
+    const list = byDay.get(row.turnDayId) ?? [];
+    list.push({
+      id: row.id,
+      // The column is plain text guarded by a check constraint: it only ever holds a known status.
+      status: row.status as TurnStatus,
+      vehicleId: row.vehicleId,
+      plate: row.plate,
+      product: row.product,
+      remissionNumber,
+      destination,
+      weightTons,
+      stops: stops.map(toStopRow),
+      creatorRequiresClientLocation: row.creatorRequiresClientLocation ?? false,
+      neededAt: row.neededAt,
+      departedAt: row.departedAt,
+      arrivedAt: row.arrivedAt,
+      estimatedDurationMinutes: row.estimatedDurationMinutes,
+      notFulfilledReason: row.notFulfilledReason,
+      notes: row.notes,
+      hasFile,
+      createdBy: row.createdBy,
+      createdByName: row.createdByName,
+      createdAt: row.createdAt,
+    });
+    byDay.set(row.turnDayId, list);
   }
   return byDay;
 }
@@ -237,11 +472,12 @@ export async function loadAssignableVehicles(): Promise<AssignableVehicle[]> {
 /** The addresses already used by requests, the most recent first and without repeats: the forms suggest them. */
 export async function loadKnownAddresses(): Promise<string[]> {
   const rows = await db
-    .select({ destination: turns.destination })
-    .from(turns)
-    .orderBy(desc(turns.createdAt))
+    .select({ destination: turnStops.destination })
+    .from(turnStops)
+    .where(isNotNull(turnStops.destination))
+    .orderBy(desc(turnStops.createdAt))
     .limit(ADDRESS_SCAN_LIMIT);
-  return distinctAddresses(rows.map((r) => r.destination));
+  return distinctAddresses(rows.flatMap((r) => r.destination ?? []));
 }
 
 /** The opening and closing instants of the latest jornada: the next one starts from the same hours. */

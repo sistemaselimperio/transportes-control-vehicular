@@ -16,6 +16,8 @@ const turn = (id: number, createdBy: string, over: Partial<TurnRow> = {}): TurnR
   remissionNumber: "CEM-320",
   destination: "Finca",
   weightTons: 4.2,
+  stops: [],
+  creatorRequiresClientLocation: false,
   neededAt: new Date("2026-11-27T13:00:00Z"),
   departedAt: null,
   arrivedAt: null,
@@ -32,8 +34,8 @@ const turn = (id: number, createdBy: string, over: Partial<TurnRow> = {}): TurnR
 const assigned = (id: number, createdBy: string, status: TurnStatus = "asignado", over: Partial<TurnRow> = {}) =>
   turn(id, createdBy, { status, vehicleId: 9, plate: "AAA111", ...over });
 
-const admin: TurnActor = { userId: "admin", canAdmin: true, canEnturn: false };
-const enturner: TurnActor = { userId: "e1", canAdmin: false, canEnturn: true };
+const admin: TurnActor = { userId: "admin", canAdmin: true, canEnturn: false, requiresClientLocation: false };
+const enturner: TurnActor = { userId: "e1", canAdmin: false, canEnturn: true, requiresClientLocation: false };
 
 const board = (actor: TurnActor, turns: TurnRow[], now = OPEN, history: Parameters<typeof buildTurnBoard>[0]["history"] = []) =>
   buildTurnBoard({ actor, day, turns, now, history });

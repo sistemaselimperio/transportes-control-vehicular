@@ -1,6 +1,7 @@
 import { PlateText } from "@/components/app/plate-text";
 import { formatCapacityTons } from "@/modules/vehicles/domain/capacity";
 import { formatDuration } from "../domain/remission";
+import { lugarSummary } from "../domain/turn-stops";
 import type { TurnView } from "../domain/turn-board";
 import { formatBogotaClock } from "../domain/turn-window";
 
@@ -9,6 +10,18 @@ export function remissionText(turn: TurnView): string {
   return turn.remissionNumber ?? turn.product ?? "Sin remisión";
 }
 
+/** The "Lugar" of a request: its first stop numbered and how many more follow ("1. Finca La Y" "+2 paradas"). */
+export function LugarText({ turn }: { turn: TurnView }) {
+  const { primary, extraLabel } = lugarSummary(turn.stops);
+  return (
+    <>
+      <span className="whitespace-pre-line">{primary || turn.destination}</span>
+      {extraLabel && <span className="ml-1.5 inline-block rounded-full bg-muted px-1.5 py-0.5 align-middle text-[0.7rem] leading-none font-semibold text-muted-foreground">{extraLabel}</span>}
+    </>
+  );
+}
+
+/** The weight of the whole request: the sum of its active stops. */
 export function WeightText({ turn }: { turn: TurnView }) {
   return turn.weightTons === null ? <span className="text-muted-foreground">—</span> : <span className="num">{formatCapacityTons(turn.weightTons)}</span>;
 }

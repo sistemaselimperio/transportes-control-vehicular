@@ -13,6 +13,7 @@ import { EnturnerTurnBoard } from "./enturner-board";
 import { JornadaBar } from "./jornada-bar";
 import { PlaceFilter } from "./place-filter";
 import { RangePicker } from "./range-picker";
+import type { CatalogClient } from "./stop-draft";
 import { TurnToaster } from "./turn-toaster";
 import { Button } from "@/components/ui/button";
 import { TurnEmpty } from "./turn-empty";
@@ -33,6 +34,8 @@ export function TurnsView({
   turns,
   vehicles,
   addresses,
+  requiresClientLocation,
+  clients,
   defaultTimes,
 }: {
   range: TurnRange;
@@ -41,6 +44,10 @@ export function TurnsView({
   turns: TurnView[];
   vehicles: ReadonlyArray<SuggestionVehicle>;
   addresses: readonly string[];
+  /** The session user must link every stop to a client and finca of the catalog. */
+  requiresClientLocation: boolean;
+  /** The catalog for the stop pickers; empty for whoever never needs it. */
+  clients: readonly CatalogClient[];
   defaultTimes: { opensTime: string; closesTime: string };
 }) {
   const { day, canManage } = board;
@@ -69,13 +76,13 @@ export function TurnsView({
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Enturnamientos" description="Solicitudes: remisión, lugar y peso. Se puede solicitar solo mientras la jornada está abierta; Leidy asigna el vehículo y registra la salida y la llegada." />
+      <PageHeader title="Enturnamientos" description="Solicitudes: un vehículo con una o varias paradas (remisión, lugar y peso). Se puede solicitar solo mientras la jornada está abierta; Leidy asigna el vehículo y registra la salida y la llegada." />
 
       {canManage ? (
-        <JornadaBar range={range} today={today} board={board} defaultTimes={defaultTimes} action={<EnturnDialog board={board} addresses={addresses} />} />
+        <JornadaBar range={range} today={today} board={board} defaultTimes={defaultTimes} action={<EnturnDialog board={board} addresses={addresses} requireLocation={requiresClientLocation} clients={clients} />} />
       ) : (
         <div className="space-y-4">
-          <EnturnDialog board={board} addresses={addresses} large dayLabel={dayLabel} />
+          <EnturnDialog board={board} addresses={addresses} requireLocation={requiresClientLocation} clients={clients} large dayLabel={dayLabel} />
           <RangePicker range={range} today={today} />
         </div>
       )}
@@ -109,9 +116,9 @@ export function TurnsView({
           }
         />
       ) : canManage ? (
-        <AdminTurnBoard turns={shown} allTurns={turns} vehicles={vehicles} addresses={addresses} showDate={multiDay} />
+        <AdminTurnBoard turns={shown} allTurns={turns} vehicles={vehicles} addresses={addresses} clients={clients} showDate={multiDay} />
       ) : (
-        <EnturnerTurnBoard turns={shown} addresses={addresses} showDate={multiDay} />
+        <EnturnerTurnBoard turns={shown} addresses={addresses} clients={clients} showDate={multiDay} />
       )}
 
       <TurnToaster />

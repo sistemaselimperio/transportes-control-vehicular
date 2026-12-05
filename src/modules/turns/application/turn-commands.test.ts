@@ -5,20 +5,24 @@ import { TurnError, type TurnActor } from "../domain/turn-rules";
 import type { TurnStatus } from "../domain/turn-status";
 import {
   createTurnCommands,
+  type StopWrite,
   type TurnDayRecord,
+  type TurnEdit,
   type TurnPatch,
   type TurnPorts,
-  type TurnFields,
   type TurnRecord,
+  type TurnStopRecord,
 } from "./turn-commands";
 
 const OPEN = new Date("2026-11-27T15:00:00Z");
 const BEFORE = new Date("2026-11-27T11:00:00Z");
 const AFTER = new Date("2026-11-27T23:00:00Z");
 
-const admin: TurnActor = { userId: "admin", canAdmin: true, canEnturn: false };
-const enturner: TurnActor = { userId: "e1", canAdmin: false, canEnturn: true };
-const nobody: TurnActor = { userId: "x", canAdmin: false, canEnturn: false };
+const admin: TurnActor = { userId: "admin", canAdmin: true, canEnturn: false, requiresClientLocation: false };
+const enturner: TurnActor = { userId: "e1", canAdmin: false, canEnturn: true, requiresClientLocation: false };
+/** Sandra: every stop must link to a finca of the catalog. */
+const cataloger: TurnActor = { userId: "e1", canAdmin: false, canEnturn: true, requiresClientLocation: true };
+const nobody: TurnActor = { userId: "x", canAdmin: false, canEnturn: false, requiresClientLocation: false };
 
 const DAY: TurnDayRecord = {
   id: 1,
@@ -28,26 +32,49 @@ const DAY: TurnDayRecord = {
 };
 
 const FILE = "turnos/2026/11/123e4567-e89b-42d3-a456-426614174000.pdf";
+const FILE_2 = "turnos/2026/11/223e4567-e89b-42d3-a456-426614174000.pdf";
 
-const turn = (over: Partial<TurnRecord> & { id: number }): TurnRecord => ({
-  turnDayId: 1,
-  status: "pendiente",
-  vehicleId: null,
-  product: null,
+const stop = (id: number, over: Partial<TurnStopRecord> = {}): TurnStopRecord => ({
+  id,
+  position: 1,
+  status: "activa",
   remissionNumber: null,
   destination: "Finca",
+  mapsUrl: null,
   weightTons: 4.2,
   filePath: null,
-  neededAt: new Date("2026-11-27T13:00:00Z"),
-  estimatedDurationMinutes: null,
-  departedAt: null,
-  arrivedAt: null,
-  notFulfilledReason: null,
-  notes: null,
-  createdBy: "e1",
-  createdByName: "Rocío",
+  clientLocationId: null,
+  cancelledAt: null,
+  cancelledBy: null,
   ...over,
 });
+
+/** A request with one stop (id turn * 10 + 1) carrying the flat fields given, unless `stops` is given. */
+const turn = (over: Partial<TurnRecord> & { id: number }): TurnRecord => {
+  const base = {
+    turnDayId: 1,
+    status: "pendiente" as TurnStatus,
+    vehicleId: null,
+    product: null,
+    remissionNumber: null,
+    destination: "Finca",
+    weightTons: 4.2,
+    neededAt: new Date("2026-11-27T13:00:00Z"),
+    estimatedDurationMinutes: null,
+    departedAt: null,
+    arrivedAt: null,
+    notFulfilledReason: null,
+    notes: null,
+    createdBy: "e1",
+    createdByName: "Rocío",
+    creatorRequiresClientLocation: false,
+    ...over,
+  };
+  return {
+    ...base,
+    stops: over.stops ?? [stop(over.id * 10 + 1, { remissionNumber: base.remissionNumber, destination: base.destination, weightTons: base.weightTons })],
+  };
+};
 
 const assigned = (id: number, vehicleId: number, status: TurnStatus = "asignado", over: Partial<TurnRecord> = {}) =>
   turn({ id, status, vehicleId, estimatedDurationMinutes: 120, ...over });
@@ -57,20 +84,23 @@ interface Seed {
   turns?: TurnRecord[];
   vehicles?: Record<number, { status: string; capacity: number | null }>;
   trips?: TripRecord[];
+  files?: Record<number, { filePath: string | null; createdBy: string | null }>;
+  /** Fincas of the catalog. */
+  locations?: number[];
 }
 
 function fakePorts(seed: Seed = {}) {
   const days = [...(seed.days ?? [DAY])];
   const turns = [...(seed.turns ?? [])];
   const vehicles = seed.vehicles ?? { 5: { status: "ACTIVE", capacity: 20 }, 6: { status: "IDLE", capacity: 20 }, 7: { status: "ACTIVE", capacity: 3 }, 8: { status: "ACTIVE", capacity: null } };
+  const locations = seed.locations ?? [9, 10];
   const calls = {
     insertedDays: [] as unknown[],
     windows: [] as unknown[],
     inserted: [] as Array<Record<string, unknown>>,
-    updated: [] as ({ id: number } & TurnFields)[],
+    edits: [] as Array<{ id: number; expected: TurnStatus; edit: TurnEdit }>,
     transitions: [] as Array<{ id: number; expected: TurnStatus; patch: TurnPatch }>,
     deleted: [] as unknown[],
-    updateExpected: [] as unknown[],
   };
   let transitionApplies = true;
   const ports: TurnPorts = {
@@ -82,21 +112,19 @@ function fakePorts(seed: Seed = {}) {
     },
     updateDayWindow: async (id, opensAt, closesAt) => void calls.windows.push({ id, opensAt, closesAt }),
     findVehicle: async (id) => (id in vehicles ? { id, ...vehicles[id] } : null),
+    findExistingLocationIds: async (ids) => ids.filter((id) => locations.includes(id)),
     listActiveTurns: async (dayId) => turns.filter((t) => t.turnDayId === dayId),
     findTurn: async (id) => turns.find((t) => t.id === id) ?? null,
-    findTurnFile: async (id) => {
-      const t = turns.find((x) => x.id === id);
-      return t ? { filePath: t.filePath, createdBy: t.createdBy } : null;
-    },
+    findStopFile: async (stopId) => seed.files?.[stopId] ?? null,
     findLiveRemission: async (number) => {
-      const t = turns.find((x) => x.remissionNumber === number && x.status !== "no_cumplido" && x.status !== "cancelado");
-      return t ? { id: t.id } : null;
+      // A cancelled request has only cancelled stops: its numbers are free again.
+      const holder = turns.find((t) => t.status !== "cancelado" && t.stops.some((s) => s.status === "activa" && s.remissionNumber === number));
+      return holder ? { id: holder.id } : null;
     },
     listFulfilledTrips: async () => seed.trips ?? [],
     insertTurn: async (input) => void calls.inserted.push({ ...input }),
-    updateTurn: async (id, expected, fields) => {
-      calls.updated.push({ id, ...fields });
-      calls.updateExpected.push(expected);
+    saveEdit: async (id, expected, edit) => {
+      calls.edits.push({ id, expected, edit });
       return transitionApplies;
     },
     saveTransition: async (id, expected, patch) => {
@@ -107,6 +135,9 @@ function fakePorts(seed: Seed = {}) {
   };
   return { ports, calls, failTransitions: () => void (transitionApplies = false) };
 }
+
+/** The writes of a saved edit as [id, position, status] to compare orders at a glance. */
+const order = (writes: readonly StopWrite[]) => writes.map((w) => [w.id, w.position, w.status]);
 
 describe("createDay", () => {
   const input = { date: "2026-11-28", opensAt: new Date("2026-11-28T12:00:00Z"), closesAt: new Date("2026-11-28T22:00:00Z") };
@@ -157,24 +188,39 @@ describe("updateWindow", () => {
 });
 
 describe("enturn (create a request)", () => {
-  const input = { turnDayId: 1, destination: " Finca La Esperanza ", weightKg: 4200, neededTime: "08:30", remissionNumber: "CEM-320", filePath: FILE };
+  const stopInput = { destination: " Finca La Esperanza ", weightKg: 4200, remissionNumber: "CEM-320", filePath: FILE };
+  const input = { turnDayId: 1, neededTime: "08:30", stops: [stopInput] };
   // 08:30 Bogotá on 2026-11-27 is 13:30Z.
   const NEEDED = new Date("2026-11-27T13:30:00Z");
 
-  it("creates a pendiente request while open: tons, needed instant in Bogotá time, file and remission", async () => {
+  it("creates a pendiente request while open: tons, needed instant in Bogotá time, and its stop with file and remission", async () => {
     const { ports, calls } = fakePorts();
     await createTurnCommands(ports, () => OPEN).enturn(enturner, input);
     expect(calls.inserted).toEqual([
       {
         turnDayId: 1,
-        remissionNumber: "CEM-320",
-        destination: "Finca La Esperanza",
-        weightTons: 4.2,
-        filePath: FILE,
         neededAt: NEEDED,
         notes: null,
         createdBy: "e1",
+        stops: [
+          { position: 1, remissionNumber: "CEM-320", destination: "Finca La Esperanza", mapsUrl: null, weightTons: 4.2, filePath: FILE, clientLocationId: null },
+        ],
       },
+    ]);
+  });
+  it("creates the stops in the order given, numbered from 1, each with its own remission, address and weight", async () => {
+    const { ports, calls } = fakePorts();
+    const stops = [
+      { destination: "Calle 1", weightKg: 1000, remissionNumber: "CEM-1", filePath: FILE },
+      { destination: "Calle 2", weightKg: 2500, remissionNumber: "CEM-2", filePath: FILE_2 },
+      { destination: "Calle 3", weightKg: 500, remissionNumber: null, filePath: null },
+    ];
+    await createTurnCommands(ports, () => OPEN).enturn(enturner, { ...input, stops });
+    const saved = calls.inserted[0].stops as Array<Record<string, unknown>>;
+    expect(saved.map((s) => [s.position, s.destination, s.weightTons, s.remissionNumber])).toEqual([
+      [1, "Calle 1", 1, "CEM-1"],
+      [2, "Calle 2", 2.5, "CEM-2"],
+      [3, "Calle 3", 0.5, null],
     ]);
   });
   it("keeps the note trimmed, and a blank one becomes null", async () => {
@@ -191,10 +237,10 @@ describe("enturn (create a request)", () => {
     await expect(commands.enturn(enturner, { ...input, notes: "x".repeat(501) })).rejects.toThrow("La observación es demasiado larga.");
     await expect(commands.enturn(enturner, { ...input, notes: "x".repeat(500) })).resolves.toBeUndefined();
   });
-  it("creates one typed by hand: no file and no remission number", async () => {
+  it("creates a stop typed by hand: no file and no remission number", async () => {
     const { ports, calls } = fakePorts();
-    await createTurnCommands(ports, () => OPEN).enturn(enturner, { ...input, remissionNumber: null, filePath: null });
-    expect(calls.inserted[0]).toMatchObject({ remissionNumber: null, filePath: null });
+    await createTurnCommands(ports, () => OPEN).enturn(enturner, { ...input, stops: [{ ...stopInput, remissionNumber: null, filePath: null }] });
+    expect((calls.inserted[0].stops as unknown[])[0]).toMatchObject({ remissionNumber: null, filePath: null });
   });
   it("creates one without an hour: neededAt stays null", async () => {
     const { ports, calls } = fakePorts();
@@ -203,23 +249,40 @@ describe("enturn (create a request)", () => {
     await commands.enturn(enturner, { ...input, neededTime: "" });
     expect(calls.inserted.map((i) => i.neededAt)).toEqual([null, null]);
   });
-  it("rounds the weight to tons with three decimals", async () => {
+  it("rounds each weight to tons with three decimals", async () => {
     const { ports, calls } = fakePorts();
-    await createTurnCommands(ports, () => OPEN).enturn(enturner, { ...input, weightKg: 12345 });
-    expect(calls.inserted[0]).toMatchObject({ weightTons: 12.345 });
+    await createTurnCommands(ports, () => OPEN).enturn(enturner, { ...input, stops: [{ ...stopInput, weightKg: 12345 }] });
+    expect((calls.inserted[0].stops as unknown[])[0]).toMatchObject({ weightTons: 12.345 });
   });
-  it("refuses a blank address, a bad hour and a bad weight", async () => {
+  it("keeps the Google Maps link pasted on a stop, trimmed, and refuses one that is not from Maps", async () => {
+    const { ports, calls } = fakePorts();
+    const commands = createTurnCommands(ports, () => OPEN);
+    await commands.enturn(enturner, { ...input, stops: [{ ...stopInput, mapsUrl: " https://maps.app.goo.gl/AbC123 " }] });
+    expect((calls.inserted[0].stops as unknown[])[0]).toMatchObject({ mapsUrl: "https://maps.app.goo.gl/AbC123" });
+    await commands.enturn(enturner, { ...input, stops: [{ ...stopInput, mapsUrl: "  " }] });
+    expect((calls.inserted[1].stops as unknown[])[0]).toMatchObject({ mapsUrl: null });
+    for (const mapsUrl of ["javascript:alert(1)", "https://example.com/finca", "no es un enlace"]) {
+      await expect(commands.enturn(enturner, { ...input, stops: [{ ...stopInput, mapsUrl }] })).rejects.toThrow("El enlace de Google Maps no es válido.");
+    }
+  });
+  it("refuses no stops, too many stops, a blank address, a bad hour and a bad weight", async () => {
     const { ports } = fakePorts();
     const commands = createTurnCommands(ports, () => OPEN);
-    await expect(commands.enturn(enturner, { ...input, destination: "  " })).rejects.toBeInstanceOf(TurnError);
+    await expect(commands.enturn(enturner, { ...input, stops: [] })).rejects.toThrow("Agrega al menos una parada.");
+    const many = Array.from({ length: 10 }, (_, i) => ({ ...stopInput, remissionNumber: `CEM-${i}` }));
+    await expect(commands.enturn(enturner, { ...input, stops: many })).rejects.toThrow(/hasta 9 paradas/);
+    await expect(commands.enturn(enturner, { ...input, stops: [{ ...stopInput, destination: "  " }] })).rejects.toBeInstanceOf(TurnError);
     await expect(commands.enturn(enturner, { ...input, neededTime: "8:30pm" })).rejects.toBeInstanceOf(TurnError);
-    await expect(commands.enturn(enturner, { ...input, weightKg: 0 })).rejects.toBeInstanceOf(TurnError);
-    await expect(commands.enturn(enturner, { ...input, weightKg: 100_001 })).rejects.toBeInstanceOf(TurnError);
+    await expect(commands.enturn(enturner, { ...input, stops: [{ ...stopInput, weightKg: 0 }] })).rejects.toBeInstanceOf(TurnError);
+    await expect(commands.enturn(enturner, { ...input, stops: [{ ...stopInput, weightKg: 100_001 }] })).rejects.toBeInstanceOf(TurnError);
   });
   it("refuses a file path that is not a turn file", async () => {
     const { ports } = fakePorts();
     await expect(
-      createTurnCommands(ports, () => OPEN).enturn(enturner, { ...input, filePath: "recibos/2026/11/123e4567-e89b-42d3-a456-426614174000.pdf" }),
+      createTurnCommands(ports, () => OPEN).enturn(enturner, {
+        ...input,
+        stops: [{ ...stopInput, filePath: "recibos/2026/11/123e4567-e89b-42d3-a456-426614174000.pdf" }],
+      }),
     ).rejects.toBeInstanceOf(TurnError);
   });
   it("refuses an enturner outside the window", async () => {
@@ -242,21 +305,68 @@ describe("enturn (create a request)", () => {
     await expect(createTurnCommands(ports, () => OPEN).enturn(admin, { ...input, turnDayId: 42 })).rejects.toBeInstanceOf(TurnError);
   });
 
-  describe("one remission per request", () => {
-    it.each<TurnStatus>(["pendiente", "asignado", "en_camino", "cumplido"])("refuses a remission already used by a %s request", async (status) => {
+  describe("one remission per live stop", () => {
+    it.each<TurnStatus>(["pendiente", "asignado", "en_camino", "cumplido", "no_cumplido"])("refuses a remission already used by a %s request", async (status) => {
       const { ports, calls } = fakePorts({ turns: [turn({ id: 7, status, remissionNumber: "CEM-320", vehicleId: status === "pendiente" ? null : 5 })] });
       await expect(createTurnCommands(ports, () => OPEN).enturn(enturner, input)).rejects.toThrow(/CEM-320/);
       expect(calls.inserted).toHaveLength(0);
     });
-    it.each<TurnStatus>(["cancelado", "no_cumplido"])("allows it again after the other request was %s", async (status) => {
-      const { ports, calls } = fakePorts({ turns: [turn({ id: 7, status, remissionNumber: "CEM-320" })] });
+    it("refuses a remission held by any stop of another request", async () => {
+      const other = turn({ id: 7, stops: [stop(71, { destination: "A" }), stop(72, { position: 2, remissionNumber: "CEM-320" })] });
+      const { ports } = fakePorts({ turns: [other] });
+      await expect(createTurnCommands(ports, () => OPEN).enturn(enturner, input)).rejects.toThrow(/CEM-320/);
+    });
+    it("allows it again after the other request was cancelled", async () => {
+      const { ports, calls } = fakePorts({ turns: [turn({ id: 7, status: "cancelado", remissionNumber: "CEM-320" })] });
       await createTurnCommands(ports, () => OPEN).enturn(enturner, input);
       expect(calls.inserted).toHaveLength(1);
     });
-    it("does not check a request without a number", async () => {
+    it("does not check a stop without a number", async () => {
       const { ports, calls } = fakePorts({ turns: [turn({ id: 7, remissionNumber: "CEM-320" })] });
-      await createTurnCommands(ports, () => OPEN).enturn(enturner, { ...input, remissionNumber: null });
+      await createTurnCommands(ports, () => OPEN).enturn(enturner, { ...input, stops: [{ ...stopInput, remissionNumber: null }] });
       expect(calls.inserted).toHaveLength(1);
+    });
+    it("refuses the same number on two stops of the request", async () => {
+      const { ports, calls } = fakePorts();
+      const stops = [stopInput, { ...stopInput, destination: "Otra", remissionNumber: "cem - 320" }];
+      await expect(createTurnCommands(ports, () => OPEN).enturn(enturner, { ...input, stops })).rejects.toThrow(/CEM-320.*repetida/);
+      expect(calls.inserted).toHaveLength(0);
+    });
+  });
+
+  describe("a user that requires the client catalog", () => {
+    const linked = { destination: "Calle ignorada", weightKg: 4200, remissionNumber: "CEM-320", filePath: FILE, clientLocationId: 9 };
+
+    it("links every stop to a finca and keeps no address of its own", async () => {
+      const { ports, calls } = fakePorts();
+      await createTurnCommands(ports, () => OPEN).enturn(cataloger, { ...input, stops: [linked, { ...linked, remissionNumber: "CEM-321", clientLocationId: 10 }] });
+      const saved = calls.inserted[0].stops as Array<Record<string, unknown>>;
+      expect(saved.map((s) => [s.clientLocationId, s.destination])).toEqual([
+        [9, null],
+        [10, null],
+      ]);
+    });
+    it("refuses a stop without client and finca", async () => {
+      const { ports, calls } = fakePorts();
+      const commands = createTurnCommands(ports, () => OPEN);
+      await expect(commands.enturn(cataloger, { ...input, stops: [linked, { ...linked, remissionNumber: "CEM-321", clientLocationId: null }] })).rejects.toThrow(
+        "Cada parada necesita un cliente y una finca del catálogo.",
+      );
+      expect(calls.inserted).toHaveLength(0);
+    });
+    it("refuses a finca that is not in the catalog (any more)", async () => {
+      const { ports } = fakePorts();
+      await expect(createTurnCommands(ports, () => OPEN).enturn(cataloger, { ...input, stops: [{ ...linked, clientLocationId: 77 }] })).rejects.toThrow(/La finca ya no existe/);
+    });
+    it("does not need the address of a linked stop", async () => {
+      const { ports, calls } = fakePorts();
+      await createTurnCommands(ports, () => OPEN).enturn(cataloger, { ...input, stops: [{ ...linked, destination: null }] });
+      expect(calls.inserted).toHaveLength(1);
+    });
+    it("a user without the flag types the address and may link none", async () => {
+      const { ports, calls } = fakePorts();
+      await createTurnCommands(ports, () => OPEN).enturn(enturner, input);
+      expect((calls.inserted[0].stops as unknown[])[0]).toMatchObject({ clientLocationId: null, destination: "Finca La Esperanza" });
     });
   });
 });
@@ -269,6 +379,12 @@ describe("isRemissionTaken", () => {
     expect(await commands.isRemissionTaken(enturner, "CEM-321")).toEqual({ number: "CEM-321", taken: false });
     expect(await commands.isRemissionTaken(enturner, "---")).toEqual({ number: null, taken: false });
   });
+  it("does not count the request being edited as the holder", async () => {
+    const { ports } = fakePorts({ turns: [turn({ id: 7, remissionNumber: "CEM-320" })] });
+    const commands = createTurnCommands(ports, () => OPEN);
+    expect(await commands.isRemissionTaken(enturner, "CEM-320", 7)).toEqual({ number: "CEM-320", taken: false });
+    expect(await commands.isRemissionTaken(enturner, "CEM-320", 8)).toEqual({ number: "CEM-320", taken: true });
+  });
   it("refuses a user without a flag", async () => {
     const { ports } = fakePorts();
     await expect(createTurnCommands(ports, () => OPEN).isRemissionTaken(nobody, "CEM-1")).rejects.toBeInstanceOf(ForbiddenError);
@@ -276,69 +392,304 @@ describe("isRemissionTaken", () => {
 });
 
 describe("updateTurn", () => {
-  const queue = [turn({ id: 1 }), turn({ id: 2, createdBy: "e2" }), assigned(3, 5), turn({ id: 4, remissionNumber: "CEM-1" }), turn({ id: 5, status: "cumplido", vehicleId: 5 })];
-  const fields = { destination: " Obra ", weightKg: 1500, neededTime: "10:00", remissionNumber: "CEM-9" };
+  const three = (over: Partial<TurnRecord> = {}) =>
+    turn({
+      id: 1,
+      stops: [
+        stop(11, { position: 1, remissionNumber: "CEM-1", destination: "Calle 1", weightTons: 1 }),
+        stop(12, { position: 2, remissionNumber: "CEM-2", destination: "Calle 2", weightTons: 2 }),
+        stop(13, { position: 3, remissionNumber: null, destination: "Calle 3", weightTons: 3 }),
+      ],
+      ...over,
+    });
+  /** The edit of an existing stop as the form sends it: unchanged unless overridden. */
+  const keep = (id: number, destination: string, weightKg: number, remissionNumber: string | null = null) => ({ id, destination, weightKg, remissionNumber, filePath: null });
+  const unchanged = [keep(11, "Calle 1", 1000, "CEM-1"), keep(12, "Calle 2", 2000, "CEM-2"), keep(13, "Calle 3", 3000)];
+  const fields = { neededTime: "10:00" };
+  const queue = [turn({ id: 1 }), turn({ id: 2, createdBy: "e2" }), assigned(3, 5), turn({ id: 4, remissionNumber: "CEM-9" }), turn({ id: 5, status: "cumplido", vehicleId: 5 }), three({ id: 6 })];
+  // The stop of turn 1 is 11; the stops of the others follow the same id * 10 + 1 rule, three() uses 11..13 on turn 6.
+  const oneStop = (turnId: number) => keep(turnId * 10 + 1, " Obra ", 1500, "CEM-5");
 
-  it("lets an enturner edit her own pending request while open", async () => {
+  it("lets an enturner edit her own pending request while open: hour, note and the stop", async () => {
     const { ports, calls } = fakePorts({ turns: queue });
-    await createTurnCommands(ports, () => OPEN).updateTurn(enturner, 1, fields);
-    expect(calls.updated).toEqual([
-      { id: 1, remissionNumber: "CEM-9", destination: "Obra", weightTons: 1.5, neededAt: new Date("2026-11-27T15:00:00Z"), notes: null },
+    await createTurnCommands(ports, () => OPEN).updateTurn(enturner, 1, { ...fields, stops: [oneStop(1)] });
+    expect(calls.edits).toHaveLength(1);
+    expect(calls.edits[0]).toMatchObject({ id: 1, expected: "pendiente" });
+    expect(calls.edits[0].edit.fields).toEqual({ neededAt: new Date("2026-11-27T15:00:00Z"), notes: null });
+    expect(calls.edits[0].edit.cancellation).toBeNull();
+    expect(calls.edits[0].edit.stops).toEqual([
+      {
+        id: 11,
+        position: 1,
+        status: "activa",
+        remissionNumber: "CEM-5",
+        destination: "Obra",
+        mapsUrl: null,
+        weightTons: 1.5,
+        filePath: null,
+        clientLocationId: null,
+        cancelledAt: null,
+        cancelledBy: null,
+      },
     ]);
   });
   it("saves the edited note trimmed, clears it when blank and refuses a long one", async () => {
     const { ports, calls } = fakePorts({ turns: queue });
     const commands = createTurnCommands(ports, () => OPEN);
-    await commands.updateTurn(enturner, 1, { ...fields, notes: " Portón azul " });
-    await commands.updateTurn(enturner, 1, { ...fields, notes: "" });
-    expect(calls.updated.map((u) => u.notes)).toEqual(["Portón azul", null]);
-    await expect(commands.updateTurn(enturner, 1, { ...fields, notes: "x".repeat(501) })).rejects.toThrow("La observación es demasiado larga.");
+    await commands.updateTurn(enturner, 1, { ...fields, notes: " Portón azul ", stops: [oneStop(1)] });
+    await commands.updateTurn(enturner, 1, { ...fields, notes: "", stops: [oneStop(1)] });
+    expect(calls.edits.map((e) => e.edit.fields?.notes)).toEqual(["Portón azul", null]);
+    await expect(commands.updateTurn(enturner, 1, { ...fields, notes: "x".repeat(501), stops: [oneStop(1)] })).rejects.toThrow("La observación es demasiado larga.");
   });
   it("clears the hour when it is edited to blank", async () => {
     const { ports, calls } = fakePorts({ turns: queue });
-    await createTurnCommands(ports, () => OPEN).updateTurn(enturner, 1, { ...fields, neededTime: null });
-    expect(calls.updated[0]).toMatchObject({ id: 1, neededAt: null });
+    await createTurnCommands(ports, () => OPEN).updateTurn(enturner, 1, { neededTime: null, stops: [oneStop(1)] });
+    expect(calls.edits[0].edit.fields).toMatchObject({ neededAt: null });
   });
   it("refuses an enturner on another's request, an assigned one or a closed window", async () => {
     const { ports } = fakePorts({ turns: queue });
     const commands = createTurnCommands(ports, () => OPEN);
-    await expect(commands.updateTurn(enturner, 2, fields)).rejects.toBeInstanceOf(ForbiddenError);
-    await expect(commands.updateTurn(enturner, 3, fields)).rejects.toBeInstanceOf(ForbiddenError);
-    await expect(createTurnCommands(ports, () => AFTER).updateTurn(enturner, 1, fields)).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(commands.updateTurn(enturner, 2, { ...fields, stops: [oneStop(2)] })).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(commands.updateTurn(enturner, 3, { ...fields, stops: [oneStop(3)] })).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(createTurnCommands(ports, () => AFTER).updateTurn(enturner, 1, { ...fields, stops: [oneStop(1)] })).rejects.toBeInstanceOf(ForbiddenError);
   });
   it("lets an admin edit an assigned request any time", async () => {
     const { ports, calls } = fakePorts({ turns: queue });
-    await createTurnCommands(ports, () => AFTER).updateTurn(admin, 3, fields);
-    expect(calls.updated).toHaveLength(1);
+    await createTurnCommands(ports, () => AFTER).updateTurn(admin, 3, { ...fields, stops: [oneStop(3)] });
+    expect(calls.edits).toHaveLength(1);
+    expect(calls.edits[0].expected).toBe("asignado");
   });
   it("refuses a finished request, even to an admin", async () => {
     const { ports } = fakePorts({ turns: queue });
-    await expect(createTurnCommands(ports, () => OPEN).updateTurn(admin, 5, fields)).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(createTurnCommands(ports, () => OPEN).updateTurn(admin, 5, { ...fields, stops: [oneStop(5)] })).rejects.toBeInstanceOf(ForbiddenError);
   });
-  it("refuses a remission number that another live request uses, but not its own", async () => {
-    const { ports, calls } = fakePorts({ turns: queue });
-    const commands = createTurnCommands(ports, () => OPEN);
-    await expect(commands.updateTurn(admin, 1, { ...fields, remissionNumber: "CEM-1" })).rejects.toThrow(/CEM-1/);
-    await commands.updateTurn(admin, 4, { ...fields, remissionNumber: "CEM-1" });
-    expect(calls.updated).toHaveLength(1);
+
+  describe("stops", () => {
+    it("reorders the stops: the order given is the new position", async () => {
+      const { ports, calls } = fakePorts({ turns: queue });
+      await createTurnCommands(ports, () => OPEN).updateTurn(enturner, 6, { ...fields, stops: [unchanged[2], unchanged[0], unchanged[1]] });
+      expect(order(calls.edits[0].edit.stops)).toEqual([
+        [13, 1, "activa"],
+        [11, 2, "activa"],
+        [12, 3, "activa"],
+      ]);
+    });
+    it("edits the fields of a stop: address, weight, remission, Maps link and finca link", async () => {
+      const { ports, calls } = fakePorts({ turns: queue });
+      const edited = { ...unchanged[0], destination: " Calle 9 ", weightKg: 1250, remissionNumber: "cem - 7", mapsUrl: "https://maps.app.goo.gl/x" };
+      await createTurnCommands(ports, () => OPEN).updateTurn(enturner, 6, { ...fields, stops: [edited, unchanged[1], unchanged[2]] });
+      expect(calls.edits[0].edit.stops[0]).toMatchObject({ id: 11, destination: "Calle 9", weightTons: 1.25, remissionNumber: "CEM-7", mapsUrl: "https://maps.app.goo.gl/x" });
+    });
+    it("keeps the stored file of a stop when the form leaves it out, and removes or replaces it when it says so", async () => {
+      const t = turn({ id: 8, stops: [stop(81, { position: 1, filePath: FILE })] });
+      const { ports, calls } = fakePorts({ turns: [t] });
+      const commands = createTurnCommands(ports, () => OPEN);
+      const base = { id: 81, destination: "A", weightKg: 4200, remissionNumber: null };
+      await commands.updateTurn(enturner, 8, { ...fields, stops: [base] });
+      await commands.updateTurn(enturner, 8, { ...fields, stops: [{ ...base, filePath: null }] });
+      await commands.updateTurn(enturner, 8, { ...fields, stops: [{ ...base, filePath: FILE_2 }] });
+      expect(calls.edits.map((e) => e.edit.stops[0].filePath)).toEqual([FILE, null, FILE_2]);
+    });
+    it("adds a new stop at the end with the next position", async () => {
+      const { ports, calls } = fakePorts({ turns: queue });
+      const added = { id: null, destination: "Calle 4", weightKg: 800, remissionNumber: "CEM-4", filePath: FILE };
+      await createTurnCommands(ports, () => OPEN).updateTurn(enturner, 6, { ...fields, stops: [...unchanged, added] });
+      const writes = calls.edits[0].edit.stops;
+      expect(order(writes)).toEqual([
+        [11, 1, "activa"],
+        [12, 2, "activa"],
+        [13, 3, "activa"],
+        [null, 4, "activa"],
+      ]);
+      expect(writes[3]).toMatchObject({ destination: "Calle 4", weightTons: 0.8, filePath: FILE });
+    });
+    it("cancels a stop: it goes last, the others close up, and who and when are recorded", async () => {
+      const { ports, calls } = fakePorts({ turns: queue });
+      await createTurnCommands(ports, () => OPEN).updateTurn(enturner, 6, { ...fields, stops: [unchanged[0], { ...unchanged[1], cancelled: true }, unchanged[2]] });
+      const { stops, cancellation } = calls.edits[0].edit;
+      expect(order(stops)).toEqual([
+        [11, 1, "activa"],
+        [13, 2, "activa"],
+        [12, 3, "cancelada"],
+      ]);
+      expect(stops[2]).toMatchObject({ cancelledAt: OPEN, cancelledBy: "e1", remissionNumber: "CEM-2" });
+      expect(cancellation).toBeNull();
+    });
+    it("keeps the stops that were already cancelled where they are, untouched, even when the form does not send them", async () => {
+      const earlier = new Date("2026-11-27T14:00:00Z");
+      const t = turn({
+        id: 8,
+        stops: [stop(81, { position: 1, destination: "A" }), stop(82, { position: 2, destination: "B", status: "cancelada", cancelledAt: earlier, cancelledBy: "e9", remissionNumber: "CEM-8" })],
+      });
+      const { ports, calls } = fakePorts({ turns: [t] });
+      await createTurnCommands(ports, () => OPEN).updateTurn(enturner, 8, { ...fields, stops: [keep(81, "A", 4200)] });
+      const writes = calls.edits[0].edit.stops;
+      expect(order(writes)).toEqual([
+        [81, 1, "activa"],
+        [82, 2, "cancelada"],
+      ]);
+      expect(writes[1]).toMatchObject({ cancelledAt: earlier, cancelledBy: "e9", destination: "B", remissionNumber: "CEM-8" });
+    });
+    it("cancels the whole request when every stop is cancelled", async () => {
+      const { ports, calls } = fakePorts({ turns: queue });
+      await createTurnCommands(ports, () => OPEN).updateTurn(enturner, 6, { ...fields, stops: unchanged.map((s) => ({ ...s, cancelled: true })) });
+      const { stops, cancellation } = calls.edits[0].edit;
+      expect(stops.every((s) => s.status === "cancelada")).toBe(true);
+      expect(cancellation).toMatchObject({ status: "cancelado", cancelledBy: "e1", cancelledAt: OPEN });
+    });
+    it("cannot cancel the whole request while it is on the road", async () => {
+      const road = three({ id: 9, status: "en_camino", vehicleId: 5, departedAt: OPEN });
+      const { ports, calls } = fakePorts({ turns: [road] });
+      await expect(createTurnCommands(ports, () => OPEN).updateTurn(admin, 9, { ...fields, stops: unchanged.map((s) => ({ ...s, cancelled: true })) })).rejects.toBeInstanceOf(TurnError);
+      expect(calls.edits).toHaveLength(0);
+    });
+    it("refuses a stop that is not of the request, and one the form left out", async () => {
+      const { ports } = fakePorts({ turns: queue });
+      const commands = createTurnCommands(ports, () => OPEN);
+      await expect(commands.updateTurn(enturner, 6, { ...fields, stops: [...unchanged, keep(99, "Otra", 1000)] })).rejects.toBeInstanceOf(TurnError);
+      await expect(commands.updateTurn(enturner, 6, { ...fields, stops: [unchanged[0], unchanged[1]] })).rejects.toThrow(/cambió/);
+    });
+    it("refuses a request that would end with more stops than a route allows", async () => {
+      const { ports } = fakePorts({ turns: queue });
+      const added = Array.from({ length: 7 }, (_, i) => ({ id: null, destination: `Calle ${i + 4}`, weightKg: 100, remissionNumber: null, filePath: null }));
+      await expect(createTurnCommands(ports, () => OPEN).updateTurn(enturner, 6, { ...fields, stops: [...unchanged, ...added] })).rejects.toThrow(/hasta 9 paradas/);
+    });
   });
+
+  describe("remissions", () => {
+    it("refuses a number that another live request uses, but not its own, even swapped between two stops", async () => {
+      const { ports, calls } = fakePorts({ turns: [...queue, turn({ id: 20, remissionNumber: "CEM-77" })] });
+      const commands = createTurnCommands(ports, () => OPEN);
+      await expect(commands.updateTurn(enturner, 6, { ...fields, stops: [{ ...unchanged[0], remissionNumber: "CEM-77" }, unchanged[1], unchanged[2]] })).rejects.toThrow(/CEM-77/);
+      await commands.updateTurn(enturner, 6, { ...fields, stops: [{ ...unchanged[0], remissionNumber: "CEM-2" }, { ...unchanged[1], remissionNumber: "CEM-1" }, unchanged[2]] });
+      expect(calls.edits).toHaveLength(1);
+    });
+    it("refuses the same number on two stops of the request", async () => {
+      const { ports } = fakePorts({ turns: queue });
+      await expect(
+        createTurnCommands(ports, () => OPEN).updateTurn(enturner, 6, { ...fields, stops: [{ ...unchanged[0], remissionNumber: "CEM-2" }, unchanged[1], unchanged[2]] }),
+      ).rejects.toThrow(/repetida/);
+    });
+    it("does not count a cancelled stop: its number is free again", async () => {
+      const { ports, calls } = fakePorts({ turns: queue });
+      await createTurnCommands(ports, () => OPEN).updateTurn(enturner, 6, {
+        ...fields,
+        stops: [{ ...unchanged[0], remissionNumber: "CEM-2" }, { ...unchanged[1], cancelled: true }, unchanged[2]],
+      });
+      expect(calls.edits).toHaveLength(1);
+    });
+  });
+
+  describe("client catalog", () => {
+    const sandra = (extra: Partial<TurnRecord> = {}) =>
+      turn({ id: 10, creatorRequiresClientLocation: true, stops: [stop(101, { destination: null, clientLocationId: 9 })], ...extra });
+    const linked = { id: 101, destination: null, weightKg: 4200, remissionNumber: null, filePath: null, clientLocationId: 9 };
+
+    it("requires a finca on every stop of a request of a user that needs it, whoever edits", async () => {
+      const { ports } = fakePorts({ turns: [sandra()] });
+      const commands = createTurnCommands(ports, () => OPEN);
+      await expect(commands.updateTurn(admin, 10, { ...fields, stops: [{ ...linked, clientLocationId: null, destination: "Calle 1" }] })).rejects.toThrow(
+        "Cada parada necesita un cliente y una finca del catálogo.",
+      );
+      await expect(commands.updateTurn(admin, 10, { ...fields, stops: [{ ...linked, clientLocationId: 77 }] })).rejects.toThrow(/La finca ya no existe/);
+    });
+    it("keeps the link and drops the address when it is valid", async () => {
+      const { ports, calls } = fakePorts({ turns: [sandra()] });
+      await createTurnCommands(ports, () => OPEN).updateTurn(admin, 10, { ...fields, stops: [{ ...linked, clientLocationId: 10 }] });
+      expect(calls.edits[0].edit.stops[0]).toMatchObject({ clientLocationId: 10, destination: null });
+    });
+    it("does not require it on a request of a user without the flag", async () => {
+      const { ports, calls } = fakePorts({ turns: queue });
+      await createTurnCommands(ports, () => OPEN).updateTurn(enturner, 1, { ...fields, stops: [oneStop(1)] });
+      expect(calls.edits).toHaveLength(1);
+    });
+  });
+
   it("writes only while the request keeps the status it was checked with", async () => {
     const { ports, calls } = fakePorts({ turns: queue });
-    await createTurnCommands(ports, () => OPEN).updateTurn(enturner, 1, fields);
-    expect(calls.updateExpected).toEqual(["pendiente"]);
+    await createTurnCommands(ports, () => OPEN).updateTurn(enturner, 1, { ...fields, stops: [oneStop(1)] });
+    expect(calls.edits.map((e) => e.expected)).toEqual(["pendiente"]);
   });
   it("refuses the edit when the request was assigned meanwhile", async () => {
     const { ports, failTransitions } = fakePorts({ turns: queue });
     failTransitions();
-    await expect(createTurnCommands(ports, () => OPEN).updateTurn(enturner, 1, fields)).rejects.toThrow(/cambió/);
+    await expect(createTurnCommands(ports, () => OPEN).updateTurn(enturner, 1, { ...fields, stops: [oneStop(1)] })).rejects.toThrow(/cambió/);
   });
-  it("validates the fields", async () => {
+  it("validates the fields of every stop", async () => {
     const { ports } = fakePorts({ turns: queue });
-    await expect(createTurnCommands(ports, () => OPEN).updateTurn(admin, 1, { ...fields, destination: "" })).rejects.toBeInstanceOf(TurnError);
+    await expect(createTurnCommands(ports, () => OPEN).updateTurn(admin, 1, { ...fields, stops: [{ ...oneStop(1), destination: "" }] })).rejects.toBeInstanceOf(TurnError);
   });
   it("fails on a request that does not exist", async () => {
     const { ports } = fakePorts({ turns: queue });
-    await expect(createTurnCommands(ports, () => OPEN).updateTurn(admin, 99, fields)).rejects.toBeInstanceOf(TurnError);
+    await expect(createTurnCommands(ports, () => OPEN).updateTurn(admin, 99, { ...fields, stops: [oneStop(1)] })).rejects.toBeInstanceOf(TurnError);
+  });
+});
+
+describe("cancelStop", () => {
+  const stops = () => [
+    stop(11, { position: 1, remissionNumber: "CEM-1", destination: "Calle 1", weightTons: 1 }),
+    stop(12, { position: 2, remissionNumber: "CEM-2", destination: "Calle 2", weightTons: 2 }),
+    stop(13, { position: 3, destination: "Calle 3", weightTons: 3 }),
+  ];
+  const queue = [
+    turn({ id: 1, stops: stops() }),
+    turn({ id: 2, createdBy: "e2", stops: [stop(21)] }),
+    assigned(3, 5, "asignado", { stops: stops().map((s) => ({ ...s, id: s.id + 100 })) }),
+    turn({ id: 4, stops: [stop(41)] }),
+    assigned(5, 5, "en_camino", { departedAt: OPEN, stops: [stop(51)] }),
+    turn({ id: 6, stops: [stop(61), stop(62, { position: 2, status: "cancelada", cancelledAt: OPEN, cancelledBy: "e1" })] }),
+  ];
+
+  it("cancels one stop of her own pending request while open: it goes last and the request stays", async () => {
+    const { ports, calls } = fakePorts({ turns: queue });
+    await createTurnCommands(ports, () => OPEN).cancelStop(enturner, 1, 12);
+    expect(calls.transitions).toHaveLength(0);
+    expect(calls.edits).toHaveLength(1);
+    const { id, expected, edit } = calls.edits[0];
+    expect([id, expected, edit.fields, edit.cancellation]).toEqual([1, "pendiente", null, null]);
+    expect(order(edit.stops)).toEqual([
+      [11, 1, "activa"],
+      [13, 2, "activa"],
+      [12, 3, "cancelada"],
+    ]);
+    expect(edit.stops[2]).toMatchObject({ cancelledAt: OPEN, cancelledBy: "e1", remissionNumber: "CEM-2", destination: "Calle 2", weightTons: 2 });
+  });
+  it("cancels the whole request when the stop is the last active one", async () => {
+    const { ports, calls } = fakePorts({ turns: queue });
+    await createTurnCommands(ports, () => OPEN).cancelStop(enturner, 4, 41);
+    expect(calls.edits).toHaveLength(0);
+    expect(calls.transitions).toEqual([{ id: 4, expected: "pendiente", patch: expect.objectContaining({ status: "cancelado", cancelledBy: "e1", cancelledAt: OPEN }) }]);
+  });
+  it("lets an admin cancel a stop of an assigned request any time, keeping the vehicle", async () => {
+    const { ports, calls } = fakePorts({ turns: queue });
+    await createTurnCommands(ports, () => AFTER).cancelStop(admin, 3, 112);
+    expect(calls.edits[0]).toMatchObject({ id: 3, expected: "asignado" });
+    expect(calls.edits[0].edit.stops.find((s) => s.id === 112)).toMatchObject({ status: "cancelada", cancelledBy: "admin" });
+  });
+  it("refuses another user's request, an assigned one to an enturner, and a closed window", async () => {
+    const { ports, calls } = fakePorts({ turns: queue });
+    const commands = createTurnCommands(ports, () => OPEN);
+    await expect(commands.cancelStop(enturner, 2, 21)).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(commands.cancelStop(enturner, 3, 112)).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(createTurnCommands(ports, () => AFTER).cancelStop(enturner, 1, 12)).rejects.toBeInstanceOf(ForbiddenError);
+    expect(calls.edits).toHaveLength(0);
+  });
+  it("refuses a stop that is not of the request or is cancelled already", async () => {
+    const { ports } = fakePorts({ turns: queue });
+    const commands = createTurnCommands(ports, () => OPEN);
+    await expect(commands.cancelStop(enturner, 1, 99)).rejects.toThrow(/La parada ya no existe/);
+    await expect(commands.cancelStop(enturner, 6, 62)).rejects.toThrow(/La parada ya no existe/);
+  });
+  it("cannot cancel the last stop of a request on the road", async () => {
+    const { ports, calls } = fakePorts({ turns: queue });
+    await expect(createTurnCommands(ports, () => OPEN).cancelStop(admin, 5, 51)).rejects.toBeInstanceOf(TurnError);
+    expect(calls.transitions).toHaveLength(0);
+  });
+  it("fails on a request that does not exist and tells when it changed meanwhile", async () => {
+    const { ports, failTransitions } = fakePorts({ turns: queue });
+    await expect(createTurnCommands(ports, () => OPEN).cancelStop(admin, 99, 1)).rejects.toBeInstanceOf(TurnError);
+    failTransitions();
+    await expect(createTurnCommands(ports, () => OPEN).cancelStop(enturner, 1, 12)).rejects.toThrow(/cambió/);
   });
 });
 
@@ -545,25 +896,25 @@ describe("delete", () => {
   });
 });
 
-describe("fileOf (who may see the remission file)", () => {
-  const queue = [turn({ id: 1, filePath: FILE, createdBy: "e1" }), turn({ id: 2, createdBy: "e1" })];
+describe("fileOf (who may see the remission file of a stop)", () => {
+  const files = { 11: { filePath: FILE, createdBy: "e1" }, 12: { filePath: null, createdBy: "e1" } };
 
   it("gives the path to an admin and to the uploader", async () => {
-    const { ports } = fakePorts({ turns: queue });
+    const { ports } = fakePorts({ files });
     const commands = createTurnCommands(ports, () => OPEN);
-    expect(await commands.fileOf(admin, 1)).toBe(FILE);
-    expect(await commands.fileOf(enturner, 1)).toBe(FILE);
+    expect(await commands.fileOf(admin, 11)).toBe(FILE);
+    expect(await commands.fileOf(enturner, 11)).toBe(FILE);
   });
   it("refuses another enturner and a user without a flag", async () => {
-    const { ports } = fakePorts({ turns: queue });
+    const { ports } = fakePorts({ files });
     const commands = createTurnCommands(ports, () => OPEN);
-    await expect(commands.fileOf({ ...enturner, userId: "e2" }, 1)).rejects.toBeInstanceOf(ForbiddenError);
-    await expect(commands.fileOf(nobody, 1)).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(commands.fileOf({ ...enturner, userId: "e2" }, 11)).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(commands.fileOf(nobody, 11)).rejects.toBeInstanceOf(ForbiddenError);
   });
-  it("is null when the request has no file or does not exist", async () => {
-    const { ports } = fakePorts({ turns: queue });
+  it("is null when the stop has no file or does not exist", async () => {
+    const { ports } = fakePorts({ files });
     const commands = createTurnCommands(ports, () => OPEN);
-    expect(await commands.fileOf(admin, 2)).toBeNull();
+    expect(await commands.fileOf(admin, 12)).toBeNull();
     expect(await commands.fileOf(admin, 99)).toBeNull();
   });
 });

@@ -93,6 +93,15 @@ export const clientRepository: ClientPorts = {
     return row?.value ?? 0;
   },
 
+  async countTurnStops(clientId) {
+    const [row] = await db
+      .select({ value: count() })
+      .from(schema.turnStops)
+      .innerJoin(schema.clientLocations, eq(schema.clientLocations.id, schema.turnStops.clientLocationId))
+      .where(eq(schema.clientLocations.clientId, clientId));
+    return row?.value ?? 0;
+  },
+
   async deleteClient(id) {
     const rows = await db.delete(schema.clients).where(eq(schema.clients.id, id)).returning({ id: schema.clients.id });
     return rows.length === 1;
@@ -159,5 +168,46 @@ export const locationRepository: LocationPorts = {
     return rows.length === 1;
   },
 
+  async countTurnStops(id) {
+    const [row] = await db.select({ value: count() }).from(schema.turnStops).where(eq(schema.turnStops.clientLocationId, id));
+    return row?.value ?? 0;
+  },
+
   expandMapsLink,
 };
+
+/** A client with its fincas, as the turn stops pick them. */
+export interface ClientCatalogEntry {
+  id: number;
+  name: string;
+  locations: ClientLocationRow[];
+}
+
+/** Every client with its fincas, by name: the catalog a turn stop links to. Not cached (the turns read it live). */
+export async function loadClientCatalog(): Promise<ClientCatalogEntry[]> {
+  const [clients, locations] = await Promise.all([
+    db
+      .select({ id: schema.clients.id, name: schema.clients.name })
+      .from(schema.clients)
+      .orderBy(asc(sql`lower(${schema.clients.name})`), asc(schema.clients.id)),
+    db
+      .select({
+        id: schema.clientLocations.id,
+        clientId: schema.clientLocations.clientId,
+        name: schema.clientLocations.name,
+        address: schema.clientLocations.address,
+        mapsUrl: schema.clientLocations.mapsUrl,
+        latitude: schema.clientLocations.latitude,
+        longitude: schema.clientLocations.longitude,
+      })
+      .from(schema.clientLocations)
+      .orderBy(asc(sql`lower(${schema.clientLocations.name})`), asc(schema.clientLocations.id)),
+  ]);
+  const byClient = new Map<number, ClientLocationRow[]>();
+  for (const location of locations) {
+    const list = byClient.get(location.clientId);
+    if (list) list.push(location);
+    else byClient.set(location.clientId, [location]);
+  }
+  return clients.map((client) => ({ ...client, locations: byClient.get(client.id) ?? [] }));
+}

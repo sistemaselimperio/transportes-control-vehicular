@@ -1,10 +1,11 @@
 /**
  * Commands of the enturnamientos. Rules live in the domain; this layer re-checks permission and window
  * against the stored jornada on every call (the UI hides controls, it never decides) and talks to the ports.
- * A turn is a request (remission, address, weight, needed hour); an admin assigns the vehicle later and
- * marks the trip steps.
+ * A turn is a request: one vehicle with N ordered stops (each with its remission, place and weight) and a
+ * needed hour; an admin assigns the vehicle later and marks the trip steps.
  */
 import { ForbiddenError } from "@/lib/permissions";
+import { isGoogleMapsLink } from "@/modules/clients/domain/maps-link";
 import type { IsoDate } from "@/modules/shared/domain/dates";
 import { assignmentWarnings, busyUntil } from "../domain/assignment-suggestions";
 import { estimateDurationMinutes, type TripRecord } from "../domain/duration-estimate";
@@ -25,11 +26,29 @@ import {
   type TurnWindow,
 } from "../domain/turn-rules";
 import { applyTurnEvent, type TurnEvent, type TurnState, type TurnStatus, type TurnTransition } from "../domain/turn-status";
+import { MAX_STOPS, renumberStops, type StopStatus } from "../domain/turn-stops";
 import { bogotaInstant, isTimeOfDay } from "../domain/turn-window";
 
 export interface TurnDayRecord extends TurnWindow {
   id: number;
   date: IsoDate;
+}
+
+/** A stop of a request as stored. */
+export interface TurnStopRecord {
+  id: number;
+  position: number;
+  status: StopStatus;
+  remissionNumber: string | null;
+  /** The typed or read address; null when the stop is linked to a finca. */
+  destination: string | null;
+  mapsUrl: string | null;
+  /** Tons; null only on stops copied from old requests. */
+  weightTons: number | null;
+  filePath: string | null;
+  clientLocationId: number | null;
+  cancelledAt: Date | null;
+  cancelledBy: string | null;
 }
 
 /** A request that was not cancelled, with the name of who made it. */
@@ -40,11 +59,14 @@ export interface TurnRecord {
   vehicleId: number | null;
   /** Old requests only. */
   product: string | null;
+  /** The remission number of the first active stop. */
   remissionNumber: string | null;
-  /** The address ("Lugar"). */
+  /** The place of the first active stop ("Lugar"). */
   destination: string;
+  /** The total of the active stops, in tons. */
   weightTons: number | null;
-  filePath: string | null;
+  /** Every stop, active ones first. */
+  stops: TurnStopRecord[];
   /** Null when the request has no hour. */
   neededAt: Date | null;
   estimatedDurationMinutes: number | null;
@@ -55,25 +77,53 @@ export interface TurnRecord {
   notes: string | null;
   createdBy: string | null;
   createdByName: string | null;
+  /** The creator must link every stop to a finca of the clients catalog. */
+  creatorRequiresClientLocation: boolean;
+}
+
+/** The values of a stop once cleaned and checked. */
+export interface StopValues {
+  remissionNumber: string | null;
+  destination: string | null;
+  mapsUrl: string | null;
+  weightTons: number;
+  filePath: string | null;
+  clientLocationId: number | null;
+}
+
+export interface NewStop extends StopValues {
+  position: number;
 }
 
 export interface NewTurn {
   turnDayId: number;
-  remissionNumber: string | null;
-  destination: string;
-  weightTons: number;
-  filePath: string | null;
   neededAt: Date | null;
   notes: string | null;
   createdBy: string;
+  stops: NewStop[];
 }
 
+/** The request-level fields an edit changes. */
 export interface TurnFields {
-  remissionNumber: string | null;
-  destination: string;
-  weightTons: number;
   neededAt: Date | null;
   notes: string | null;
+}
+
+/** One stop as an edit leaves it: new when `id` is null. Cancelled stops keep their values. */
+export interface StopWrite extends Omit<StopValues, "weightTons"> {
+  id: number | null;
+  position: number;
+  status: StopStatus;
+  weightTons: number | null;
+  cancelledAt: Date | null;
+  cancelledBy: string | null;
+}
+
+/** What a saved edit writes in one go: the fields (null: unchanged), every stop, and the cancellation when no stop is left. */
+export interface TurnEdit {
+  fields: TurnFields | null;
+  stops: StopWrite[];
+  cancellation: TurnPatch | null;
 }
 
 /** What a transition writes: the new state, plus the estimate or the cancellation when the event carries one. */
@@ -90,20 +140,23 @@ export interface TurnPorts {
   insertDay(input: { date: IsoDate; opensAt: Date; closesAt: Date; createdBy: string }): Promise<TurnDayRecord>;
   updateDayWindow(id: number, opensAt: Date, closesAt: Date): Promise<void>;
   findVehicle(id: number): Promise<{ id: number; status: string; capacity: number | null } | null>;
+  /** Which of these fincas of the clients catalog still exist. */
+  findExistingLocationIds(ids: readonly number[]): Promise<number[]>;
   /** The requests of the jornada that were not cancelled. */
   listActiveTurns(turnDayId: number): Promise<TurnRecord[]>;
   /** A request that was not cancelled; null when it does not exist or was cancelled. */
   findTurn(id: number): Promise<TurnRecord | null>;
-  /** The stored remission file of a request of any status; null when the request does not exist. */
-  findTurnFile(id: number): Promise<{ filePath: string | null; createdBy: string | null } | null>;
-  /** The request that holds a remission number (any status but cancelado and no_cumplido); null when it is free. */
+  /** The stored remission file of a stop of any request; null when the stop does not exist. */
+  findStopFile(stopId: number): Promise<{ filePath: string | null; createdBy: string | null } | null>;
+  /** The request that has an active stop with this remission number; null when it is free. */
   findLiveRemission(number: string): Promise<{ id: number } | null>;
   /** The most recent fulfilled trips, for the duration estimates. */
   listFulfilledTrips(): Promise<TripRecord[]>;
+  /** Creates the request with its stops in one go. */
   insertTurn(input: NewTurn): Promise<void>;
-  /** Writes the fields only while the request still has the expected status; false when it changed meanwhile. */
-  updateTurn(id: number, expected: TurnStatus, fields: TurnFields): Promise<boolean>;
-  /** Writes the patch only while the request still has the expected status; false when it changed meanwhile. */
+  /** Writes the edit only while the request still has the expected status; false when it changed meanwhile. */
+  saveEdit(id: number, expected: TurnStatus, edit: TurnEdit): Promise<boolean>;
+  /** Writes the patch only while the request still has the expected status; false when it changed meanwhile. A cancellation also cancels its stops. */
   saveTransition(id: number, expected: TurnStatus, patch: TurnPatch): Promise<boolean>;
   /** Removes the request for good. */
   deleteTurn(id: number): Promise<void>;
@@ -119,27 +172,65 @@ export interface WindowInput {
   closesAt: Date;
 }
 
+/** The request-level input: the needed hour and the note. */
 export interface RequestInput {
-  destination: string;
-  /** Kilograms, as printed on the remission. */
-  weightKg: number;
   /** "HH:mm", Bogotá wall-clock on the date of the jornada; blank or null means no hour. */
   neededTime?: string | null;
-  /** Blank means none. */
-  remissionNumber: string | null;
   /** Optional note; blank or null means none. */
   notes?: string | null;
 }
 
+/** A stop as the user typed or confirmed it. */
+export interface StopInput {
+  /** Blank means none. */
+  remissionNumber: string | null;
+  /** The address; ignored when the stop is linked to a finca of the catalog. */
+  destination: string | null;
+  /** An optional Google Maps link. */
+  mapsUrl?: string | null;
+  /** Kilograms, as printed on the remission. */
+  weightKg: number;
+  filePath: string | null;
+  /** The finca of the clients catalog; required when the creator requires it. */
+  clientLocationId?: number | null;
+}
+
+/**
+ * A stop in an edit: `id` is null for a new one; `cancelled` cancels it. A saved stop whose `filePath` is
+ * left out (undefined) keeps the file it has; null removes it and a path replaces it.
+ */
+export interface StopEdit extends Omit<StopInput, "filePath"> {
+  id: number | null;
+  cancelled?: boolean;
+  filePath?: string | null;
+}
+
 const TEXT_MAX = 500;
+const MAPS_URL_MAX = 2000;
+const CHANGED = "La solicitud cambió mientras la editabas. Recarga la página.";
+const CATALOG_REQUIRED = "Cada parada necesita un cliente y una finca del catálogo.";
 
 /** The request fields cleaned and checked; the needed hour (optional) is read as Bogotá wall-clock on the jornada's date. */
 function requestFields(input: RequestInput, day: TurnDayRecord): TurnFields {
-  const destination = input.destination.trim();
-  if (destination === "") throw new TurnError("El lugar es obligatorio.");
-  if (destination.length > TEXT_MAX) throw new TurnError("El lugar es demasiado largo.");
   const neededTime = (input.neededTime ?? "").trim();
   if (neededTime !== "" && !isTimeOfDay(neededTime)) throw new TurnError("La hora no es válida.");
+  const notes = (input.notes ?? "").trim();
+  if (notes.length > TEXT_MAX) throw new TurnError("La observación es demasiado larga.");
+  return { notes: notes === "" ? null : notes, neededAt: neededTime === "" ? null : bogotaInstant(day.date, neededTime) };
+}
+
+/** One stop's own fields cleaned and checked; `locationOk` says whether its finca exists in the catalog. */
+function stopValues(input: StopInput, requireLocation: boolean, existing: ReadonlySet<number>): StopValues {
+  const clientLocationId = input.clientLocationId ?? null;
+  if (clientLocationId === null && requireLocation) throw new TurnError(CATALOG_REQUIRED);
+  if (clientLocationId !== null && !existing.has(clientLocationId)) throw new TurnError("La finca ya no existe. Elige otra del catálogo.");
+  // A stop linked to a finca keeps no address of its own: the catalog is the only source.
+  let destination: string | null = null;
+  if (clientLocationId === null) {
+    destination = (input.destination ?? "").trim();
+    if (destination === "") throw new TurnError("El lugar es obligatorio.");
+    if (destination.length > TEXT_MAX) throw new TurnError("El lugar es demasiado largo.");
+  }
   if (!Number.isFinite(input.weightKg) || input.weightKg <= 0 || input.weightKg > MAX_WEIGHT_KG) {
     throw new TurnError("El peso no es válido: debe ser mayor que 0 y de hasta 100 toneladas.");
   }
@@ -148,10 +239,26 @@ function requestFields(input: RequestInput, day: TurnDayRecord): TurnFields {
     remissionNumber = normalizeRemissionNumber(input.remissionNumber);
     if (remissionNumber === null) throw new TurnError("El número de la remisión no es válido.");
   }
-  const notes = (input.notes ?? "").trim();
-  if (notes.length > TEXT_MAX) throw new TurnError("La observación es demasiado larga.");
-  return { remissionNumber, destination, notes: notes === "" ? null : notes, weightTons: kgToTons(input.weightKg), neededAt: neededTime === "" ? null : bogotaInstant(day.date, neededTime) };
+  const link = (input.mapsUrl ?? "").trim();
+  if (link !== "" && (link.length > MAPS_URL_MAX || !isGoogleMapsLink(link))) throw new TurnError("El enlace de Google Maps no es válido.");
+  if (input.filePath !== null && !isTurnFilePath(input.filePath)) throw new TurnError("El archivo de la remisión no es válido.");
+  return { remissionNumber, destination, mapsUrl: link === "" ? null : link, weightTons: kgToTons(input.weightKg), filePath: input.filePath, clientLocationId };
 }
+
+/** The saved stop as an edit leaves it when nothing about it changes. */
+const unchangedWrite = (s: TurnStopRecord): StopWrite => ({
+  id: s.id,
+  position: s.position,
+  status: s.status,
+  remissionNumber: s.remissionNumber,
+  destination: s.destination,
+  mapsUrl: s.mapsUrl,
+  weightTons: s.weightTons,
+  filePath: s.filePath,
+  clientLocationId: s.clientLocationId,
+  cancelledAt: s.cancelledAt,
+  cancelledBy: s.cancelledBy,
+});
 
 export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => new Date()) {
   function assertAdmin(actor: TurnActor): void {
@@ -186,11 +293,28 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
     return vehicle;
   }
 
-  /** One remission per request: no other live request may hold the number. */
+  /** One remission per live stop: no other request may hold the number. */
   async function assertRemissionFree(number: string | null, exceptId: number | null): Promise<void> {
     if (number === null) return;
     const holder = await ports.findLiveRemission(number);
     if (holder && holder.id !== exceptId) throw new TurnError(`La remisión ${number} ya tiene una solicitud activa.`);
+  }
+
+  /**
+   * The stops of a request cleaned and checked, in order: at least one and at most a route allows, each with a
+   * finca of the catalog when `requireLocation`, no remission number twice and none held by another request.
+   */
+  async function checkedStops(inputs: readonly StopInput[], requireLocation: boolean, exceptTurnId: number | null): Promise<StopValues[]> {
+    if (inputs.length === 0) throw new TurnError("Agrega al menos una parada.");
+    if (inputs.length > MAX_STOPS) throw new TurnError(`Una solicitud admite hasta ${MAX_STOPS} paradas.`);
+    const ids = [...new Set(inputs.flatMap((s) => s.clientLocationId ?? []))];
+    const existing = new Set(ids.length > 0 ? await ports.findExistingLocationIds(ids) : []);
+    const values = inputs.map((input) => stopValues(input, requireLocation, existing));
+    const numbers = values.flatMap((v) => v.remissionNumber ?? []);
+    const repeated = numbers.find((n, i) => numbers.indexOf(n) !== i);
+    if (repeated) throw new TurnError(`La remisión ${repeated} está repetida en la solicitud.`);
+    for (const number of numbers) await assertRemissionFree(number, exceptTurnId);
+    return values;
   }
 
   /** Applies an event to the stored state and writes it, refusing when the request changed meanwhile. */
@@ -219,8 +343,8 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
       await ports.updateDayWindow(dayId, input.opensAt, input.closesAt);
     },
 
-    /** Creates a request (pendiente): the remission read or typed, its address, weight in kg and needed hour. */
-    async enturn(actor: TurnActor, input: RequestInput & { turnDayId: number; filePath: string | null }): Promise<void> {
+    /** Creates a request (pendiente): its stops in order (remission, place, weight in kg each) and the needed hour. */
+    async enturn(actor: TurnActor, input: RequestInput & { turnDayId: number; stops: readonly StopInput[] }): Promise<void> {
       assertUser(actor);
       const day = await dayOrFail(input.turnDayId);
       const now = clock();
@@ -230,28 +354,90 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
         );
       }
       const fields = requestFields(input, day);
-      if (input.filePath !== null && !isTurnFilePath(input.filePath)) throw new TurnError("El archivo de la remisión no es válido.");
-      await assertRemissionFree(fields.remissionNumber, null);
-      await ports.insertTurn({ turnDayId: day.id, ...fields, filePath: input.filePath, createdBy: actor.userId });
+      const values = await checkedStops(input.stops, actor.requiresClientLocation, null);
+      await ports.insertTurn({ turnDayId: day.id, ...fields, createdBy: actor.userId, stops: values.map((v, i) => ({ position: i + 1, ...v })) });
     },
 
-    /** Whether a live request already holds the remission number: the review marks it before saving. */
-    async isRemissionTaken(actor: TurnActor, raw: string): Promise<{ number: string | null; taken: boolean }> {
+    /** Whether a live request other than `exceptTurnId` (the one being edited) holds the remission number: the review marks it before saving. */
+    async isRemissionTaken(actor: TurnActor, raw: string, exceptTurnId: number | null = null): Promise<{ number: string | null; taken: boolean }> {
       assertUser(actor);
       const number = normalizeRemissionNumber(raw);
       if (number === null) return { number: null, taken: false };
-      return { number, taken: (await ports.findLiveRemission(number)) !== null };
+      const holder = await ports.findLiveRemission(number);
+      return { number, taken: holder !== null && holder.id !== exceptTurnId };
     },
 
-    /** Edits address, weight, hour and remission number: an admin while it is not finished, an enturnadora her own pendiente one while open. */
-    async updateTurn(actor: TurnActor, turnId: number, input: RequestInput): Promise<void> {
+    /**
+     * Saves the whole request as the form leaves it: the hour, the note and every stop in the order given (new
+     * ones have no id, `cancelled` ones are cancelled). An admin while it is not finished, an enturnadora her
+     * own pendiente one while open. When no stop is left active the request is cancelled.
+     */
+    async updateTurn(actor: TurnActor, turnId: number, input: RequestInput & { stops: readonly StopEdit[] }): Promise<void> {
       const turn = await turnOrFail(turnId);
       const day = await dayOrFail(turn.turnDayId);
-      if (!canEditTurn(actor, turn, day, clock())) throw new ForbiddenError();
+      const now = clock();
+      if (!canEditTurn(actor, turn, day, now)) throw new ForbiddenError();
       const fields = requestFields(input, day);
-      await assertRemissionFree(fields.remissionNumber, turn.id);
-      const saved = await ports.updateTurn(turn.id, turn.status, fields);
-      if (!saved) throw new TurnError("La solicitud cambió mientras la editabas. Recarga la página.");
+
+      const saved = new Map(turn.stops.map((s) => [s.id, s]));
+      const seen = new Set<number>();
+      for (const edit of input.stops) {
+        if (edit.id === null) continue;
+        if (!saved.has(edit.id) || seen.has(edit.id)) throw new TurnError("Una parada ya no existe. Recarga la página.");
+        seen.add(edit.id);
+      }
+      // The form lists every active stop: one missing means somebody changed the request meanwhile.
+      if (turn.stops.some((s) => s.status === "activa" && !seen.has(s.id))) throw new TurnError(CHANGED);
+
+      // The stops that stay active, in the order given; the others are cancelled (or were already).
+      const live = input.stops.filter((e) => !e.cancelled && (e.id === null || saved.get(e.id)?.status === "activa"));
+      let cancellation: TurnPatch | null = null;
+      if (live.length === 0) {
+        // The state machine speaks first: a request on the road cannot be cancelled whoever asks.
+        const next = applyTurnEvent(turn, { type: "cancel" }, now);
+        if (!canCancelTurn(actor, turn, day, now)) throw new ForbiddenError();
+        cancellation = { ...next, cancelledAt: now, cancelledBy: actor.userId };
+      }
+      const kept = live.map((e) => ({ ...e, filePath: e.filePath === undefined ? (e.id === null ? null : (saved.get(e.id)?.filePath ?? null)) : e.filePath }));
+      const values = live.length === 0 ? [] : await checkedStops(kept, turn.creatorRequiresClientLocation, turn.id);
+
+      let next = 0;
+      const writes: StopWrite[] = [];
+      for (const edit of input.stops) {
+        const record = edit.id === null ? undefined : saved.get(edit.id);
+        if (record === undefined) {
+          if (!edit.cancelled) writes.push({ id: null, position: 0, status: "activa", cancelledAt: null, cancelledBy: null, ...values[next++] });
+        } else if (record.status !== "activa") {
+          writes.push(unchangedWrite(record));
+        } else if (edit.cancelled) {
+          writes.push({ ...unchangedWrite(record), status: "cancelada", cancelledAt: now, cancelledBy: actor.userId });
+        } else {
+          writes.push({ id: record.id, position: 0, status: "activa", cancelledAt: null, cancelledBy: null, ...values[next++] });
+        }
+      }
+      // Stops cancelled earlier that the form did not send stay as they are, after the rest.
+      const listed = new Set(input.stops.flatMap((e) => e.id ?? []));
+      const earlier = turn.stops.filter((s) => s.status !== "activa" && !listed.has(s.id)).sort((x, y) => x.position - y.position);
+      writes.push(...earlier.map(unchangedWrite));
+
+      if (!(await ports.saveEdit(turn.id, turn.status, { fields, stops: renumberStops(writes), cancellation }))) throw new TurnError(CHANGED);
+    },
+
+    /** Cancels one stop (soft): who may edit the request may do it. The last active stop cancels the whole request. */
+    async cancelStop(actor: TurnActor, turnId: number, stopId: number): Promise<void> {
+      const turn = await turnOrFail(turnId);
+      const day = await dayOrFail(turn.turnDayId);
+      const now = clock();
+      if (!canEditTurn(actor, turn, day, now)) throw new ForbiddenError();
+      const target = turn.stops.find((s) => s.id === stopId && s.status === "activa");
+      if (!target) throw new TurnError("La parada ya no existe o ya estaba cancelada. Recarga la página.");
+      if (!turn.stops.some((s) => s.status === "activa" && s.id !== stopId)) {
+        await transition(turn, { type: "cancel" }, { cancelledAt: now, cancelledBy: actor.userId });
+        return;
+      }
+      const ordered = [...turn.stops].sort((x, y) => x.position - y.position);
+      const writes = ordered.map((s) => (s.id === stopId ? { ...unchangedWrite(s), status: "cancelada" as const, cancelledAt: now, cancelledBy: actor.userId } : unchangedWrite(s)));
+      if (!(await ports.saveEdit(turn.id, turn.status, { fields: null, stops: renumberStops(writes), cancellation: null }))) throw new TurnError(CHANGED);
     },
 
     /**
@@ -315,10 +501,10 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
       await ports.deleteTurn(turn.id);
     },
 
-    /** The storage path of the remission file of a request, only for an admin and its uploader; null when there is none. */
-    async fileOf(actor: TurnActor, turnId: number): Promise<string | null> {
+    /** The storage path of the remission file of a stop, only for an admin and its uploader; null when there is none. */
+    async fileOf(actor: TurnActor, stopId: number): Promise<string | null> {
       assertUser(actor);
-      const file = await ports.findTurnFile(turnId);
+      const file = await ports.findStopFile(stopId);
       if (!file) return null;
       if (!canViewTurnFile(actor, file)) throw new ForbiddenError();
       return file.filePath;

@@ -1,6 +1,7 @@
 /** What the enturnamientos screen shows for one date, with every permission already decided by the rules. */
 import type { IsoDate } from "@/modules/shared/domain/dates";
 import { estimateDurationMinutes, type TripRecord } from "./duration-estimate";
+import type { StopRow } from "./turn-stops";
 import {
   canCancelTurn,
   canCreateTurn,
@@ -29,12 +30,16 @@ export interface TurnRow {
   plate: string | null;
   /** Old requests only: the free-text product the form used to ask for. */
   product: string | null;
-  /** The normalized remission number ("CEM-320"); null when typed by hand without one. */
+  /** The remission number of the first active stop ("CEM-320"); null when it has none. */
   remissionNumber: string | null;
-  /** The address ("Lugar"). */
+  /** The place of the first active stop ("Lugar"): its finca address or typed address. */
   destination: string;
-  /** Tons; null on old requests. */
+  /** The total tons of the active stops; null on old requests. */
   weightTons: number | null;
+  /** The stops in order (active first, then cancelled), each with its remission, place and weight. */
+  stops: StopRow[];
+  /** The creator must link every stop to a finca of the clients catalog. */
+  creatorRequiresClientLocation: boolean;
   /** Null when the request has no hour. */
   neededAt: Date | null;
   departedAt: Date | null;
@@ -44,6 +49,7 @@ export interface TurnRow {
   notFulfilledReason: string | null;
   /** Optional free-text note ("Observación"), visible to everyone. */
   notes: string | null;
+  /** Some active stop has a remission file. */
   hasFile: boolean;
   createdBy: string | null;
   createdByName: string | null;

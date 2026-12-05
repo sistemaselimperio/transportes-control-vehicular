@@ -8,18 +8,18 @@ import { supabaseFileStorage } from "@/modules/documents/infrastructure/supabase
 
 const commands = createTurnCommands(turnRepository);
 
-/** Streams the remission file of a request inline. Only the admins of the turns and the user who uploaded it can read it. */
+/** Streams the remission file of a stop inline. Only the admins of the turns and the user who uploaded it can read it. */
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const guard = await turnRouteGuard();
   if ("denied" in guard) return guard.denied;
 
   const { id } = await params;
-  const turnId = z.coerce.number().int().positive().safeParse(id);
-  if (!turnId.success) return Response.json({ error: "Archivo no encontrado" }, { status: 404 });
+  const stopId = z.coerce.number().int().positive().safeParse(id);
+  if (!stopId.success) return Response.json({ error: "Archivo no encontrado" }, { status: 404 });
 
   let path: string | null;
   try {
-    path = await commands.fileOf(guard.actor, turnId.data);
+    path = await commands.fileOf(guard.actor, stopId.data);
   } catch (e) {
     if (e instanceof ForbiddenError) return Response.json({ error: "Sin acceso" }, { status: 403 });
     throw e;
@@ -28,6 +28,6 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   if (!path || !data) return Response.json({ error: "Archivo no encontrado" }, { status: 404 });
 
   return turnFileResponse(data, {
-    "Content-Disposition": inlineContentDisposition(`remision-${turnId.data}${path.slice(path.lastIndexOf("."))}`),
+    "Content-Disposition": inlineContentDisposition(`remision-parada-${stopId.data}${path.slice(path.lastIndexOf("."))}`),
   });
 }
