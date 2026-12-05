@@ -840,6 +840,8 @@ export const user = transportes.table("user", {
   canEnturn: boolean("can_enturn").notNull().default(false),
   /** Every stop of this user's turn requests must pick a client and finca of the clients catalog (see `src/modules/turns`). */
   requiresClientLocation: boolean("requires_client_location").notNull().default(false),
+  /** Every stop of this user's turn requests must pick a company point (see `src/modules/turns`). */
+  requiresCompanyPoint: boolean("requires_company_point").notNull().default(false),
   /** Only users with this flag are warned on "Hoy" (and in the nav badge) about a trip programmed on a parked vehicle. */
   receivesParkedTripAlerts: boolean("receives_parked_trip_alerts").notNull().default(false),
 });
@@ -1217,6 +1219,41 @@ export const turns = transportes.table(
 );
 
 /**
+ * A company point (punto de la empresa): a destination of the transfers. The other app owns `public.puntos`
+ * (never written, never in this schema); a row here adds the address and Maps data this app needs. `puntoId`
+ * is a soft link to `public.puntos.id` (no foreign key: another schema's table); the row of a public punto is
+ * created lazily, the first time it gets address data or is picked on a stop. Own points (`puntoId` null)
+ * carry their own `code` and `name`. `code` is stored normalized (trimmed, upper case), so the unique index
+ * is case-insensitive.
+ */
+export const companyPoints = transportes.table(
+  "company_points",
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    /** `public.puntos.id`; null for a point of this app only. */
+    puntoId: uuid("punto_id"),
+    /** "CUB"; required for own points, a copy of `public.puntos.codigo` for the linked ones. */
+    code: text(),
+    /** Own points only: a linked point is named by `public.puntos.nombre`. */
+    name: text(),
+    address: text(),
+    /** The link as pasted from Google Maps. */
+    mapsUrl: text("maps_url"),
+    /** Parsed from `mapsUrl` when the link carries coordinates (or expanded from a short link). */
+    latitude: numeric({ precision: 10, scale: 7, mode: "number" }),
+    longitude: numeric({ precision: 10, scale: 7, mode: "number" }),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("company_points_punto_uq").on(t.puntoId),
+    uniqueIndex("company_points_code_uq").on(t.code),
+    check("company_points_identity", sql`${t.puntoId} is not null or (${t.code} is not null and ${t.name} is not null)`),
+  ],
+);
+
+/**
  * A stop of a request: the ordered places the one vehicle visits, each with its own remission and weight.
  * `position` is 1..N and unique per request (the active stops first, the cancelled ones after them). A stop
  * names its place either with a link to a finca of the clients catalog (only the link: client and finca text
@@ -1244,12 +1281,15 @@ export const turnStops = transportes.table(
     filePath: text("file_path"),
     /** The finca of the catalog; a finca with stops cannot be deleted. */
     clientLocationId: integer("client_location_id").references(() => clientLocations.id, { onDelete: "restrict" }),
+    /** The company point (see `companyPoints`); a point with stops cannot be deleted. A stop links at most one of finca / point. */
+    companyPointId: integer("company_point_id").references(() => companyPoints.id, { onDelete: "restrict" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
     cancelledBy: text("cancelled_by").references(() => user.id, { onDelete: "set null" }),
   },
   (t) => [
     index("turn_stops_location_idx").on(t.clientLocationId),
+    index("turn_stops_company_point_idx").on(t.companyPointId),
     uniqueIndex("turn_stops_turn_position_uq").on(t.turnId, t.position),
     // One remission per live stop: while a stop is active its number cannot be used by another.
     uniqueIndex("turn_stops_remission_active_uq")
@@ -1258,7 +1298,8 @@ export const turnStops = transportes.table(
     check("turn_stops_status_valid", sql`${t.status} in ('activa', 'cancelada')`),
     check("turn_stops_position_positive", sql`${t.position} > 0`),
     check("turn_stops_weight_positive", sql`${t.weightTons} is null or ${t.weightTons} > 0`),
-    check("turn_stops_place_present", sql`${t.destination} is not null or ${t.clientLocationId} is not null`),
+    check("turn_stops_place_present", sql`${t.destination} is not null or ${t.clientLocationId} is not null or ${t.companyPointId} is not null`),
+    check("turn_stops_one_link", sql`${t.clientLocationId} is null or ${t.companyPointId} is null`),
   ],
 );
 
