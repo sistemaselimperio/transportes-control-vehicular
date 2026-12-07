@@ -253,7 +253,7 @@ describe("cityOf", () => {
   });
 
   it("is null when the place has no city line", () => {
-    expect(cityOf("BODEGA CUCAITA")).toBeNull();
+    expect(cityOf("CR 7 14B 05")).toBeNull();
     expect(cityOf("CR 7 14B 05")).toBeNull();
   });
 });
@@ -268,7 +268,7 @@ describe("placeGroups", () => {
   it("groups the places by city, sorted, with the places without a city last", () => {
     const turns = [
       at("CR 5 4 27\nChiquinquirá - Boyacá"),
-      at("BODEGA CUCAITA"),
+      at("CR 7 14B 05"),
       at("VDA JUNCAL\nSimijaca - Cundinamarca"),
       at("CR 9A 7 56\nChiquinquirá - Boyacá"),
       at("cr 5 4 27\nchiquinquirá - boyacá"),
@@ -283,7 +283,7 @@ describe("placeGroups", () => {
         ],
       },
       { city: "Simijaca", value: "ciudad:simijaca", places: [{ label: "VDA JUNCAL", value: "lugar:vda juncal simijaca - cundinamarca" }] },
-      { city: "Sin ciudad", value: "ciudad:", places: [{ label: "BODEGA CUCAITA", value: "lugar:bodega cucaita" }] },
+      { city: "Sin ciudad", value: "ciudad:", places: [{ label: "CR 7 14B 05", value: "lugar:cr 7 14b 05" }] },
     ]);
   });
 });
@@ -293,7 +293,7 @@ describe("filterByPlace", () => {
     at("CR 5 4 27\nChiquinquirá - Boyacá"),
     at("CR 9A 7 56\nChiquinquirá - Boyacá"),
     at("VDA JUNCAL\nSimijaca - Cundinamarca"),
-    at("BODEGA CUCAITA"),
+    at("CR 7 14B 05"),
   ];
 
   it("keeps every request for all places", () => {
@@ -310,17 +310,17 @@ describe("filterByPlace", () => {
   });
 
   it("matches a request by any of its stops, not only the first", () => {
-    const multi = at("BODEGA CUCAITA", "VDA JUNCAL\nSimijaca - Cundinamarca");
+    const multi = at("CR 7 14B 05", "VDA JUNCAL\nSimijaca - Cundinamarca");
     expect(filterByPlace([multi, turns[0]], "ciudad:simijaca")).toEqual([multi]);
     expect(filterByPlace([multi, turns[0]], "lugar:vda juncal simijaca - cundinamarca")).toEqual([multi]);
   });
 
   it("ignores cancelled stops and matches a stop linked to a finca by its address", () => {
     const cancelled = {
-      destination: "BODEGA CUCAITA",
+      destination: "CR 7 14B 05",
       stops: [
         { position: 1, status: "cancelada" as const, destination: "VDA JUNCAL\nSimijaca - Cundinamarca", location: null, point: null },
-        { position: 2, status: "activa" as const, destination: "BODEGA CUCAITA", location: null, point: null },
+        { position: 2, status: "activa" as const, destination: "CR 7 14B 05", location: null, point: null },
       ],
     };
     expect(filterByPlace([cancelled], "ciudad:simijaca")).toEqual([]);
@@ -344,12 +344,16 @@ describe("place filter with company points", () => {
     ]);
   });
 
-  it("lists a point without a city address under Sin ciudad", () => {
-    expect(placeGroups([atPoint({ address: null })])).toEqual([{ city: "Sin ciudad", value: "ciudad:", places: [{ label: "CUB — Cucaita", value: "lugar:cub — cucaita" }] }]);
+  it("takes the town from the point label when its address names none", () => {
+    expect(placeGroups([atPoint({ address: null })])).toEqual([{ city: "Cucaita", value: "ciudad:cucaita", places: [{ label: "CUB — Cucaita", value: "lugar:cub — cucaita" }] }]);
+  });
+
+  it("finds the town named in a one-line address", () => {
+    expect(placeGroups([at("Vereda Firita, Ráquira, Boyacá"), at("GUASCA")]).map((g) => g.city)).toEqual(["Guasca", "Ráquira"]);
   });
 
   it("keeps the requests with a stop at the point or in its city", () => {
-    const other = at("BODEGA CUCAITA");
+    const other = at("CR 7 14B 05");
     expect(filterByPlace([atPoint(), other], "lugar:cub — cucaita")).toEqual([atPoint()]);
     expect(filterByPlace([atPoint(), other], "ciudad:cucaita")).toEqual([atPoint()]);
   });

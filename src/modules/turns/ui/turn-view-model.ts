@@ -5,6 +5,7 @@ import { STATUS_LABELS, TURN_STATUSES, type TurnStatus } from "../domain/turn-st
 import { kgToTons, normalizeAddress, parseWeightKg } from "../domain/remission";
 import type { WindowStatus } from "../domain/turn-rules";
 import { activeStops, stopPlaceText, type StopRow } from "../domain/turn-stops";
+import { townIn } from "../domain/town";
 import { formatBogotaClock, formatBogotaTime } from "../domain/turn-window";
 
 export type StatusTone = "warning" | "info" | "progress" | "success" | "danger" | "muted";
@@ -201,7 +202,12 @@ interface PlaceEntry {
 }
 
 /** A place typed or read from a remission: its city is on its last line. */
-const addressEntry = (place: string): PlaceEntry => ({ text: place, city: cityOf(place), label: streetOf(place) });
+const addressEntry = (place: string): PlaceEntry => ({ text: place, city: townOf(place), label: streetOf(place) });
+
+/** The town of a place: the remission's "Ciudad - Departamento" line, else a town named anywhere in it. */
+function townOf(place: string): string | null {
+  return cityOf(place) ?? townIn(place);
+}
 
 /**
  * The places of a request, one per active stop; the request's own place when it has no stops. A company
@@ -209,7 +215,7 @@ const addressEntry = (place: string): PlaceEntry => ({ text: place, city: cityOf
  */
 function placesOf(turn: PlacedTurn): PlaceEntry[] {
   const entries = activeStops(turn.stops).flatMap((stop): PlaceEntry[] => {
-    if (stop.point) return [{ text: stop.point.label, city: cityOf(stop.point.address ?? ""), label: stop.point.label }];
+    if (stop.point) return [{ text: stop.point.label, city: townOf(stop.point.address ?? "") ?? townIn(stop.point.label), label: stop.point.label }];
     const place = stopPlaceText(stop);
     return place === "" ? [] : [addressEntry(place)];
   });
