@@ -7,9 +7,9 @@
  * and the sidebar shows the item disabled).
  *
  *   section        admin (Rocio)   staff (Leidy)   assistant (Gabriella)   superadmin   dispatcher (Sandra)   loader (Esperanza)
- *   today/Alertas  read            locked          read                    manage       locked                  locked
+ *   today/Alertas  read            locked          locked                  manage       locked                  locked
  *   fleet          manage          read (+ driver) read (+ create/edit vehicles, driver and files; no delete, sell or transfer)   manage   locked                  locked
- *   drivers        manage          manage          read                    manage       locked                  locked
+ *   drivers        manage          manage          manage                  manage       locked                  locked
  *   inspections    manage          read            read                    manage       locked                  locked
  *   logbook        manage          locked          locked                  manage       locked                  locked
  *   owners         manage          read            locked                  manage       locked                  locked
@@ -65,9 +65,8 @@ const ACCESS: Readonly<Record<Role, Readonly<Partial<Record<Section, Access>>>>>
     owners: "read",
   },
   assistant: {
-    today: "read",
     fleet: "read",
-    drivers: "read",
+    drivers: "manage",
     inspections: "read",
   },
   superadmin: {

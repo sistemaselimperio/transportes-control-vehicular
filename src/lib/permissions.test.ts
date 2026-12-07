@@ -93,9 +93,9 @@ const MATRIX: Record<Role, Record<Section, "manage" | "read" | "locked">> = {
     orders: "locked",
   },
   assistant: {
-    today: "read",
+    today: "locked",
     fleet: "read",
-    drivers: "read",
+    drivers: "manage",
     inspections: "read",
     logbook: "locked",
     owners: "locked",
@@ -204,7 +204,7 @@ describe("homePath", () => {
   it("sends each role to its first visible section", () => {
     expect(homePath("admin")).toBe("/");
     expect(homePath("staff")).toBe("/flota");
-    expect(homePath("assistant")).toBe("/");
+    expect(homePath("assistant")).toBe("/flota");
     expect(homePath("superadmin")).toBe("/");
     expect(homePath("dispatcher")).toBe("/entregas");
     expect(homePath("loader")).toBe("/cargues");

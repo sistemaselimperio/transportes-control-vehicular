@@ -414,6 +414,13 @@
       "when": 1797792004000,
       "tag": "0058_company_points",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1797792005000,
+      "tag": "0059_gabriella_cotero_payments",
+      "breakpoints": true
     }
   ]
 }
