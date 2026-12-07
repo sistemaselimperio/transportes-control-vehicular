@@ -79,14 +79,14 @@ describe("stopMapsUrl of a company point", () => {
 });
 
 describe("routeUrl", () => {
-  const ORIGIN = "Chiquinquirá, Boyacá";
+  const ORIGIN = "5.6066769,-73.837669";
   const params = (url: string) => new URL(url).searchParams;
 
-  it("starts and ends in Chiquinquirá and drives through the active stops in order", () => {
+  it("starts and ends at the fleet's yard and drives through the active stops in order", () => {
     const url = routeUrl([stop(2, { position: 2, destination: "Calle 2" }), stop(1, { position: 1, destination: "Calle 1" }), stop(3, { status: "cancelada" })]);
     expect(url).not.toBeNull();
-    expect(url).toContain("origin=Chiquinquir%C3%A1%2C%20Boyac%C3%A1");
-    expect(url).toContain("destination=Chiquinquir%C3%A1%2C%20Boyac%C3%A1");
+    expect(url).toContain("origin=5.6066769%2C-73.837669");
+    expect(url).toContain("destination=5.6066769%2C-73.837669");
     const p = params(url!);
     expect(p.get("origin")).toBe(ORIGIN);
     expect(p.get("destination")).toBe(ORIGIN);

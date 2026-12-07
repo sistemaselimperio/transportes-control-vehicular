@@ -1,8 +1,8 @@
 /** Google Maps links of the stops of a request: one per stop and the whole route. Pure. */
 import { activeStops, MAX_STOPS, stopPlaceText, type StopRow } from "./turn-stops";
 
-/** Where every route starts and ends: the base of the fleet. */
-const BASE = "Chiquinquirá, Boyacá";
+/** Where every route starts and ends: the yard the vehicles leave from, in Chiquinquirá (lat,lng). */
+const BASE = "5.6066769,-73.837669";
 
 const search = (query: string) => `https://www.google.com/maps/search/?api=1&query=${query}`;
 
@@ -38,7 +38,7 @@ function waypoint(stop: Pick<StopRow, "destination" | "location" | "point">): st
 }
 
 /**
- * The route through the active stops in order, from and back to Chiquinquirá. Null when no stop has a place.
+ * The route through the active stops in order, from and back to the yard in Chiquinquirá. Null when no stop has a place.
  * Maps accepts at most 9 waypoints, so the first 9 are used.
  */
 export function routeUrl(stops: readonly StopRow[]): string | null {
