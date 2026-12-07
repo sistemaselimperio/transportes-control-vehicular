@@ -1,12 +1,13 @@
 "use client";
 
-import { ExternalLink, Pencil, Trash2, Truck, X, XCircle } from "lucide-react";
+import { ExternalLink, MessageCircle, Pencil, Trash2, Truck, X, XCircle } from "lucide-react";
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { assignTurnAction, cancelTurnAction, deleteTurnAction } from "../application/turn-actions";
 import type { SuggestionVehicle } from "../domain/assignment-suggestions";
 import type { CompanyPointRow } from "../domain/company-point";
 import type { TurnView } from "../domain/turn-board";
+import { turnWhatsAppUrl } from "../domain/turn-whatsapp";
 import { AssignPanel } from "./assign-panel";
 import { DeleteConfirm } from "./delete-confirm";
 import { EditTurnForm } from "./edit-turn-form";
@@ -85,6 +86,19 @@ export function TurnDetailPanel({
           <Button variant="outline" className={BTN} disabled={pending} onClick={() => run(() => assignTurnAction(turn.id, { vehicleId: null }))}>
             Quitar vehículo
           </Button>
+        )}
+        {turn.vehicleId !== null && turn.status !== "cancelado" && (
+          // wa.me with the summary and no number: WhatsApp asks whom (contact or group) to send it to.
+          <a
+            href={turnWhatsAppUrl(turn)}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={`Enviar por WhatsApp la solicitud ${label}`}
+            className={buttonVariants({ variant: "outline", className: BTN })}
+          >
+            <MessageCircle aria-hidden />
+            WhatsApp
+          </a>
         )}
         {turn.canEdit && (
           <Button variant="outline" className={BTN} disabled={pending} aria-expanded={panel === "edit"} onClick={() => toggle("edit")}>
