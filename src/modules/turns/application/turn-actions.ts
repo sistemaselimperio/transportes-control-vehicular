@@ -174,8 +174,8 @@ export async function cancelStopAction(turnId: number, stopId: number): Promise<
 export async function assignTurnAction(turnId: number, input: unknown): Promise<TurnActionResult> {
   return run(async (actor) => {
     const assignment = assignSchema.parse(input);
-    const result = await commands.assign(actor, idSchema.parse(turnId), assignment);
-    return { message: assignment.vehicleId === null ? "Solicitud devuelta a pendiente." : "Vehículo asignado.", warnings: result.warnings };
+    await commands.assign(actor, idSchema.parse(turnId), assignment);
+    return assignment.vehicleId === null ? "Solicitud devuelta a pendiente." : "Vehículo asignado.";
   });
 }
 

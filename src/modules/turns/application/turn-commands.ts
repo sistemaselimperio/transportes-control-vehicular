@@ -7,8 +7,8 @@
  */
 import { ForbiddenError } from "@/lib/permissions";
 import { isGoogleMapsLink } from "@/modules/clients/domain/maps-link";
-import type { IsoDate } from "@/modules/shared/domain/dates";
-import { assignmentWarnings, busyUntil } from "../domain/assignment-suggestions";
+import { todayInBogota, type IsoDate } from "@/modules/shared/domain/dates";
+import { assessVehicle, blockMessage } from "../domain/assignment-suggestions";
 import { isUuid } from "../domain/company-point";
 import { estimateDurationMinutes, type TripRecord } from "../domain/duration-estimate";
 import { kgToTons, MAX_WEIGHT_KG, normalizeRemissionNumber } from "../domain/remission";
@@ -141,12 +141,27 @@ export interface TurnPatch extends TurnTransition {
   cancelledBy?: string;
 }
 
+/**
+ * What a write that puts tons on a vehicle must still hold inside its own transaction: the request being
+ * written (`exceptTurnId`) fits in what the vehicle has left on the jornada. Checked against the stored data,
+ * so two admins assigning at the same time cannot overload it.
+ */
+export interface CapacityGuard {
+  vehicleId: number;
+  turnDayId: number;
+  exceptTurnId: number;
+  /** The total tons of the request once written. */
+  requestTons: number;
+  /** How the refusal names the jornada: "hoy" or "ese día". */
+  day: string;
+}
+
 export interface TurnPorts {
   findDayByDate(date: IsoDate): Promise<TurnDayRecord | null>;
   findDay(id: number): Promise<TurnDayRecord | null>;
   insertDay(input: { date: IsoDate; opensAt: Date; closesAt: Date; createdBy: string }): Promise<TurnDayRecord>;
   updateDayWindow(id: number, opensAt: Date, closesAt: Date): Promise<void>;
-  findVehicle(id: number): Promise<{ id: number; status: string; capacity: number | null } | null>;
+  findVehicle(id: number): Promise<{ id: number; plate: string; status: string; capacity: number | null } | null>;
   /** Which of these fincas of the clients catalog still exist. */
   findExistingLocationIds(ids: readonly number[]): Promise<number[]>;
   /** Which of these company points (rows of `company_points`) still exist. */
@@ -168,17 +183,12 @@ export interface TurnPorts {
   listFulfilledTrips(): Promise<TripRecord[]>;
   /** Creates the request with its stops in one go. */
   insertTurn(input: NewTurn): Promise<void>;
-  /** Writes the edit only while the request still has the expected status; false when it changed meanwhile. */
-  saveEdit(id: number, expected: TurnStatus, edit: TurnEdit): Promise<boolean>;
-  /** Writes the patch only while the request still has the expected status; false when it changed meanwhile. A cancellation also cancels its stops. */
-  saveTransition(id: number, expected: TurnStatus, patch: TurnPatch): Promise<boolean>;
+  /** Writes the edit only while the request still has the expected status; false when it changed meanwhile. With a guard, throws a TurnError when the vehicle would be overloaded. */
+  saveEdit(id: number, expected: TurnStatus, edit: TurnEdit, guard?: CapacityGuard): Promise<boolean>;
+  /** Writes the patch only while the request still has the expected status; false when it changed meanwhile. A cancellation also cancels its stops. With a guard, throws a TurnError when the vehicle would be overloaded. */
+  saveTransition(id: number, expected: TurnStatus, patch: TurnPatch, guard?: CapacityGuard): Promise<boolean>;
   /** Removes the request for good. */
   deleteTurn(id: number): Promise<void>;
-}
-
-/** What assigning tells the admin: warnings that never block. */
-export interface AssignResult {
-  warnings: string[];
 }
 
 export interface WindowInput {
@@ -336,7 +346,7 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
     return turn;
   }
 
-  async function assignableVehicle(vehicleId: number): Promise<{ id: number; status: string; capacity: number | null }> {
+  async function assignableVehicle(vehicleId: number): Promise<{ id: number; plate: string; status: string; capacity: number | null }> {
     const vehicle = await ports.findVehicle(vehicleId);
     if (!vehicle) throw new TurnError("El vehículo ya no existe.");
     assertVehicleAssignable(vehicle.status);
@@ -381,11 +391,32 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
     return values;
   }
 
+  /**
+   * Refuses when `requestTons` (the whole request) does not fit in what the vehicle has left on the request's
+   * jornada, counting the other requests of that day; returns the guard the write checks again.
+   */
+  async function capacityGuard(
+    vehicle: { id: number; plate: string; capacity: number | null },
+    turn: TurnRecord,
+    day: TurnDayRecord,
+    requestTons: number,
+  ): Promise<CapacityGuard> {
+    const dayName = day.date === todayInBogota(clock()) ? "hoy" : "ese día";
+    const message = blockMessage(assessVehicle(vehicle, requestTons, await ports.listActiveTurns(turn.turnDayId), turn.id), dayName);
+    if (message !== null) throw new TurnError(message);
+    return { vehicleId: vehicle.id, turnDayId: turn.turnDayId, exceptTurnId: turn.id, requestTons, day: dayName };
+  }
+
   /** Applies an event to the stored state and writes it, refusing when the request changed meanwhile. */
-  async function transition(turn: TurnRecord, event: TurnEvent, extra: Omit<TurnPatch, keyof TurnTransition> = {}): Promise<TurnTransition> {
+  async function transition(
+    turn: TurnRecord,
+    event: TurnEvent,
+    extra: Omit<TurnPatch, keyof TurnTransition> = {},
+    guard?: CapacityGuard,
+  ): Promise<TurnTransition> {
     const state: TurnState = turn;
     const next = applyTurnEvent(state, event, clock());
-    const saved = await ports.saveTransition(turn.id, turn.status, { ...next, ...extra });
+    const saved = await ports.saveTransition(turn.id, turn.status, { ...next, ...extra }, guard);
     if (!saved) throw new TurnError("La solicitud cambió mientras la editabas. Recarga la página.");
     return next;
   }
@@ -485,7 +516,17 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
       const earlier = turn.stops.filter((s) => s.status !== "activa" && !listed.has(s.id)).sort((x, y) => x.position - y.position);
       writes.push(...earlier.map(unchangedWrite));
 
-      if (!(await ports.saveEdit(turn.id, turn.status, { fields, stops: renumberStops(writes), cancellation }))) throw new TurnError(CHANGED);
+      // Raising the total of an assigned request must still fit in its vehicle's day; lowering or keeping it never blocks.
+      let guard: CapacityGuard | undefined;
+      if (turn.vehicleId !== null && live.length > 0) {
+        const total = Math.round(writes.reduce((sum, w) => (w.status === "activa" ? sum + (w.weightTons ?? 0) : sum), 0) * 1000) / 1000;
+        if (total > (turn.weightTons ?? 0)) {
+          const vehicle = await ports.findVehicle(turn.vehicleId);
+          if (vehicle) guard = await capacityGuard(vehicle, turn, day, total);
+        }
+      }
+
+      if (!(await ports.saveEdit(turn.id, turn.status, { fields, stops: renumberStops(writes), cancellation }, guard))) throw new TurnError(CHANGED);
     },
 
     /** Cancels one stop (soft): who may edit the request may do it. The last active stop cancels the whole request. */
@@ -507,10 +548,11 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
 
     /**
      * Assigns or changes the vehicle, or null to go back to pendiente (admin, any time). The expected duration
-     * of the trip is saved with it (the one given, else the usual one for the address). A busy vehicle or a
-     * capacity below the weight only warns.
+     * of the trip is saved with it (the one given, else the usual one for the address). The vehicle must have
+     * a registered capacity and enough of it left on the jornada for the whole request (the tons of the other
+     * requests of that day assigned to it, except cancelled and not fulfilled ones, are already taken).
      */
-    async assign(actor: TurnActor, turnId: number, input: { vehicleId: number | null; durationMinutes?: number }): Promise<AssignResult> {
+    async assign(actor: TurnActor, turnId: number, input: { vehicleId: number | null; durationMinutes?: number }): Promise<void> {
       assertAdmin(actor);
       const turn = await turnOrFail(turnId);
       const { vehicleId } = input;
@@ -518,18 +560,12 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
       applyTurnEvent(turn, { type: "assign", vehicleId }, clock());
       if (vehicleId === null) {
         await transition(turn, { type: "assign", vehicleId: null }, { estimatedDurationMinutes: null });
-        return { warnings: [] };
+        return;
       }
       const vehicle = await assignableVehicle(vehicleId);
+      const guard = await capacityGuard(vehicle, turn, await dayOrFail(turn.turnDayId), turn.weightTons ?? 0);
       const durationMinutes = input.durationMinutes ?? estimateDurationMinutes(turn.destination, await ports.listFulfilledTrips());
-      const dayTurns = await ports.listActiveTurns(turn.turnDayId);
-      const warnings = assignmentWarnings({
-        busyUntil: busyUntil(vehicleId, { id: turn.id, neededAt: turn.neededAt, durationMinutes }, dayTurns),
-        capacity: vehicle.capacity,
-        weightTons: turn.weightTons,
-      });
-      await transition(turn, { type: "assign", vehicleId }, { estimatedDurationMinutes: durationMinutes });
-      return { warnings };
+      await transition(turn, { type: "assign", vehicleId }, { estimatedDurationMinutes: durationMinutes }, guard);
     },
 
     /** Salió: the vehicle left now (admin). */

@@ -1,12 +1,10 @@
 /**
- * Which vehicles to offer for a request and what to warn about when one is picked. A vehicle is busy for a
- * request when another asignado or en_camino turn of it overlaps in time; a finished turn frees it at once.
- * Nothing here blocks an assignment: the picks only carry flags and warnings. Pure.
+ * Accumulated capacity of a vehicle per jornada. The load of a vehicle on a day is the sum of the tons of the
+ * requests of that day assigned to it, except cancelled and not fulfilled ones; what is left is its capacity
+ * minus that load. A request that does not fit in what is left cannot be assigned. Pure.
  */
 import { formatCapacityTons } from "@/modules/vehicles/domain/capacity";
-import { DEFAULT_DURATION_MINUTES } from "./duration-estimate";
-import { formatBogotaClock } from "./turn-window";
-import { isBusyStatus, type TurnStatus } from "./turn-status";
+import type { TurnStatus } from "./turn-status";
 
 export interface SuggestionVehicle {
   id: number;
@@ -16,101 +14,117 @@ export interface SuggestionVehicle {
   status: string;
 }
 
-export interface SuggestionTurn {
+/** What a request contributes to the load of its vehicle: all of them must belong to the same jornada. */
+export interface LoadTurn {
   id: number;
   vehicleId: number | null;
   status: TurnStatus;
-  /** Null when the request has no hour. */
-  neededAt: Date | null;
-  /** When the vehicle left (en_camino); the turn counts from here instead of the needed hour. */
-  departedAt: Date | null;
-  estimatedDurationMinutes: number | null;
-}
-
-export interface SuggestionRequest {
-  id: number;
-  /** Null when it has no hour: then nothing can overlap it. */
-  neededAt: Date | null;
-  /** Tons; null for an old request without a weight. */
+  /** The total tons of its active stops; null on old requests (counts 0). */
   weightTons: number | null;
-  durationMinutes: number;
 }
 
-export interface VehicleSuggestion {
+/** fits: it can be assigned. short: it does not fit in what is left. no_capacity: the vehicle has no registered capacity. */
+export type VehicleState = "fits" | "short" | "no_capacity";
+
+export interface VehicleOption {
   vehicleId: number;
   plate: string;
-  capacity: number;
-  /** The latest end of the turns that overlap this request; null when the vehicle is free. */
-  busyUntil: Date | null;
-  insufficientCapacity: boolean;
+  capacity: number | null;
+  /** Tons already assigned to the vehicle that day, without the request in question. */
+  load: number;
+  /** Capacity minus load (negative when exceeded); null without a capacity. */
+  available: number | null;
+  /** Load over capacity (above 1 when exceeded); 0 without a capacity. */
+  usedRatio: number;
+  /** The load is above the capacity (it was lowered after assigning). */
+  exceeded: boolean;
+  state: VehicleState;
+  /** Tons the request lacks to fit; 0 when it fits or there is no capacity. */
+  missing: number;
+  /** Tons left once the request is placed; null without a capacity. */
+  remaining: number | null;
 }
 
-const MINUTE = 60_000;
+/** Weights have three decimals: sums and differences are rounded back to them. */
+const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
-/** The span a turn occupies its vehicle; null when it has neither a departure nor an hour (it never makes it busy). */
-function endOf(turn: SuggestionTurn): { start: Date; end: Date } | null {
-  const start = turn.departedAt ?? turn.neededAt;
-  if (start === null) return null;
-  return { start, end: new Date(start.getTime() + (turn.estimatedDurationMinutes ?? DEFAULT_DURATION_MINUTES) * MINUTE) };
-}
+/** The statuses whose tons still count against the vehicle that day. */
+const FREED: readonly TurnStatus[] = ["cancelado", "no_cumplido"];
 
-/** The end of the latest turn of the vehicle that overlaps [start, end) of the request, or null (also when it has no hour). */
-export function busyUntil(
-  vehicleId: number,
-  request: Pick<SuggestionRequest, "id" | "neededAt" | "durationMinutes">,
-  turns: readonly SuggestionTurn[],
-): Date | null {
-  const start = request.neededAt;
-  if (start === null) return null;
-  const end = new Date(start.getTime() + request.durationMinutes * MINUTE);
-  let latest: Date | null = null;
-  for (const turn of turns) {
-    if (turn.id === request.id || turn.vehicleId !== vehicleId || !isBusyStatus(turn.status)) continue;
-    const other = endOf(turn);
-    if (other && other.start < end && start < other.end && (latest === null || other.end > latest)) latest = other.end;
+/** The tons of the vehicle on the day of `turns`, leaving out the request being assigned or edited. */
+export function vehicleLoad(vehicleId: number, turns: readonly LoadTurn[], exceptTurnId: number | null = null): number {
+  let load = 0;
+  for (const t of turns) {
+    if (t.vehicleId !== vehicleId || t.id === exceptTurnId || FREED.includes(t.status)) continue;
+    load += t.weightTons ?? 0;
   }
-  return latest;
+  return round3(load);
+}
+
+/** How a request of `requestTons` stands against a vehicle that already carries `load` that day. */
+export function assessCapacity(input: { plate: string; capacity: number | null; load: number; requestTons: number; vehicleId?: number }): VehicleOption {
+  const { plate, capacity, load, requestTons } = input;
+  const base = { vehicleId: input.vehicleId ?? 0, plate, capacity, load };
+  if (capacity === null) {
+    return { ...base, available: null, usedRatio: 0, exceeded: false, state: "no_capacity", missing: 0, remaining: null };
+  }
+  const available = round3(capacity - load);
+  const fits = requestTons === 0 || requestTons <= available;
+  return {
+    ...base,
+    available,
+    usedRatio: capacity > 0 ? load / capacity : 0,
+    exceeded: load > capacity,
+    state: fits ? "fits" : "short",
+    missing: fits ? 0 : round3(requestTons - available),
+    remaining: round3(available - requestTons),
+  };
+}
+
+/** A vehicle against a request, given the turns of the jornada. */
+export function assessVehicle(
+  vehicle: Pick<SuggestionVehicle, "id" | "plate" | "capacity">,
+  requestTons: number | null,
+  turns: readonly LoadTurn[],
+  exceptTurnId: number | null = null,
+): VehicleOption {
+  return assessCapacity({
+    vehicleId: vehicle.id,
+    plate: vehicle.plate,
+    capacity: vehicle.capacity,
+    load: vehicleLoad(vehicle.id, turns, exceptTurnId),
+    requestTons: requestTons ?? 0,
+  });
+}
+
+/** Why the request cannot go on the vehicle; null when it can. `day` is how the sentence names the jornada. */
+export function blockMessage(option: VehicleOption, day: string = "ese día"): string | null {
+  if (option.state === "fits") return null;
+  if (option.state === "no_capacity") return `El carro ${option.plate} no tiene capacidad registrada; regístrala en Vehículos.`;
+  const left = formatCapacityTons(Math.max(0, option.available ?? 0));
+  return `El carro ${option.plate} solo tiene ${left} disponibles ${day} (faltan ${formatCapacityTons(option.missing)}).`;
 }
 
 /**
- * Active vehicles with a known capacity (parked or sold ones never come), in four groups: free and big enough,
- * busy and big enough, free but too small, busy and too small. Inside a group the smallest capacity first
- * (closest fit), then the plate.
+ * Every active vehicle against a request: the ones that fit first, the tightest fit first (least left after
+ * placing it); then the ones that do not fit, the ones missing the fewest tons first; then the ones without
+ * a capacity. Ties by plate.
  */
-export function suggestVehicles(input: {
-  request: SuggestionRequest;
+export function rankVehicles(input: {
+  requestId: number;
+  requestTons: number | null;
   vehicles: readonly SuggestionVehicle[];
-  turns: readonly SuggestionTurn[];
-}): VehicleSuggestion[] {
-  const { request, vehicles, turns } = input;
-  const suggestions = vehicles.flatMap((v): VehicleSuggestion[] =>
-    v.status === "ACTIVE" && v.capacity !== null
-      ? [
-          {
-            vehicleId: v.id,
-            plate: v.plate,
-            capacity: v.capacity,
-            busyUntil: busyUntil(v.id, request, turns),
-            insufficientCapacity: request.weightTons !== null && v.capacity < request.weightTons,
-          },
-        ]
-      : [],
-  );
-  const group = (s: VehicleSuggestion) => (s.insufficientCapacity ? 2 : 0) + (s.busyUntil !== null ? 1 : 0);
-  return suggestions.sort((a, b) => group(a) - group(b) || a.capacity - b.capacity || a.plate.localeCompare(b.plate));
+  turns: readonly LoadTurn[];
+}): VehicleOption[] {
+  const { requestId, requestTons, vehicles, turns } = input;
+  const options = vehicles.filter((v) => v.status === "ACTIVE").map((v) => assessVehicle(v, requestTons, turns, requestId));
+  const group: Record<VehicleState, number> = { fits: 0, short: 1, no_capacity: 2 };
+  const within = (o: VehicleOption) => (o.state === "fits" ? (o.remaining ?? 0) : o.missing);
+  return options.sort((a, b) => group[a.state] - group[b.state] || within(a) - within(b) || a.plate.localeCompare(b.plate));
 }
 
-/** The non-blocking warnings for the admin about the vehicle picked for a request. */
-export function assignmentWarnings(input: { busyUntil: Date | null; capacity: number | null; weightTons: number | null }): string[] {
-  const warnings: string[] = [];
-  if (input.busyUntil !== null) warnings.push(`Atención: ese vehículo está ocupado hasta las ${formatBogotaClock(input.busyUntil)}.`);
-  if (input.weightTons !== null) {
-    if (input.capacity === null) warnings.push("Atención: ese vehículo está sin capacidad registrada.");
-    else if (input.capacity < input.weightTons) {
-      warnings.push(
-        `Atención: la capacidad del vehículo (${formatCapacityTons(input.capacity)}) es menor que el peso de la solicitud (${formatCapacityTons(input.weightTons)}).`,
-      );
-    }
-  }
-  return warnings;
+/** "27 de 30 t hoy": the load of the vehicle against its capacity on the jornada. */
+export function dayLoadLabel(input: { load: number; capacity: number; today: boolean }): string {
+  const load = String(input.load).replace(".", ",");
+  return `${load} de ${formatCapacityTons(input.capacity)} ${input.today ? "hoy" : "ese día"}`;
 }

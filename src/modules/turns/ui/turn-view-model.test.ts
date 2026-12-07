@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
+import type { VehicleOption } from "../domain/assignment-suggestions";
 import type { StopPoint } from "../domain/company-point";
 import { TURN_STATUSES, type TurnStatus } from "../domain/turn-status";
 import {
-  availabilityLabel,
-  capacityFit,
   countByStatus,
   DEFAULT_TURN_FILTER,
   editedFields,
@@ -11,12 +10,14 @@ import {
   formatDayHeading,
   formatWeightTons,
   filterOwn,
+  matchesPlate,
   nextAction,
   nextActionLabel,
   remissionCheckState,
   statusMeta,
   summaryItems,
   TURN_FILTERS,
+  vehicleStatusText,
   counterItems,
   ALL_PLACES,
   filterByPlace,
@@ -93,19 +94,51 @@ describe("filterTurns", () => {
   });
 });
 
-describe("capacityFit", () => {
-  it("says it fits when the capacity covers the weight", () => {
-    expect(capacityFit(34, 20)).toEqual({ fits: true, text: "Cabe la carga" });
-    expect(capacityFit(20, 20).fits).toBe(true);
+describe("vehicleStatusText", () => {
+  const option = (over: Partial<VehicleOption>): VehicleOption => ({
+    vehicleId: 1,
+    plate: "TRN084",
+    capacity: 30,
+    load: 27,
+    available: 3,
+    usedRatio: 0.9,
+    exceeded: false,
+    state: "fits",
+    missing: 0,
+    remaining: 0,
+    ...over,
   });
 
-  it("says how many tons are missing", () => {
-    expect(capacityFit(8, 9.5)).toEqual({ fits: false, text: "Falta 1,5 t" });
-    expect(capacityFit(8.1, 8.3).text).toBe("Falta 0,2 t");
+  it("tells what is left of the capacity when the request fits", () => {
+    expect(vehicleStatusText(option({}))).toEqual({ summary: "Disponible 3 t de 30 t", reason: null });
   });
+  it("adds how many tons are missing when it does not fit", () => {
+    expect(vehicleStatusText(option({ state: "short", missing: 2 }))).toEqual({ summary: "Disponible 3 t de 30 t", reason: "Faltan 2 t" });
+  });
+  it("says there is no capacity registered", () => {
+    expect(vehicleStatusText(option({ capacity: null, available: null, state: "no_capacity", usedRatio: 0, remaining: null }))).toEqual({
+      summary: "Sin capacidad registrada",
+      reason: null,
+    });
+  });
+  it("shows an exceeded vehicle by its load, not as negative tons", () => {
+    const text = vehicleStatusText(option({ capacity: 20, load: 27, available: -7, exceeded: true, state: "short", missing: 9, usedRatio: 1.35 }));
+    expect(text).toEqual({ summary: "Excedido: 27 t de 20 t", reason: "Faltan 9 t" });
+  });
+});
 
-  it("does not judge a request without weight", () => {
-    expect(capacityFit(8, null)).toEqual({ fits: null, text: "Sin peso para comparar" });
+describe("matchesPlate", () => {
+  it("keeps everything when nothing was typed", () => {
+    expect(matchesPlate("TRN084", "")).toBe(true);
+    expect(matchesPlate("TRN084", "  ")).toBe(true);
+  });
+  it("ignores case, spaces and dashes on both sides", () => {
+    expect(matchesPlate("TRN084", "trn-084")).toBe(true);
+    expect(matchesPlate("TRN-084", "n 08")).toBe(true);
+  });
+  it("matches any part of the plate", () => {
+    expect(matchesPlate("TRN084", "084")).toBe(true);
+    expect(matchesPlate("TRN084", "xyz")).toBe(false);
   });
 });
 
@@ -119,16 +152,6 @@ describe("formatDayHeading", () => {
 
   it("falls back to the raw text when the date is not valid", () => {
     expect(formatDayHeading("nope")).toBe("nope");
-  });
-});
-
-describe("availabilityLabel", () => {
-  it("is libre when nothing overlaps", () => {
-    expect(availabilityLabel(null)).toEqual({ busy: false, text: "Libre" });
-  });
-
-  it("says until when the vehicle is busy", () => {
-    expect(availabilityLabel(new Date("2026-11-27T20:00:00Z"))).toEqual({ busy: true, text: "Ocupado hasta 3:00 p. m." });
   });
 });
 

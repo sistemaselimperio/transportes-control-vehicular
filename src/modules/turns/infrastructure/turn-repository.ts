@@ -2,11 +2,13 @@ import { and, asc, between, desc, eq, inArray, isNotNull, ne, sql } from "drizzl
 import { db, schema } from "@/db";
 import { isInternalClass } from "@/modules/vehicles/domain/internal-classes";
 import type { IsoDate } from "@/modules/shared/domain/dates";
-import type { StopWrite, TurnPatch, TurnPorts, TurnRecord, TurnStopRecord } from "../application/turn-commands";
+import type { CapacityGuard, StopWrite, TurnPatch, TurnPorts, TurnRecord, TurnStopRecord } from "../application/turn-commands";
+import { assessVehicle, blockMessage, type LoadTurn } from "../domain/assignment-suggestions";
 import type { TripRecord } from "../domain/duration-estimate";
 import { pointLabel } from "../domain/company-point";
 import { distinctAddresses } from "../domain/remission";
 import type { TurnDayRow, TurnRow } from "../domain/turn-board";
+import { TurnError } from "../domain/turn-error";
 import type { TurnStatus } from "../domain/turn-status";
 import { summarizeStops, type StopRow, type StopStatus } from "../domain/turn-stops";
 
@@ -245,6 +247,42 @@ const stopColumns = (w: StopWrite) => ({
   cancelledBy: w.cancelledBy,
 });
 
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * Inside the write's transaction: locks the vehicle (concurrent assignments to it wait their turn), reads what
+ * the other requests of the jornada put on it right now and refuses when the request no longer fits.
+ */
+async function assertCapacity(tx: Tx, guard: CapacityGuard): Promise<void> {
+  const [vehicle] = await tx
+    .select({ id: vehicles.id, plate: vehicles.plate, capacity: vehicles.capacity })
+    .from(vehicles)
+    .where(eq(vehicles.id, guard.vehicleId))
+    .for("update");
+  if (!vehicle) throw new TurnError("El vehículo ya no existe.");
+  const rows = await tx
+    .select({
+      id: turns.id,
+      status: turns.status,
+      legacyTons: turns.weightTons,
+      stopCount: sql<number>`count(${turnStops.id})`.mapWith(Number),
+      stopTons: sql<number>`coalesce(sum(${turnStops.weightTons}) filter (where ${turnStops.status} = 'activa'), 0)`.mapWith(Number),
+    })
+    .from(turns)
+    .leftJoin(turnStops, eq(turnStops.turnId, turns.id))
+    .where(and(eq(turns.turnDayId, guard.turnDayId), eq(turns.vehicleId, guard.vehicleId), ne(turns.id, guard.exceptTurnId), activeTurn))
+    .groupBy(turns.id);
+  // A request without stops (old ones) carries its legacy weight.
+  const others: LoadTurn[] = rows.map((r) => ({
+    id: r.id,
+    vehicleId: vehicle.id,
+    status: r.status as TurnStatus,
+    weightTons: r.stopCount > 0 ? r.stopTons : r.legacyTons,
+  }));
+  const message = blockMessage(assessVehicle(vehicle, guard.requestTons, others, guard.exceptTurnId), guard.day);
+  if (message !== null) throw new TurnError(message);
+}
+
 /** The commands' port, backed by the database. */
 export const turnRepository: TurnPorts = {
   async findDayByDate(date) {
@@ -268,7 +306,7 @@ export const turnRepository: TurnPorts = {
 
   async findVehicle(id) {
     const [row] = await db
-      .select({ id: vehicles.id, status: vehicles.status, capacity: vehicles.capacity })
+      .select({ id: vehicles.id, plate: vehicles.plate, status: vehicles.status, capacity: vehicles.capacity })
       .from(vehicles)
       .where(eq(vehicles.id, id));
     return row ?? null;
@@ -343,8 +381,9 @@ export const turnRepository: TurnPorts = {
     });
   },
 
-  async saveEdit(id, expected, edit) {
+  async saveEdit(id, expected, edit, guard) {
     return db.transaction(async (tx) => {
+      if (guard) await assertCapacity(tx, guard);
       const { cancellation } = edit;
       // Guards the whole edit: nothing is written when the request changed since it was read.
       const changes = cancellation
@@ -381,8 +420,9 @@ export const turnRepository: TurnPorts = {
     });
   },
 
-  async saveTransition(id, expected, patch: TurnPatch) {
+  async saveTransition(id, expected, patch: TurnPatch, guard) {
     return db.transaction(async (tx) => {
+      if (guard) await assertCapacity(tx, guard);
       const updated = await tx
         .update(turns)
         .set({

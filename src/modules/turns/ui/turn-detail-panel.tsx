@@ -4,7 +4,8 @@ import { ExternalLink, MessageCircle, Pencil, Trash2, Truck, X, XCircle } from "
 import { useState } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { assignTurnAction, cancelTurnAction, deleteTurnAction } from "../application/turn-actions";
-import type { SuggestionVehicle } from "../domain/assignment-suggestions";
+import { todayInBogota } from "@/modules/shared/domain/dates";
+import { dayLoadLabel, vehicleLoad, type SuggestionVehicle } from "../domain/assignment-suggestions";
 import type { CompanyPointRow } from "../domain/company-point";
 import type { TurnView } from "../domain/turn-board";
 import { turnWhatsAppUrl } from "../domain/turn-whatsapp";
@@ -57,13 +58,22 @@ export function TurnDetailPanel({
   const closePanel = () => setPanel(null);
   const [fileStop, setFileStop] = useState<number | null>(null);
   const label = `${remissionText(turn)} · ${turn.destination}`;
+  const vehicle = turn.vehicleId === null ? null : (vehicles.find((v) => v.id === turn.vehicleId) ?? null);
+  // What the vehicle carries on the jornada of this request (this one included), against its capacity.
+  const dayLoad =
+    vehicle?.capacity != null && turn.vehicleId !== null
+      ? dayLoadLabel({ load: vehicleLoad(turn.vehicleId, turns), capacity: vehicle.capacity, today: turn.date === todayInBogota() })
+      : null;
 
   return (
     <div className="space-y-4">
       <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
         <Fact label="Estado"><TurnStatusBadge status={turn.status} /></Fact>
         <Fact label="Peso total"><WeightText turn={turn} /></Fact>
-        <Fact label="Carro"><PlateOrDash turn={turn} /></Fact>
+        <Fact label="Carro">
+          <PlateOrDash turn={turn} />
+          {dayLoad && <span className="num text-muted-foreground"> · {dayLoad}</span>}
+        </Fact>
         <Fact label="Quién"><WhoText turn={turn} marker={false} /></Fact>
         {turn.notes && (
           <div className="col-span-2 min-w-0 sm:col-span-3">

@@ -1,12 +1,13 @@
 /** Pure view logic of the enturnamientos screen: labels, tones, counts and filters. No React here. */
 import { formatShortDate } from "@/modules/shared/domain/dates";
 import { formatCapacityTons } from "@/modules/vehicles/domain/capacity";
+import type { VehicleOption } from "../domain/assignment-suggestions";
 import { STATUS_LABELS, TURN_STATUSES, type TurnStatus } from "../domain/turn-status";
 import { kgToTons, normalizeAddress, parseWeightKg } from "../domain/remission";
 import type { WindowStatus } from "../domain/turn-rules";
 import { activeStops, stopPlaceText, type StopRow } from "../domain/turn-stops";
 import { townIn } from "../domain/town";
-import { formatBogotaClock, formatBogotaTime } from "../domain/turn-window";
+import { formatBogotaTime } from "../domain/turn-window";
 
 export type StatusTone = "warning" | "info" | "progress" | "success" | "danger" | "muted";
 export type StatusIconKey = "clock" | "truck" | "route" | "check" | "x" | "ban";
@@ -79,17 +80,17 @@ export function filterTurns<T extends { status: TurnStatus }>(turns: readonly T[
   return turns.filter((t) => t.status === filter);
 }
 
-/** Whether a vehicle of `capacity` tons carries `weightTons`, with the sentence for the screen. */
-export function capacityFit(capacity: number, weightTons: number | null): { fits: boolean | null; text: string } {
-  if (weightTons === null) return { fits: null, text: "Sin peso para comparar" };
-  if (capacity >= weightTons) return { fits: true, text: "Cabe la carga" };
-  const missing = Math.round((weightTons - capacity) * 100) / 100;
-  return { fits: false, text: `Falta ${formatCapacityTons(missing)}` };
+/** The two lines the assign panel writes about a vehicle: what is left of its capacity that day, and why it cannot take the request (null when it can). */
+export function vehicleStatusText(o: VehicleOption): { summary: string; reason: string | null } {
+  if (o.state === "no_capacity" || o.capacity === null) return { summary: "Sin capacidad registrada", reason: null };
+  const summary = o.exceeded ? `Excedido: ${formatCapacityTons(o.load)} de ${formatCapacityTons(o.capacity)}` : `Disponible ${formatCapacityTons(o.available ?? 0)} de ${formatCapacityTons(o.capacity)}`;
+  return { summary, reason: o.state === "short" ? `Faltan ${formatCapacityTons(o.missing)}` : null };
 }
 
-/** "Libre" or until when the vehicle is occupied by another trip. */
-export function availabilityLabel(busyUntil: Date | null): { busy: boolean; text: string } {
-  return busyUntil ? { busy: true, text: `Ocupado hasta ${formatBogotaClock(busyUntil)}` } : { busy: false, text: "Libre" };
+/** Plates compare without spaces, dashes or case: "trn-084" finds "TRN084"; any part of the plate matches. */
+export function matchesPlate(plate: string, query: string): boolean {
+  const normalize = (text: string) => text.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  return normalize(plate).includes(normalize(query));
 }
 
 // No trailing zeros: the remissions print kilograms with a comma for thousands ("5,000.00 kg"), so "5,000 t" would read as five thousand.
