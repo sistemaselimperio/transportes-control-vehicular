@@ -58,8 +58,6 @@ const COTERO_PAYMENTS_PATH = "/pagos-coteros";
 // Not /caja-menor: next.config.ts permanently redirects that old path to the petty-cash /caja.
 const DAILY_CASH_PATH = "/caja-diaria";
 const TURNS_PATH = "/enturnamientos";
-/** Enturnamientos is hidden from the menu for everyone until rollout; flag holders still reach it by URL. */
-const SHOW_TURNS_IN_NAV = false;
 
 /** A group only renders for a role that can open at least one of its entries. */
 type NavGroup = { label: string; items: ReadonlyArray<NavItem> };
@@ -113,7 +111,7 @@ function groupVisible(group: NavGroup, role: Role, hasPettyCash: boolean, hasCot
     if (item.requiresPettyCash) return canUsePettyCash(hasPettyCash);
     if (item.requiresCoteroPayments) return canUseCoteroPayments(hasCoteroPayments);
     if (item.requiresDailyCash) return canUseDailyCash(hasDailyCash);
-    if (item.requiresTurns) return SHOW_TURNS_IN_NAV && hasTurns;
+    if (item.requiresTurns) return hasTurns;
     const target = sectionOfPath(item.href);
     return target !== null && canViewSection(role, target);
   });
@@ -186,7 +184,7 @@ function SidebarBody({ pathname, role, hasPettyCash, hasCoteroPayments, hasDaily
         {SECTIONS.filter((section) => groupVisible(section, role, hasPettyCash, hasCoteroPayments, hasDailyCash, hasTurns)).map((section) => (
           <div key={section.label} className="flex flex-col gap-1 not-first:mt-3 md:gap-0.5 md:not-first:mt-2">
             <span className="micro-label px-3 pt-1 pb-2 md:pb-1.5">{section.label}</span>
-            {section.items.filter((item) => (!item.requiresPettyCash || canUsePettyCash(hasPettyCash)) && (!item.requiresCoteroPayments || canUseCoteroPayments(hasCoteroPayments)) && (!item.requiresDailyCash || canUseDailyCash(hasDailyCash)) && (!item.requiresTurns || (SHOW_TURNS_IN_NAV && hasTurns))).map((item) => {
+            {section.items.filter((item) => (!item.requiresPettyCash || canUsePettyCash(hasPettyCash)) && (!item.requiresCoteroPayments || canUseCoteroPayments(hasCoteroPayments)) && (!item.requiresDailyCash || canUseDailyCash(hasDailyCash)) && (!item.requiresTurns || hasTurns)).map((item) => {
               const target = sectionOfPath(item.href);
               const Icon = item.icon;
               // Inside a visible group, the entries the role cannot open stay in place, disabled.
