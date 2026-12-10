@@ -53,7 +53,7 @@ describe("buildSettlementVoucher", () => {
     receiptCount: 2,
   };
   const receipt = (over: Partial<ReceiptRow>) =>
-    ({ date: "2026-11-16", payUnit: "ton", tons: 12.36, bags: null, tariffPerTon: 9800, tariffPerBag: null, amount: 121128, ...over }) as ReceiptRow;
+    ({ date: "2026-11-16", vehiclePlate: "TQK123", payUnit: "ton", tons: 12.36, bags: null, tariffPerTon: 9800, tariffPerBag: null, amount: 121128, ...over }) as ReceiptRow;
   const receipts = [receipt({}), receipt({ date: "2026-11-17", tons: 67.99, tariffPerTon: 9800, amount: 666400 })];
 
   it("fills the header with the cotero, the date and the grouped cédula", () => {
@@ -63,11 +63,11 @@ describe("buildSettlementVoucher", () => {
     expect(v.document).toBe("1.056.507.092");
   });
 
-  it("makes one formatted line per receipt", () => {
+  it("makes one formatted line per receipt, with its plate", () => {
     const v = buildSettlementVoucher(settlement, receipts);
     expect(v.lines).toEqual([
-      { day: "16 DE NOVIEMBRE", units: "12,36 t", unitPrice: "$ 9.800", total: "$ 121.128" },
-      { day: "17 DE NOVIEMBRE", units: "67,99 t", unitPrice: "$ 9.800", total: "$ 666.400" },
+      { day: "16 DE NOVIEMBRE", plate: "TQK-123", units: "12,36 t", unitPrice: "$ 9.800", total: "$ 121.128" },
+      { day: "17 DE NOVIEMBRE", plate: "TQK-123", units: "67,99 t", unitPrice: "$ 9.800", total: "$ 666.400" },
     ]);
   });
 
@@ -81,7 +81,7 @@ describe("buildSettlementVoucher", () => {
   it("writes a line in bags with its own unit, and totals tons and bags apart", () => {
     const mixed = [...receipts, receipt({ date: "2026-11-18", payUnit: "bag", tons: null, bags: 350, tariffPerTon: null, tariffPerBag: 450, amount: 157500 })];
     const v = buildSettlementVoucher(settlement, mixed);
-    expect(v.lines[2]).toEqual({ day: "18 DE NOVIEMBRE", units: "350 bultos", unitPrice: "$ 450", total: "$ 157.500" });
+    expect(v.lines[2]).toEqual({ day: "18 DE NOVIEMBRE", plate: "TQK-123", units: "350 bultos", unitPrice: "$ 450", total: "$ 157.500" });
     expect(v.totalUnits).toBe("80,35 t · 350 bultos");
     expect(v.totalAmount).toBe("$ 945.028");
   });
@@ -89,7 +89,7 @@ describe("buildSettlementVoucher", () => {
   it("writes a fixed-value line as such, with no unit price, and keeps its money in the total", () => {
     const withFixed = [...receipts, receipt({ date: "2026-11-19", payUnit: "fixed", tons: null, bags: null, tariffPerTon: null, amount: 250000 })];
     const v = buildSettlementVoucher(settlement, withFixed);
-    expect(v.lines[2]).toEqual({ day: "19 DE NOVIEMBRE", units: "Valor fijo", unitPrice: "", total: "$ 250.000" });
+    expect(v.lines[2]).toEqual({ day: "19 DE NOVIEMBRE", plate: "TQK-123", units: "Valor fijo", unitPrice: "", total: "$ 250.000" });
     expect(v.totalUnits).toBe("80,35 t · 1 de valor fijo");
     expect(v.totalAmount).toBe("$ 1.037.528");
   });

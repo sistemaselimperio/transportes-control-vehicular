@@ -1,5 +1,6 @@
 /** The wording and lines of the settlement sheet ("LIQUIDACIÓN DE CARGUE Y DESCARGUE"). */
 import type { ReceiptPayUnit } from "./pay-unit";
+import { formatVehiclePlate } from "./plates";
 
 const MONTHS = [
   "ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO", "JULIO", "AGOSTO", "SEPTIEMBRE", "OCTUBRE", "NOVIEMBRE", "DICIEMBRE",
@@ -13,6 +14,8 @@ export function formatSheetDay(iso: string): string {
 
 export interface SheetLine {
   day: string;
+  /** The vehicle's plate as shown ("TQK-123"); empty when the receipt has none. */
+  plate: string;
   /** What the line is paid by: its quantity is tons or bags accordingly ("fixed": none). */
   unit: ReceiptPayUnit;
   /** Null for a fixed value. */
@@ -30,6 +33,7 @@ export interface SheetLine {
 export function settlementSheetLines(
   receipts: ReadonlyArray<{
     date: string;
+    vehiclePlate: string;
     payUnit: ReceiptPayUnit;
     tons: number | null;
     bags: number | null;
@@ -39,12 +43,15 @@ export function settlementSheetLines(
   }>,
 ): SheetLine[] {
   return receipts.map((r) => {
-    if (r.payUnit === "fixed") return { day: formatSheetDay(r.date), unit: "fixed", quantity: null, unitPrice: null, total: r.amount };
+    const day = formatSheetDay(r.date);
+    const plate = formatVehiclePlate(r.vehiclePlate);
+    if (r.payUnit === "fixed") return { day, plate, unit: "fixed", quantity: null, unitPrice: null, total: r.amount };
     const unit = r.payUnit === "bag" ? "bag" : "ton";
     const quantity = (unit === "bag" ? r.bags : r.tons) ?? 0;
     const snapshot = unit === "bag" ? r.tariffPerBag : r.tariffPerTon;
     return {
-      day: formatSheetDay(r.date),
+      day,
+      plate,
       unit,
       quantity,
       unitPrice: snapshot ?? (quantity > 0 ? Math.round(r.amount / quantity) : 0),

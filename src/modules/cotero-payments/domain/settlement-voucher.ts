@@ -19,6 +19,7 @@ export const formatVoucherDocument = (document: string | null): string => (docum
 
 export interface VoucherLine {
   day: string;
+  plate: string;
   units: string;
   unitPrice: string;
   total: string;
@@ -51,6 +52,7 @@ export function buildSettlementVoucher(
     document: formatVoucherDocument(settlement.coteroDocument),
     lines: lines.map((l) => ({
       day: l.day,
+      plate: l.plate,
       units: l.unit === "fixed" ? RECEIPT_PAY_UNIT_LABELS.fixed : l.unit === "bag" ? formatBags(l.quantity ?? 0) : formatTons(l.quantity ?? 0),
       unitPrice: l.unitPrice === null ? "" : formatVoucherPesos(l.unitPrice),
       total: formatVoucherPesos(l.total),

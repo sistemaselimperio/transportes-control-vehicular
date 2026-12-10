@@ -32,9 +32,9 @@ const formatDocument = formatVoucherDocument;
 export async function buildSettlementWorkbook(settlement: SettlementRow, receipts: readonly ReceiptRow[]): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet(`Liquidación ${settlement.number}`, { pageSetup: { fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
-  sheet.columns = [{ width: 34 }, { width: 22 }, { width: 14 }, { width: 18 }, { width: 20 }];
+  sheet.columns = [{ width: 34 }, { width: 22 }, { width: 12 }, { width: 14 }, { width: 18 }, { width: 20 }];
 
-  sheet.mergeCells("A1:E1");
+  sheet.mergeCells("A1:F1");
   const title = sheet.getCell("A1");
   title.value = "LIQUIDACIÓN DE CARGUE Y DESCARGUE";
   title.font = { bold: true, size: 14 };
@@ -44,7 +44,7 @@ export async function buildSettlementWorkbook(settlement: SettlementRow, receipt
   const header = (row: number, label: string, value: string) => {
     sheet.getCell(`A${row}`).value = label;
     sheet.getCell(`A${row}`).font = { bold: true };
-    sheet.mergeCells(`B${row}:E${row}`);
+    sheet.mergeCells(`B${row}:F${row}`);
     sheet.getCell(`B${row}`).value = value;
   };
   header(3, "Señores:", settlement.coteroName);
@@ -52,7 +52,7 @@ export async function buildSettlementWorkbook(settlement: SettlementRow, receipt
   header(5, "NIT / C.C.:", settlement.coteroDocument ? formatDocument(settlement.coteroDocument) : "");
 
   const headRow = 7;
-  ["DESCRIPCIÓN", "FECHA", "UNIDADES", "VALOR UNITARIO", "VALOR TOTAL"].forEach((label, i) => {
+  ["DESCRIPCIÓN", "FECHA", "PLACA", "UNIDADES", "VALOR UNITARIO", "VALOR TOTAL"].forEach((label, i) => {
     const cell = sheet.getCell(headRow, i + 1);
     cell.value = label;
     cell.font = { bold: true };
@@ -66,19 +66,21 @@ export async function buildSettlementWorkbook(settlement: SettlementRow, receipt
   lines.forEach((line, i) => {
     const r = first + i;
     sheet.getCell(r, 2).value = line.day;
+    sheet.getCell(r, 3).value = line.plate;
+    sheet.getCell(r, 3).alignment = { horizontal: "center" };
     // A fixed value has no quantity or unit price: the units cell says so and the price stays empty.
     if (line.unit === "fixed") {
-      sheet.getCell(r, 3).value = RECEIPT_PAY_UNIT_LABELS.fixed;
-      sheet.getCell(r, 3).alignment = { horizontal: "right" };
+      sheet.getCell(r, 4).value = RECEIPT_PAY_UNIT_LABELS.fixed;
+      sheet.getCell(r, 4).alignment = { horizontal: "right" };
     } else {
-      sheet.getCell(r, 3).value = line.quantity;
-      sheet.getCell(r, 3).numFmt = line.unit === "bag" ? BAGS_LINE : TONS_LINE;
-      sheet.getCell(r, 4).value = line.unitPrice;
-      sheet.getCell(r, 4).numFmt = PESOS;
+      sheet.getCell(r, 4).value = line.quantity;
+      sheet.getCell(r, 4).numFmt = line.unit === "bag" ? BAGS_LINE : TONS_LINE;
+      sheet.getCell(r, 5).value = line.unitPrice;
+      sheet.getCell(r, 5).numFmt = PESOS;
     }
-    sheet.getCell(r, 5).value = line.total;
-    sheet.getCell(r, 5).numFmt = PESOS;
-    for (let c = 1; c <= 5; c++) sheet.getCell(r, c).border = BOX;
+    sheet.getCell(r, 6).value = line.total;
+    sheet.getCell(r, 6).numFmt = PESOS;
+    for (let c = 1; c <= 6; c++) sheet.getCell(r, c).border = BOX;
   });
   const last = first + Math.max(lines.length, 1) - 1;
   if (last > first) sheet.mergeCells(`A${first}:A${last}`);
@@ -94,21 +96,21 @@ export async function buildSettlementWorkbook(settlement: SettlementRow, receipt
   // Tons and bags are never added together: a settlement of one unit keeps a number, a mixed one says both.
   // Fixed-value lines have no quantity: when there are any, the cell says it in words.
   if (quantities.fixed > 0) {
-    sheet.getCell(totalRow, 3).value = formatQuantities(quantities);
-    sheet.getCell(totalRow, 3).alignment = { wrapText: true, horizontal: "right" };
+    sheet.getCell(totalRow, 4).value = formatQuantities(quantities);
+    sheet.getCell(totalRow, 4).alignment = { wrapText: true, horizontal: "right" };
   } else if (quantities.bags === 0) {
-    sheet.getCell(totalRow, 3).value = quantities.tons;
-    sheet.getCell(totalRow, 3).numFmt = TONS_LINE;
+    sheet.getCell(totalRow, 4).value = quantities.tons;
+    sheet.getCell(totalRow, 4).numFmt = TONS_LINE;
   } else if (quantities.tons === 0) {
-    sheet.getCell(totalRow, 3).value = quantities.bags;
-    sheet.getCell(totalRow, 3).numFmt = BAGS_LINE;
+    sheet.getCell(totalRow, 4).value = quantities.bags;
+    sheet.getCell(totalRow, 4).numFmt = BAGS_LINE;
   } else {
-    sheet.getCell(totalRow, 3).value = formatQuantities(quantities);
-    sheet.getCell(totalRow, 3).alignment = { wrapText: true, horizontal: "right" };
+    sheet.getCell(totalRow, 4).value = formatQuantities(quantities);
+    sheet.getCell(totalRow, 4).alignment = { wrapText: true, horizontal: "right" };
   }
-  sheet.getCell(totalRow, 5).value = total;
-  sheet.getCell(totalRow, 5).numFmt = PESOS;
-  for (let c = 1; c <= 5; c++) {
+  sheet.getCell(totalRow, 6).value = total;
+  sheet.getCell(totalRow, 6).numFmt = PESOS;
+  for (let c = 1; c <= 6; c++) {
     const cell = sheet.getCell(totalRow, c);
     cell.font = { bold: true };
     cell.border = BOX;
@@ -119,14 +121,14 @@ export async function buildSettlementWorkbook(settlement: SettlementRow, receipt
   header(pay, "PAGO:", [method, settlement.paymentAccount].filter(Boolean).join(" · "));
   sheet.getCell(`A${pay + 1}`).value = "NETO A PAGAR";
   sheet.getCell(`A${pay + 1}`).font = { bold: true };
-  sheet.mergeCells(`B${pay + 1}:E${pay + 1}`);
+  sheet.mergeCells(`B${pay + 1}:F${pay + 1}`);
   sheet.getCell(`B${pay + 1}`).value = total;
   sheet.getCell(`B${pay + 1}`).numFmt = PESOS;
   sheet.getCell(`B${pay + 1}`).font = { bold: true };
   sheet.getCell(`B${pay + 1}`).alignment = { horizontal: "left" };
   sheet.getCell(`A${pay + 2}`).value = "SON:";
   sheet.getCell(`A${pay + 2}`).font = { bold: true };
-  sheet.mergeCells(`B${pay + 2}:E${pay + 2}`);
+  sheet.mergeCells(`B${pay + 2}:F${pay + 2}`);
   sheet.getCell(`B${pay + 2}`).value = pesosInWords(total);
   sheet.getCell(`B${pay + 2}`).alignment = { wrapText: true, vertical: "top" };
   sheet.getRow(pay + 2).height = 32;
