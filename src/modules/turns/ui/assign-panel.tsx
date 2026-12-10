@@ -127,7 +127,7 @@ function VehicleRow({ option: o, disabled, onPick }: { option: VehicleOption; di
       {!blocked && (
         <span className="inline-flex items-center gap-1 text-xs font-medium text-ok-foreground">
           <CircleCheck className="size-3.5" aria-hidden />
-          Cabe la carga
+          Capacidad suficiente
         </span>
       )}
     </button>

@@ -19,6 +19,7 @@ import {
   type CatalogClient,
   type StopDraft,
 } from "./stop-draft";
+import { remissionTakenMessage } from "./turn-view-model";
 import { useTurnAction } from "./use-turn-action";
 
 /** Stored files that no request kept: the ones of the stops in the list and the one under review. */
@@ -127,8 +128,10 @@ export function useEnturnRequest({
     try {
       const result = await checkRemissionAction(raw);
       if (seq !== checkSeq.current) return;
-      setTaken(result.ok && result.taken && result.number ? result.number : null);
+      const takenNumber = result.ok && result.taken && result.number ? result.number : null;
+      setTaken(takenNumber);
       setCheckedNumber(result.ok && !result.taken ? raw.trim() : null);
+      if (takenNumber) toast.error(remissionTakenMessage(takenNumber));
     } finally {
       if (seq === checkSeq.current) setChecking(false);
     }
@@ -146,7 +149,29 @@ export function useEnturnRequest({
     }
     setReading(true);
     try {
-      // The stored copy is the shrunk one; the AI reads a sharper rendition of the first page.
+      // The AI reads a sharper rendition of the first page BEFORE anything is uploaded: a repeated remission stops here.
+      let page: Blob | null = null;
+      try {
+        page = (await renderForReading(file))[0]?.blob ?? null;
+      } catch {
+        page = null;
+      }
+      const result = page ? await readRemission(page) : { ok: false as const, error: "No se pudo abrir el archivo para leerlo." };
+      const readNumber = result.ok ? result.draft.remissionNumber.trim() : "";
+      if (readNumber !== "") {
+        const repeated = duplicateRemission([...stops, { ...newStopDraft("candidate"), remissionNumber: readNumber }]);
+        if (repeated) {
+          toast.error(`La remisión ${repeated} ya está en otra parada de esta solicitud.`);
+          return;
+        }
+        const check = await checkRemissionAction(readNumber);
+        if (check.ok && check.taken) {
+          toast.error(remissionTakenMessage(check.number ?? readNumber));
+          return;
+        }
+      }
+
+      // The stored copy is the shrunk one.
       const stored = await optimizeFile(file);
       if (stored.size > MAX_FILE_BYTES) {
         toast.error("El archivo supera el límite de 4 MB incluso comprimido.");
@@ -163,15 +188,7 @@ export function useEnturnRequest({
       }
       // A new file replaces the one of the stop under review (and its reading).
       discard(pathsOf([], current));
-
-      let page: Blob | null = null;
-      try {
-        page = (await renderForReading(file))[0]?.blob ?? null;
-      } catch {
-        page = null;
-      }
       setPreviewBlob(page);
-      const result = page ? await readRemission(page) : { ok: false as const, error: "No se pudo abrir el archivo para leerlo." };
       const key = current?.key ?? nextKey();
       if (result.ok) {
         setCurrent((c) => ({ ...draftFromReading(key, target.path, result.draft, clients, requireLocation, { requirePoint, points }), mapsUrl: c?.mapsUrl ?? "" }));
@@ -214,7 +231,7 @@ export function useEnturnRequest({
       return null;
     }
     if (taken) {
-      toast.error("Esa remisión ya tiene una solicitud activa.");
+      toast.error(remissionTakenMessage(taken));
       return null;
     }
     return next;

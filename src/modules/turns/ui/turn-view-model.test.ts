@@ -14,6 +14,7 @@ import {
   nextAction,
   nextActionLabel,
   remissionCheckState,
+  remissionTakenMessage,
   statusMeta,
   summaryItems,
   TURN_FILTERS,
@@ -186,6 +187,12 @@ describe("editedFields", () => {
   it("ignores surrounding whitespace and values that the AI left blank", () => {
     expect(editedFields(ai, { ...ai, address: "  Calle 1 " }).address).toBe(false);
     expect(editedFields({ ...ai, address: "" }, { ...ai, address: "Calle 9" }).address).toBe(false);
+  });
+});
+
+describe("remissionTakenMessage", () => {
+  it("names the remission and why it is blocked", () => {
+    expect(remissionTakenMessage("CEM-320")).toBe("La remisión CEM-320 ya se encuentra registrada en otra solicitud activa.");
   });
 });
 

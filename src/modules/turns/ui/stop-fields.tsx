@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, Loader2, PencilLine, XCircle } from "lucide-react";
+import { CheckCircle2, Loader2, PencilLine } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Input } from "@/components/ui/input";
@@ -75,12 +75,6 @@ export function RemissionStatusLine({ id, check }: { id: string; check: Remissio
         <span className="inline-flex items-center gap-1 text-ok-foreground">
           <CheckCircle2 className="size-3.5" aria-hidden />
           Disponible
-        </span>
-      )}
-      {check === "taken" && (
-        <span className="inline-flex items-center gap-1 text-danger-foreground">
-          <XCircle className="size-3.5" aria-hidden />
-          Ya tiene una solicitud activa
         </span>
       )}
     </p>

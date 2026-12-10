@@ -114,6 +114,11 @@ export function editedFields(ai: ReviewValues | null, current: ReviewValues): Re
   return { remissionNumber: changed("remissionNumber"), address: changed("address"), weightKg: changed("weightKg") };
 }
 
+/** The toast shown when a remission number already belongs to a live request. */
+export function remissionTakenMessage(number: string): string {
+  return `La remisión ${number} ya se encuentra registrada en otra solicitud activa.`;
+}
+
 export type RemissionCheckState = "idle" | "checking" | "available" | "taken";
 
 /** What to tell the user about the remission number: only an exact, finished check says "available". */
