@@ -421,6 +421,13 @@
       "when": 1797792005000,
       "tag": "0059_gabriella_cotero_payments",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1797792006000,
+      "tag": "0060_gabriella_daily_cash",
+      "breakpoints": true
     }
   ]
 }

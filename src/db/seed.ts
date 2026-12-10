@@ -136,7 +136,7 @@ const seedAdmin = () =>
 const seedLeidy = () =>
   seedUser({ username: "leidy", name: "Leidy", role: "staff", theme: "sky", hasCoteroPayments: true, hasDailyCash: true, canAdminTurns: true, passwordVar: "SEED_LEIDY_PASSWORD" });
 const seedGabriella = () =>
-  seedUser({ username: "gabriella", name: "Gabriella", role: "assistant", theme: "yellow", hasCoteroPayments: true, passwordVar: "SEED_GABRIELLA_PASSWORD" });
+  seedUser({ username: "gabriella", name: "Gabriella", role: "assistant", theme: "yellow", hasCoteroPayments: true, hasDailyCash: true, passwordVar: "SEED_GABRIELLA_PASSWORD" });
 
 const seedSuperadmin = () =>
   seedUser({ username: "superadmin", name: "Administrador", role: "superadmin", theme: "yellow", passwordVar: "SEED_SUPERADMIN_PASSWORD" });

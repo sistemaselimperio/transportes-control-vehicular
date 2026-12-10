@@ -11,7 +11,7 @@
  *   fleet          manage          read (+ driver) read (+ create/edit vehicles, driver and files; no delete, sell or transfer)   manage   locked                  locked
  *   drivers        manage          manage          manage                  manage       locked                  locked
  *   inspections    manage          read            read                    manage       locked                  locked
- *   logbook        manage          locked          locked                  manage       locked                  locked
+ *   logbook        manage          locked          manage                  manage       locked                  locked
  *   owners         manage          read            locked                  manage       locked                  locked
  *   sales          manage          locked          locked                  manage       locked                  locked
  *   clients        locked          locked          locked                  manage       manage                manage
@@ -68,6 +68,7 @@ const ACCESS: Readonly<Record<Role, Readonly<Partial<Record<Section, Access>>>>>
     fleet: "read",
     drivers: "manage",
     inspections: "read",
+    logbook: "manage",
   },
   superadmin: {
     today: "manage",

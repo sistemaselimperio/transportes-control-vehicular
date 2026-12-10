@@ -97,7 +97,7 @@ const MATRIX: Record<Role, Record<Section, "manage" | "read" | "locked">> = {
     fleet: "read",
     drivers: "manage",
     inspections: "read",
-    logbook: "locked",
+    logbook: "manage",
     owners: "locked",
     sales: "locked",
     clients: "locked",
