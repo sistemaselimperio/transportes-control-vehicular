@@ -12,9 +12,9 @@ import { ALLOWED_MIME, MAX_FILE_BYTES } from "@/modules/documents/domain/vehicle
 import { createSignedUploadUrl, supabaseFileStorage } from "@/modules/documents/infrastructure/supabase-file-storage";
 import { actionFailure } from "@/modules/shared/application/action-failure";
 import { todayInBogota } from "@/modules/shared/domain/dates";
+import { windowsFromHours } from "../domain/jornada-hours";
 import { isTurnFilePath, turnFilePath } from "../domain/turn-files";
 import { TurnError } from "../domain/turn-rules";
-import { bogotaInstant } from "../domain/turn-window";
 import { isFileReferenced, turnRepository } from "../infrastructure/turn-repository";
 import { turnActorOf } from "./turn-actor";
 import { successResult, type TurnActionResult } from "./turn-action-result";
@@ -56,41 +56,31 @@ async function run(fn: (actor: ReturnType<typeof turnActorOf>) => Promise<Outcom
   }
 }
 
-/** Opens the jornada of a date (admin). */
+/** Opens the jornada of a date with its two windows (admin). */
 export async function createDayAction(fd: FormData): Promise<TurnActionResult> {
   return run(async (actor) => {
-    const input = createDaySchema.parse(formValues(fd));
-    await commands.createDay(actor, {
-      date: input.date,
-      opensAt: bogotaInstant(input.date, input.opensTime),
-      closesAt: bogotaInstant(input.date, input.closesTime),
-    });
+    const { date, ...hours } = createDaySchema.parse(formValues(fd));
+    await commands.createDay(actor, { date, windows: windowsFromHours(date, hours) });
     return "Jornada creada.";
   });
 }
 
-/** Changes the window of a jornada: extend, close early or reopen (admin). */
+/** Changes the windows of a jornada: extend, close early, reopen, or switch the same-day one on or off (admin). */
 export async function updateWindowAction(dayId: number, fd: FormData): Promise<TurnActionResult> {
   return run(async (actor) => {
     const id = idSchema.parse(dayId);
-    const times = windowTimesSchema.parse(formValues(fd));
+    const hours = windowTimesSchema.parse(formValues(fd));
     const day = await turnRepository.findDay(id);
     if (!day) throw new TurnError("La jornada ya no existe. Recarga la página.");
-    await commands.updateWindow(actor, id, {
-      opensAt: bogotaInstant(day.date, times.opensTime),
-      closesAt: bogotaInstant(day.date, times.closesTime),
-    });
+    await commands.updateWindows(actor, id, windowsFromHours(day.date, hours));
     return "Horario actualizado.";
   });
 }
 
-/** Closes the window right now (admin). */
+/** Closes the window that is open right now (admin). */
 export async function closeWindowNowAction(dayId: number): Promise<TurnActionResult> {
   return run(async (actor) => {
-    const id = idSchema.parse(dayId);
-    const day = await turnRepository.findDay(id);
-    if (!day) throw new TurnError("La jornada ya no existe. Recarga la página.");
-    await commands.updateWindow(actor, id, { opensAt: day.opensAt, closesAt: new Date() });
+    await commands.closeWindowNow(actor, idSchema.parse(dayId));
     return "Jornada cerrada.";
   });
 }

@@ -4,6 +4,7 @@ import { formatDuration } from "../domain/remission";
 import { lugarSummary } from "../domain/turn-stops";
 import type { TurnView } from "../domain/turn-board";
 import { formatBogotaClock } from "../domain/turn-window";
+import { originLabel } from "./turn-view-model";
 
 /** The remission number, or what an old request had instead. */
 export function remissionText(turn: TurnView): string {
@@ -37,6 +38,15 @@ export function PlateOrDash({ turn }: { turn: TurnView }) {
     </span>
   ) : (
     <span className="text-muted-foreground">Sin carro</span>
+  );
+}
+
+/** "Anticipada" / "Del día": the window the request was made in. */
+export function OriginBadge({ origin }: { origin: TurnView["origin"] }) {
+  return (
+    <span className={origin === "anticipada" ? "inline-block rounded-full bg-brand-soft px-1.5 py-0.5 text-[0.7rem] leading-none font-semibold whitespace-nowrap text-foreground" : "inline-block rounded-full bg-muted px-1.5 py-0.5 text-[0.7rem] leading-none font-semibold whitespace-nowrap text-muted-foreground"}>
+      {originLabel(origin)}
+    </span>
   );
 }
 

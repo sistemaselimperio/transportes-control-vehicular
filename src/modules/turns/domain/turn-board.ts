@@ -9,17 +9,18 @@ import {
   canEditTurn,
   canManageTurns,
   canViewTurnFile,
-  windowStatus,
+  jornadaStatus,
+  type JornadaWindows,
   type TurnActor,
+  type WindowOrigin,
   type WindowStatus,
 } from "./turn-rules";
 import { isBusyStatus, type TurnStatus } from "./turn-status";
 
-export interface TurnDayRow {
+/** A jornada: its date and its two windows (anticipada and del día). */
+export interface TurnDayRow extends JornadaWindows {
   id: number;
   date: IsoDate;
-  opensAt: Date;
-  closesAt: Date;
 }
 
 /** A request of the jornada that was not cancelled; without a vehicle it is still pendiente. */
@@ -53,6 +54,8 @@ export interface TurnRow {
   notes: string | null;
   /** Some active stop has a remission file. */
   hasFile: boolean;
+  /** The window the request was made in. */
+  origin: WindowOrigin;
   createdBy: string | null;
   createdByName: string | null;
   createdAt: Date;
@@ -78,7 +81,7 @@ export interface TurnView extends TurnRow {
 
 export interface TurnBoard {
   day: TurnDayRow | null;
-  /** Null when there is no jornada. */
+  /** The jornada as a whole (open while any window is); null when there is no jornada. */
   status: WindowStatus | null;
   turns: TurnView[];
   /** May create a request now. */
@@ -107,7 +110,7 @@ export function buildTurnBoard(input: {
       ? Number(a.neededAt === null) - Number(b.neededAt === null)
       : a.neededAt.getTime() - b.neededAt.getTime();
   const ordered = [...input.turns].sort((a, b) => hourOrder(a, b) || a.createdAt.getTime() - b.createdAt.getTime() || a.id - b.id);
-  const status = day ? windowStatus(day, now) : null;
+  const status = day ? jornadaStatus(day, now) : null;
   const canEnturn = day !== null && canCreateTurn(actor, day, now);
 
   let enturnBlockedReason: string | null = null;

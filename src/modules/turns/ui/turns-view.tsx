@@ -7,8 +7,10 @@ import { PageHeader } from "@/components/app/page-header";
 import { formatShortDate } from "@/modules/shared/domain/dates";
 import type { SuggestionVehicle } from "../domain/assignment-suggestions";
 import type { CompanyPointRow } from "../domain/company-point";
+import type { EnturnOption } from "../domain/enturn-options";
+import type { JornadaHours } from "../domain/jornada-hours";
 import type { TurnBoard, TurnView } from "../domain/turn-board";
-import { isMultiDay, type TurnRange } from "../domain/turn-range";
+import { isMultiDay, rangeHref, type TurnRange } from "../domain/turn-range";
 import { AdminTurnBoard } from "./admin-turn-board";
 import { EnturnDialog } from "./enturn-dialog";
 import { EnturnerTurnBoard } from "./enturner-board";
@@ -20,7 +22,7 @@ import { TurnToaster } from "./turn-toaster";
 import { Button } from "@/components/ui/button";
 import { TurnEmpty } from "./turn-empty";
 import { BTN } from "./turn-styles";
-import { ALL_PLACES, filterByPlace, filterByWeight, parseTonsBound, placeGroups } from "./turn-view-model";
+import { ALL_PLACES, filterByPlace, filterByWeight, parseTonsBound, placeGroups, tomorrowStripText } from "./turn-view-model";
 import { WeightFilter } from "./weight-filter";
 
 /**
@@ -41,10 +43,16 @@ export function TurnsView({
   canManagePoints,
   clients,
   points,
-  defaultTimes,
+  defaultHours,
+  enturnOptions,
+  defaultEnturnDayId,
+  tomorrow,
+  now,
 }: {
   range: TurnRange;
   today: string;
+  /** The request instant: the status of the windows is read at it. */
+  now: Date;
   board: TurnBoard;
   turns: TurnView[];
   vehicles: ReadonlyArray<SuggestionVehicle>;
@@ -59,7 +67,12 @@ export function TurnsView({
   clients: readonly CatalogClient[];
   /** The company points for the stop pickers; empty for whoever never needs them. */
   points: readonly CompanyPointRow[];
-  defaultTimes: { opensTime: string; closesTime: string };
+  defaultHours: JornadaHours;
+  /** The jornadas the user may enturn on right now, the next one first. */
+  enturnOptions: readonly EnturnOption[];
+  defaultEnturnDayId: number | null;
+  /** The next jornada and how many anticipadas it already has; null when it does not exist. */
+  tomorrow: { date: string; count: number } | null;
 }) {
   const { day, canManage } = board;
   const multiDay = isMultiDay(range);
@@ -84,6 +97,9 @@ export function TurnsView({
   // The controls act on the chosen day, or on today for a range of several days.
   const controlDate = multiDay ? today : range.from;
   const dayLabel = controlDate === today ? "Hoy" : formatShortDate(controlDate);
+  const enturn = { board, now, today, options: enturnOptions, defaultDayId: defaultEnturnDayId, addresses, requireLocation: requiresClientLocation, requirePoint: requiresCompanyPoint, clients, points };
+  // The strip is for looking ahead: it is not shown while the range already includes that day.
+  const showTomorrow = tomorrow !== null && !(range.from <= tomorrow.date && tomorrow.date <= range.to);
 
   return (
     <div className="space-y-5">
@@ -101,11 +117,20 @@ export function TurnsView({
       />
 
       {canManage ? (
-        <JornadaBar range={range} today={today} board={board} defaultTimes={defaultTimes} action={<EnturnDialog board={board} addresses={addresses} requireLocation={requiresClientLocation} requirePoint={requiresCompanyPoint} clients={clients} points={points} />} />
+        <JornadaBar range={range} today={today} board={board} now={now} defaultHours={defaultHours} action={<EnturnDialog {...enturn} />} />
       ) : (
         <div className="space-y-4">
-          <EnturnDialog board={board} addresses={addresses} requireLocation={requiresClientLocation} requirePoint={requiresCompanyPoint} clients={clients} points={points} large dayLabel={dayLabel} />
+          <EnturnDialog {...enturn} large dayLabel={dayLabel} />
           <RangePicker range={range} today={today} />
+        </div>
+      )}
+
+      {showTomorrow && tomorrow && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl border bg-card px-4 py-2.5 text-sm">
+          <span className="font-medium">{tomorrowStripText(tomorrow, today)}</span>
+          <Link href={rangeHref({ from: tomorrow.date, to: tomorrow.date }, today)} className="font-medium text-brand underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50">
+            Ver
+          </Link>
         </div>
       )}
 

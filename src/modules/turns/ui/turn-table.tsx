@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { formatShortDate } from "@/modules/shared/domain/dates";
 import type { TurnView } from "../domain/turn-board";
-import { LugarText, OwnMarker, PlateOrDash, remissionText, WeightText, WhoText } from "./turn-cells";
+import { LugarText, OriginBadge, OwnMarker, PlateOrDash, remissionText, WeightText, WhoText } from "./turn-cells";
 import { TurnStatusBadge } from "./turn-status-badge";
 
 const TH = "px-3 py-2 text-left text-xs font-medium whitespace-nowrap text-muted-foreground";
@@ -91,7 +91,12 @@ export function TurnTable({
                   {turn.notes && <span className="mt-0.5 line-clamp-2 block text-xs text-muted-foreground">{turn.notes}</span>}
                 </td>
                 <td className={cn(TD, "whitespace-nowrap")}><WeightText turn={turn} /></td>
-                <td className={TD}><TurnStatusBadge status={turn.status} /></td>
+                <td className={TD}>
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    <TurnStatusBadge status={turn.status} />
+                    <OriginBadge origin={turn.origin} />
+                  </span>
+                </td>
                 <td className={cn(TD, "whitespace-nowrap")}><PlateOrDash turn={turn} /></td>
                 <td className={TD}><WhoText turn={turn} marker={!admin} /></td>
                 <td className={cn(TD, "text-right whitespace-nowrap")} onClick={(e) => e.stopPropagation()}>
@@ -113,7 +118,10 @@ function MobileLines({ turn, marker, showDate }: { turn: TurnView; marker: boole
         {showDate && <span className="text-muted-foreground">{formatShortDate(turn.date)}</span>}
         <span className="font-semibold">{remissionText(turn)}</span>
         {marker && turn.isOwn && <OwnMarker />}
-        <span className="ml-auto"><TurnStatusBadge status={turn.status} /></span>
+        <span className="ml-auto flex items-center gap-1.5">
+          <OriginBadge origin={turn.origin} />
+          <TurnStatusBadge status={turn.status} />
+        </span>
       </span>
       <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-muted-foreground">
         <span className="min-w-0 break-words"><LugarText turn={turn} /></span>

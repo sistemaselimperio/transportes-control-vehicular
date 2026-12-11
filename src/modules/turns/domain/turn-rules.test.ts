@@ -7,13 +7,28 @@ import {
   canEditTurn,
   canManageTurns,
   canViewTurnFile,
+  closeOpenWindowNow,
+  creationOrigin,
+  jornadaStatus,
+  openWindowOrigin,
   TurnError,
   validateWindow,
   windowStatus,
+  type JornadaWindows,
   type TurnActor,
 } from "./turn-rules";
 
-const day = { opensAt: new Date("2026-11-27T12:00:00Z"), closesAt: new Date("2026-11-27T22:00:00Z") };
+// Same-day window 07:00-17:00 Bogotá on Friday 2026-11-27; the anticipada one is Thursday 07:00-17:00.
+const day: JornadaWindows = {
+  opensAt: new Date("2026-11-27T12:00:00Z"),
+  closesAt: new Date("2026-11-27T22:00:00Z"),
+  dayWindowEnabled: true,
+  earlyOpensAt: new Date("2026-11-26T12:00:00Z"),
+  earlyClosesAt: new Date("2026-11-26T22:00:00Z"),
+};
+const EARLY_OPEN = new Date("2026-11-26T15:00:00Z");
+const EARLY_BEFORE = new Date("2026-11-26T11:00:00Z");
+const BETWEEN = new Date("2026-11-27T04:00:00Z"); // 23:00 Bogotá the evening before
 const BEFORE = new Date("2026-11-27T11:59:59Z");
 const INSIDE = new Date("2026-11-27T15:00:00Z");
 const AT_CLOSE = new Date("2026-11-27T22:00:00Z");
@@ -120,4 +135,78 @@ describe("canDeleteTurn", () => {
     expect(canDeleteTurn(enturner)).toBe(false);
     expect(canDeleteTurn(nobody)).toBe(false);
   });
+});
+
+describe("openWindowOrigin", () => {
+  it("is anticipada while the early window is open", () => expect(openWindowOrigin(day, EARLY_OPEN)).toBe("anticipada"));
+  it("is del_dia while the same-day window is open", () => expect(openWindowOrigin(day, INSIDE)).toBe("del_dia"));
+  it("is null between the two windows and after them", () => {
+    expect(openWindowOrigin(day, BETWEEN)).toBeNull();
+    expect(openWindowOrigin(day, AT_CLOSE)).toBeNull();
+    expect(openWindowOrigin(day, EARLY_BEFORE)).toBeNull();
+  });
+  it("ignores the same-day window when it is disabled", () => {
+    expect(openWindowOrigin({ ...day, dayWindowEnabled: false }, INSIDE)).toBeNull();
+    expect(openWindowOrigin({ ...day, dayWindowEnabled: false }, EARLY_OPEN)).toBe("anticipada");
+  });
+  it("prefers anticipada when both windows are open at once", () => {
+    expect(openWindowOrigin({ ...day, earlyOpensAt: new Date("2026-11-27T11:00:00Z"), earlyClosesAt: new Date("2026-11-27T16:00:00Z") }, INSIDE)).toBe("anticipada");
+  });
+});
+
+describe("jornadaStatus", () => {
+  it("is open when either window is open", () => {
+    expect(jornadaStatus(day, EARLY_OPEN)).toBe("open");
+    expect(jornadaStatus(day, INSIDE)).toBe("open");
+  });
+  it("is pending while a window is still to open", () => {
+    expect(jornadaStatus(day, EARLY_BEFORE)).toBe("pending");
+    expect(jornadaStatus(day, BETWEEN)).toBe("pending");
+  });
+  it("is closed once every enabled window has closed", () => expect(jornadaStatus(day, AT_CLOSE)).toBe("closed"));
+  it("does not wait for a disabled same-day window", () => expect(jornadaStatus({ ...day, dayWindowEnabled: false }, BETWEEN)).toBe("closed"));
+});
+
+describe("window checks with two windows", () => {
+  it("lets an enturner create in the early window and in the same-day one, not in between", () => {
+    expect(canCreateTurn(enturner, day, EARLY_OPEN)).toBe(true);
+    expect(canCreateTurn(enturner, day, INSIDE)).toBe(true);
+    expect(canCreateTurn(enturner, day, BETWEEN)).toBe(false);
+  });
+  it("refuses the same-day window of an enturner when it is disabled", () => {
+    expect(canCreateTurn(enturner, { ...day, dayWindowEnabled: false }, INSIDE)).toBe(false);
+  });
+  it("lets an enturner edit and cancel her own pending turn while ANY window is open", () => {
+    const own = { createdBy: "e1", status: "pendiente" as const };
+    for (const can of [canEditTurn, canCancelTurn]) {
+      expect(can(enturner, own, day, EARLY_OPEN)).toBe(true);
+      expect(can(enturner, own, day, INSIDE)).toBe(true);
+      expect(can(enturner, own, day, BETWEEN)).toBe(false);
+      expect(can(enturner, own, { ...day, dayWindowEnabled: false }, INSIDE)).toBe(false);
+    }
+  });
+});
+
+describe("creationOrigin", () => {
+  it("is the open window for an enturner", () => {
+    expect(creationOrigin(enturner, day, "2026-11-27", EARLY_OPEN)).toBe("anticipada");
+    expect(creationOrigin(enturner, day, "2026-11-27", INSIDE)).toBe("del_dia");
+  });
+  it("is null for an enturner with no open window", () => expect(creationOrigin(enturner, day, "2026-11-27", BETWEEN)).toBeNull());
+  it("is anticipada for an admin before the date of the jornada in Bogotá, del_dia from it", () => {
+    expect(creationOrigin(admin, day, "2026-11-27", BETWEEN)).toBe("anticipada");
+    expect(creationOrigin(admin, day, "2026-11-27", new Date("2026-11-27T05:00:00Z"))).toBe("del_dia");
+    expect(creationOrigin(admin, day, "2026-11-27", new Date("2026-11-27T04:59:00Z"))).toBe("anticipada");
+    expect(creationOrigin(admin, day, "2026-11-27", AT_CLOSE)).toBe("del_dia");
+  });
+});
+
+describe("closeOpenWindowNow", () => {
+  it("closes the early window when it is the open one", () => {
+    expect(closeOpenWindowNow(day, EARLY_OPEN)).toEqual({ ...day, earlyClosesAt: EARLY_OPEN });
+  });
+  it("closes the same-day window when it is the open one", () => {
+    expect(closeOpenWindowNow(day, INSIDE)).toEqual({ ...day, closesAt: INSIDE });
+  });
+  it("is null when nothing is open", () => expect(closeOpenWindowNow(day, BETWEEN)).toBeNull());
 });

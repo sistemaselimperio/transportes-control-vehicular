@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ForbiddenError } from "@/lib/permissions";
 import type { TripRecord } from "../domain/duration-estimate";
+import { DEFAULT_HOURS, windowsFromHours } from "../domain/jornada-hours";
 import { TurnError, type TurnActor } from "../domain/turn-rules";
 import type { TurnStatus } from "../domain/turn-status";
 import {
@@ -32,7 +33,12 @@ const DAY: TurnDayRecord = {
   date: "2026-11-27",
   opensAt: new Date("2026-11-27T12:00:00Z"),
   closesAt: new Date("2026-11-27T22:00:00Z"),
+  dayWindowEnabled: true,
+  earlyOpensAt: new Date("2026-11-26T12:00:00Z"),
+  earlyClosesAt: new Date("2026-11-26T22:00:00Z"),
 };
+/** Thursday 10:00 Bogotá: the early window of DAY (Friday) is open. */
+const EARLY = new Date("2026-11-26T15:00:00Z");
 
 const FILE = "turnos/2026/11/123e4567-e89b-42d3-a456-426614174000.pdf";
 const FILE_2 = "turnos/2026/11/223e4567-e89b-42d3-a456-426614174000.pdf";
@@ -122,9 +128,17 @@ function fakePorts(seed: Seed = {}) {
     findDay: async (id) => days.find((d) => d.id === id) ?? null,
     insertDay: async (input) => {
       calls.insertedDays.push(input);
-      return { id: 99, date: input.date, opensAt: input.opensAt, closesAt: input.closesAt };
+      return { id: 99, ...input };
     },
-    updateDayWindow: async (id, opensAt, closesAt) => void calls.windows.push({ id, opensAt, closesAt }),
+    insertDayIfAbsent: async (input) => {
+      if (days.some((d) => d.date === input.date)) return null;
+      calls.insertedDays.push(input);
+      const record: TurnDayRecord = { id: 100, date: input.date, opensAt: input.opensAt, closesAt: input.closesAt, dayWindowEnabled: input.dayWindowEnabled, earlyOpensAt: input.earlyOpensAt, earlyClosesAt: input.earlyClosesAt };
+      days.push(record);
+      return record;
+    },
+    findLatestDay: async () => [...days].sort((a, b) => b.date.localeCompare(a.date))[0] ?? null,
+    updateDayWindows: async (_id, windows) => void calls.windows.push(windows),
     findVehicle: async (id) => (id in vehicles ? { id, plate: `TRN-${String(id).padStart(3, "0")}`, ...vehicles[id] } : null),
     findExistingLocationIds: async (ids) => ids.filter((id) => locations.includes(id)),
     findExistingPointIds: async (ids) => ids.filter((id) => points.includes(id)),
@@ -161,12 +175,13 @@ function fakePorts(seed: Seed = {}) {
 const order = (writes: readonly StopWrite[]) => writes.map((w) => [w.id, w.position, w.status]);
 
 describe("createDay", () => {
-  const input = { date: "2026-11-28", opensAt: new Date("2026-11-28T12:00:00Z"), closesAt: new Date("2026-11-28T22:00:00Z") };
+  // Saturday 2026-11-28: its anticipada window is Friday.
+  const input = { date: "2026-11-28", windows: windowsFromHours("2026-11-28", DEFAULT_HOURS) };
 
   it("creates the jornada for an admin", async () => {
     const { ports, calls } = fakePorts();
     await createTurnCommands(ports, () => OPEN).createDay(admin, input);
-    expect(calls.insertedDays).toEqual([{ ...input, createdBy: "admin" }]);
+    expect(calls.insertedDays).toEqual([{ date: input.date, ...input.windows, createdBy: "admin" }]);
   });
   it("refuses an enturner", async () => {
     const { ports } = fakePorts();
@@ -176,35 +191,109 @@ describe("createDay", () => {
     const { ports } = fakePorts();
     await expect(createTurnCommands(ports, () => OPEN).createDay(admin, { ...input, date: "2026-11-27" })).rejects.toThrow(/Ya existe/);
   });
-  it("refuses an inverted window", async () => {
+  it("refuses an inverted window, either of the two", async () => {
     const { ports } = fakePorts();
-    await expect(
-      createTurnCommands(ports, () => OPEN).createDay(admin, { ...input, closesAt: input.opensAt }),
-    ).rejects.toBeInstanceOf(TurnError);
+    const commands = createTurnCommands(ports, () => OPEN);
+    await expect(commands.createDay(admin, { ...input, windows: { ...input.windows, closesAt: input.windows.opensAt } })).rejects.toBeInstanceOf(TurnError);
+    await expect(commands.createDay(admin, { ...input, windows: { ...input.windows, earlyClosesAt: input.windows.earlyOpensAt } })).rejects.toBeInstanceOf(TurnError);
+  });
+  it("refuses a Sunday: there are no jornadas on Sundays", async () => {
+    const { ports } = fakePorts();
+    await expect(createTurnCommands(ports, () => OPEN).createDay(admin, { date: "2026-11-29", windows: windowsFromHours("2026-11-29", DEFAULT_HOURS) })).rejects.toThrow(/domingo/);
   });
 });
 
-describe("updateWindow", () => {
-  const window = { opensAt: DAY.opensAt, closesAt: new Date("2026-11-27T23:30:00Z") };
+describe("updateWindows", () => {
+  const windows = { ...DAY, closesAt: new Date("2026-11-27T23:30:00Z") };
 
   it("lets an admin extend, even after the window closed", async () => {
     const { ports, calls } = fakePorts();
-    await createTurnCommands(ports, () => AFTER).updateWindow(admin, 1, window);
-    expect(calls.windows).toEqual([{ id: 1, ...window }]);
+    await createTurnCommands(ports, () => AFTER).updateWindows(admin, 1, windows);
+    expect(calls.windows).toEqual([windows]);
+  });
+  it("lets an admin switch the same-day window off", async () => {
+    const { ports, calls } = fakePorts();
+    await createTurnCommands(ports, () => OPEN).updateWindows(admin, 1, { ...windows, dayWindowEnabled: false });
+    expect(calls.windows).toEqual([{ ...windows, dayWindowEnabled: false }]);
   });
   it("refuses an enturner", async () => {
     const { ports } = fakePorts();
-    await expect(createTurnCommands(ports, () => OPEN).updateWindow(enturner, 1, window)).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(createTurnCommands(ports, () => OPEN).updateWindows(enturner, 1, windows)).rejects.toBeInstanceOf(ForbiddenError);
   });
-  it("refuses an inverted window", async () => {
+  it("refuses an inverted window, either of the two", async () => {
     const { ports } = fakePorts();
-    await expect(
-      createTurnCommands(ports, () => OPEN).updateWindow(admin, 1, { opensAt: window.closesAt, closesAt: window.opensAt }),
-    ).rejects.toBeInstanceOf(TurnError);
+    const commands = createTurnCommands(ports, () => OPEN);
+    await expect(commands.updateWindows(admin, 1, { ...windows, opensAt: windows.closesAt, closesAt: windows.opensAt })).rejects.toBeInstanceOf(TurnError);
+    await expect(commands.updateWindows(admin, 1, { ...windows, earlyOpensAt: windows.earlyClosesAt, earlyClosesAt: windows.earlyOpensAt })).rejects.toBeInstanceOf(TurnError);
   });
   it("fails on a jornada that does not exist", async () => {
     const { ports } = fakePorts();
-    await expect(createTurnCommands(ports, () => OPEN).updateWindow(admin, 42, window)).rejects.toBeInstanceOf(TurnError);
+    await expect(createTurnCommands(ports, () => OPEN).updateWindows(admin, 42, windows)).rejects.toBeInstanceOf(TurnError);
+  });
+});
+
+describe("closeWindowNow", () => {
+  it("closes the early window when it is the one open", async () => {
+    const { ports, calls } = fakePorts();
+    await createTurnCommands(ports, () => EARLY).closeWindowNow(admin, 1);
+    expect(calls.windows).toEqual([{ ...DAY, earlyClosesAt: EARLY }]);
+  });
+  it("closes the same-day window when it is the one open", async () => {
+    const { ports, calls } = fakePorts();
+    await createTurnCommands(ports, () => OPEN).closeWindowNow(admin, 1);
+    expect(calls.windows).toEqual([{ ...DAY, closesAt: OPEN }]);
+  });
+  it("refuses when nothing is open, and an enturner", async () => {
+    const { ports } = fakePorts();
+    await expect(createTurnCommands(ports, () => AFTER).closeWindowNow(admin, 1)).rejects.toBeInstanceOf(TurnError);
+    await expect(createTurnCommands(ports, () => OPEN).closeWindowNow(enturner, 1)).rejects.toBeInstanceOf(ForbiddenError);
+  });
+});
+
+describe("ensureNextDay", () => {
+  // Friday 2026-11-27 10:00 Bogotá: the next jornada is Saturday 11-28.
+  it("creates the next jornada copying the hours of the latest one", async () => {
+    const custom = { ...DAY, earlyOpensAt: new Date("2026-11-26T13:30:00Z"), earlyClosesAt: new Date("2026-11-26T21:00:00Z"), dayWindowEnabled: false };
+    const { ports, calls } = fakePorts({ days: [custom] });
+    const day = await createTurnCommands(ports, () => OPEN).ensureNextDay();
+    expect(day.date).toBe("2026-11-28");
+    expect(calls.insertedDays).toEqual([
+      {
+        date: "2026-11-28",
+        createdBy: null,
+        ...windowsFromHours("2026-11-28", { earlyOpensTime: "08:30", earlyClosesTime: "16:00", opensTime: "07:00", closesTime: "17:00", dayWindowEnabled: false }),
+      },
+    ]);
+  });
+  it("uses 07:00 - 17:00 the day before and 06:00 - 18:00 when there is no jornada at all", async () => {
+    const { ports, calls } = fakePorts({ days: [] });
+    await createTurnCommands(ports, () => OPEN).ensureNextDay();
+    expect(calls.insertedDays).toEqual([{ date: "2026-11-28", createdBy: null, ...windowsFromHours("2026-11-28", DEFAULT_HOURS) }]);
+  });
+  it("skips Sunday: on Saturday it creates Monday, whose anticipada window is on Saturday", async () => {
+    const SATURDAY = new Date("2026-11-28T15:00:00Z");
+    const { ports, calls } = fakePorts();
+    const day = await createTurnCommands(ports, () => SATURDAY).ensureNextDay();
+    expect(day.date).toBe("2026-11-30");
+    expect(day.earlyOpensAt.toISOString()).toBe("2026-11-28T12:00:00.000Z");
+    expect(calls.insertedDays).toHaveLength(1);
+  });
+  it("is idempotent: an existing jornada is reused and nothing is written", async () => {
+    const tomorrow = { ...DAY, id: 7, date: "2026-11-28" };
+    const { ports, calls } = fakePorts({ days: [DAY, tomorrow] });
+    expect(await createTurnCommands(ports, () => OPEN).ensureNextDay()).toEqual(tomorrow);
+    expect(calls.insertedDays).toEqual([]);
+  });
+  it("reuses the jornada another request created at the same time (insert conflict)", async () => {
+    const racing = { ...DAY, id: 8, date: "2026-11-28" };
+    const { ports } = fakePorts();
+    let reads = 0;
+    const racingPorts: TurnPorts = {
+      ...ports,
+      findDayByDate: async (date) => (date === "2026-11-28" ? (reads++ === 0 ? null : racing) : ports.findDayByDate(date)),
+      insertDayIfAbsent: async () => null,
+    };
+    expect(await createTurnCommands(racingPorts, () => OPEN).ensureNextDay()).toEqual(racing);
   });
 });
 
@@ -223,6 +312,7 @@ describe("enturn (create a request)", () => {
         neededAt: NEEDED,
         notes: null,
         createdBy: "e1",
+        origin: "del_dia",
         stops: [
           { position: 1, remissionNumber: "CEM-320", destination: "Finca La Esperanza", mapsUrl: null, weightTons: 4.2, filePath: FILE, clientLocationId: null, companyPointId: null },
         ],
@@ -305,6 +395,28 @@ describe("enturn (create a request)", () => {
         stops: [{ ...stopInput, filePath: "recibos/2026/11/123e4567-e89b-42d3-a456-426614174000.pdf" }],
       }),
     ).rejects.toBeInstanceOf(TurnError);
+  });
+  it("stores the origin of the window it was made in: anticipada in the early window, del_dia in the same-day one", async () => {
+    const { ports, calls } = fakePorts();
+    await createTurnCommands(ports, () => EARLY).enturn(enturner, input);
+    await createTurnCommands(ports, () => OPEN).enturn(enturner, input);
+    expect(calls.inserted.map((i) => i.origin)).toEqual(["anticipada", "del_dia"]);
+  });
+  it("gives an admin the origin by the date: anticipada before the jornada's day in Bogotá, del_dia from it", async () => {
+    const { ports, calls } = fakePorts();
+    await createTurnCommands(ports, () => new Date("2026-11-26T23:00:00Z")).enturn(admin, input);
+    await createTurnCommands(ports, () => new Date("2026-11-27T05:00:00Z")).enturn(admin, input);
+    await createTurnCommands(ports, () => AFTER).enturn(admin, input);
+    expect(calls.inserted.map((i) => i.origin)).toEqual(["anticipada", "del_dia", "del_dia"]);
+  });
+  it("refuses an enturner on a jornada whose open window is not its own: the same-day one switched off", async () => {
+    const { ports } = fakePorts({ days: [{ ...DAY, dayWindowEnabled: false }] });
+    await expect(createTurnCommands(ports, () => OPEN).enturn(enturner, input)).rejects.toThrow("La jornada ya está cerrada.");
+  });
+  it("lets an enturner edit and cancel her own pendiente request from the early window too", async () => {
+    const { ports, calls } = fakePorts({ turns: [turn({ id: 1 })] });
+    await createTurnCommands(ports, () => EARLY).cancel(enturner, 1);
+    expect(calls.transitions).toHaveLength(1);
   });
   it("refuses an enturner outside the window", async () => {
     for (const now of [BEFORE, AFTER]) {

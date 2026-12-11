@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { closeWindowNowAction } from "../application/turn-actions";
 import type { TurnBoard } from "../domain/turn-board";
 import { isMultiDay, type TurnRange } from "../domain/turn-range";
-import { formatBogotaTime } from "../domain/turn-window";
+import { hoursOf, type JornadaHours } from "../domain/jornada-hours";
 import { RangePicker } from "./range-picker";
 import { TurnSheet } from "./turn-sheet";
 import { BTN } from "./turn-styles";
@@ -24,13 +24,15 @@ export function JornadaBar({
   range,
   today,
   board,
-  defaultTimes,
+  now,
+  defaultHours,
   action,
 }: {
   range: TurnRange;
   today: string;
   board: TurnBoard;
-  defaultTimes: { opensTime: string; closesTime: string };
+  now: Date;
+  defaultHours: JornadaHours;
   action?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -44,7 +46,7 @@ export function JornadaBar({
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-2xl border bg-card p-3">
       <RangePicker range={range} today={today} />
-      <JornadaStatus status={status} day={day} dayLabel={dayLabel} className="border-l pl-4" />
+      <JornadaStatus day={day} now={now} dayLabel={dayLabel} className="border-l pl-4" />
       <Button variant="outline" className={BTN} onClick={() => setOpen(true)}>
         <Clock aria-hidden />
         {day ? "Horario" : "Crear jornada"}
@@ -56,13 +58,13 @@ export function JornadaBar({
         onOpenChange={setOpen}
         variant="dialog"
         title={day ? (multiDay ? "Horario de la jornada de hoy" : "Horario de la jornada") : multiDay ? "Crear la jornada de hoy" : "Crear jornada"}
-        description={day ? undefined : "Define el horario en el que las enturnadoras pueden hacer solicitudes."}
+        description={day ? "Cada jornada tiene una ventana anticipada (el día hábil anterior) y una del día; la del día se puede desactivar." : "Define el horario en el que las enturnadoras pueden hacer solicitudes."}
       >
         <div className="space-y-4">
           {day ? (
-            <WindowForm key={`${day.opensAt.getTime()}-${day.closesAt.getTime()}`} date={day.date} dayId={day.id} opensTime={formatBogotaTime(day.opensAt)} closesTime={formatBogotaTime(day.closesAt)} onCancel={close} />
+            <WindowForm key={[day.opensAt, day.closesAt, day.earlyOpensAt, day.earlyClosesAt].map((d) => d.getTime()).join("-") + String(day.dayWindowEnabled)} date={day.date} dayId={day.id} hours={hoursOf(day)} onCancel={close} />
           ) : (
-            <WindowForm date={date} opensTime={defaultTimes.opensTime} closesTime={defaultTimes.closesTime} onCancel={close} />
+            <WindowForm date={date} hours={defaultHours} onCancel={close} />
           )}
           {day && status === "open" && (
             <div className="border-t pt-4">

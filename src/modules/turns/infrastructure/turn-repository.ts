@@ -9,6 +9,7 @@ import { pointLabel } from "../domain/company-point";
 import { distinctAddresses } from "../domain/remission";
 import type { TurnDayRow, TurnRow } from "../domain/turn-board";
 import { TurnError } from "../domain/turn-error";
+import type { WindowOrigin } from "../domain/turn-rules";
 import type { TurnStatus } from "../domain/turn-status";
 import { summarizeStops, type StopRow, type StopStatus } from "../domain/turn-stops";
 
@@ -27,13 +28,22 @@ const HISTORY_LIMIT = 600;
 /** How many recent requests are read for the address suggestions. */
 const ADDRESS_SCAN_LIMIT = 1500;
 
-const dayColumns = { id: turnDays.id, date: turnDays.date, opensAt: turnDays.opensAt, closesAt: turnDays.closesAt };
+const dayColumns = {
+  id: turnDays.id,
+  date: turnDays.date,
+  opensAt: turnDays.opensAt,
+  closesAt: turnDays.closesAt,
+  earlyOpensAt: turnDays.earlyOpensAt,
+  earlyClosesAt: turnDays.earlyClosesAt,
+  dayWindowEnabled: turnDays.dayWindowEnabled,
+};
 
 const turnRecordColumns = {
   id: turns.id,
   turnDayId: turns.turnDayId,
   status: turns.status,
   vehicleId: turns.vehicleId,
+  origin: turns.origin,
   product: turns.product,
   legacyRemissionNumber: turns.remissionNumber,
   legacyDestination: turns.destination,
@@ -295,13 +305,34 @@ export const turnRepository: TurnPorts = {
     return row ?? null;
   },
 
+  async findLatestDay() {
+    const [row] = await db.select(dayColumns).from(turnDays).orderBy(desc(turnDays.date)).limit(1);
+    return row ?? null;
+  },
+
   async insertDay(input) {
     const [row] = await db.insert(turnDays).values(input).returning(dayColumns);
     return row;
   },
 
-  async updateDayWindow(id, opensAt, closesAt) {
-    await db.update(turnDays).set({ opensAt, closesAt, updatedAt: new Date() }).where(eq(turnDays.id, id));
+  async insertDayIfAbsent(input) {
+    // The unique date makes a concurrent insert of the same day a no-op: the loser gets no row back.
+    const [row] = await db.insert(turnDays).values(input).onConflictDoNothing({ target: turnDays.date }).returning(dayColumns);
+    return row ?? null;
+  },
+
+  async updateDayWindows(id, windows) {
+    await db
+      .update(turnDays)
+      .set({
+        opensAt: windows.opensAt,
+        closesAt: windows.closesAt,
+        earlyOpensAt: windows.earlyOpensAt,
+        earlyClosesAt: windows.earlyClosesAt,
+        dayWindowEnabled: windows.dayWindowEnabled,
+        updatedAt: new Date(),
+      })
+      .where(eq(turnDays.id, id));
   },
 
   async findVehicle(id) {
@@ -375,7 +406,7 @@ export const turnRepository: TurnPorts = {
     await db.transaction(async (tx) => {
       const [created] = await tx
         .insert(turns)
-        .values({ turnDayId: input.turnDayId, neededAt: input.neededAt, notes: input.notes, createdBy: input.createdBy })
+        .values({ turnDayId: input.turnDayId, neededAt: input.neededAt, notes: input.notes, createdBy: input.createdBy, origin: input.origin })
         .returning({ id: turns.id });
       await tx.insert(turnStops).values(input.stops.map((stop) => ({ turnId: created.id, ...stop })));
     });
@@ -517,6 +548,8 @@ export async function loadTurnRowsByDay(turnDayIds: readonly number[]): Promise<
       notFulfilledReason: row.notFulfilledReason,
       notes: row.notes,
       hasFile,
+      // The column is plain text guarded by a check constraint: it only ever holds a known origin.
+      origin: row.origin as WindowOrigin,
       createdBy: row.createdBy,
       createdByName: row.createdByName,
       createdAt: row.createdAt,
@@ -556,12 +589,16 @@ export async function loadKnownAddresses(): Promise<string[]> {
   return distinctAddresses(rows.flatMap((r) => r.destination ?? []));
 }
 
-/** The opening and closing instants of the latest jornada: the next one starts from the same hours. */
-export async function loadLatestWindow(): Promise<{ opensAt: Date; closesAt: Date } | null> {
+/** The latest jornada (by date), whose hours the next one copies. */
+export async function loadLatestDay(): Promise<TurnDayRow | null> {
+  return turnRepository.findLatestDay();
+}
+
+/** How many live requests of a jornada were made in the anticipada window. */
+export async function countAnticipadas(turnDayId: number): Promise<number> {
   const [row] = await db
-    .select({ opensAt: turnDays.opensAt, closesAt: turnDays.closesAt })
-    .from(turnDays)
-    .orderBy(desc(turnDays.date))
-    .limit(1);
-  return row ?? null;
+    .select({ count: sql<number>`count(*)`.mapWith(Number) })
+    .from(turns)
+    .where(and(eq(turns.turnDayId, turnDayId), eq(turns.origin, "anticipada"), activeTurn));
+  return row?.count ?? 0;
 }

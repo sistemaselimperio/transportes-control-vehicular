@@ -3,7 +3,16 @@ import { buildTurnBoard, type TurnDayRow, type TurnRow } from "./turn-board";
 import type { TurnActor } from "./turn-rules";
 import type { TurnStatus } from "./turn-status";
 
-const day: TurnDayRow = { id: 1, date: "2026-11-27", opensAt: new Date("2026-11-27T12:00:00Z"), closesAt: new Date("2026-11-27T22:00:00Z") };
+const day: TurnDayRow = {
+  id: 1,
+  date: "2026-11-27",
+  opensAt: new Date("2026-11-27T12:00:00Z"),
+  closesAt: new Date("2026-11-27T22:00:00Z"),
+  dayWindowEnabled: true,
+  earlyOpensAt: new Date("2026-11-26T12:00:00Z"),
+  earlyClosesAt: new Date("2026-11-26T22:00:00Z"),
+};
+const EARLY_OPEN = new Date("2026-11-26T15:00:00Z");
 const OPEN = new Date("2026-11-27T15:00:00Z");
 const CLOSED = new Date("2026-11-27T23:00:00Z");
 
@@ -26,6 +35,7 @@ const turn = (id: number, createdBy: string, over: Partial<TurnRow> = {}): TurnR
   notFulfilledReason: null,
   notes: null,
   hasFile: true,
+  origin: "del_dia",
   createdBy,
   createdByName: createdBy,
   createdAt: new Date("2026-11-27T12:30:00Z"),
@@ -42,6 +52,20 @@ const board = (actor: TurnActor, turns: TurnRow[], now = OPEN, history: Paramete
   buildTurnBoard({ actor, day, turns, now, history });
 
 describe("buildTurnBoard", () => {
+  it("is open and lets an enturner work on her own request while only the early window is open", () => {
+    const b = board(enturner, [turn(1, "e1", { origin: "anticipada" })], EARLY_OPEN);
+    expect(b.status).toBe("open");
+    expect(b.canEnturn).toBe(true);
+    expect(b.turns[0]).toMatchObject({ origin: "anticipada", canEdit: true, canCancel: true });
+  });
+
+  it("is closed for an enturner once the early window is over and the same-day one is switched off", () => {
+    const b = buildTurnBoard({ actor: enturner, day: { ...day, dayWindowEnabled: false }, turns: [turn(1, "e1")], now: OPEN, history: [] });
+    expect(b.status).toBe("closed");
+    expect(b.canEnturn).toBe(false);
+    expect(b.turns[0].canEdit).toBe(false);
+  });
+
   it("lets an enturner edit and cancel only her own pending requests while open", () => {
     const b = board(enturner, [turn(1, "e1"), turn(2, "e2"), assigned(3, "e1")]);
     expect(b.status).toBe("open");

@@ -14,6 +14,7 @@ export default async function Page({
   // Reading the day also opts the page into request time, so `now` below is the real clock.
   const today = await currentDay();
   const range = resolveTurnRange(params, today);
-  const { board, turns, vehicles, addresses, requiresClientLocation, requiresCompanyPoint, canManagePoints, clients, points, defaultTimes } = await getTurnPage(range, today, new Date());
-  return <TurnsView range={range} today={today} board={board} turns={turns} vehicles={vehicles} addresses={addresses} requiresClientLocation={requiresClientLocation} requiresCompanyPoint={requiresCompanyPoint} canManagePoints={canManagePoints} clients={clients} points={points} defaultTimes={defaultTimes} />;
+  const now = new Date();
+  const { board, turns, vehicles, addresses, requiresClientLocation, requiresCompanyPoint, canManagePoints, clients, points, defaultHours, enturnOptions, defaultEnturnDayId, tomorrow } = await getTurnPage(range, today, now);
+  return <TurnsView range={range} today={today} now={now} board={board} turns={turns} vehicles={vehicles} addresses={addresses} requiresClientLocation={requiresClientLocation} requiresCompanyPoint={requiresCompanyPoint} canManagePoints={canManagePoints} clients={clients} points={points} defaultHours={defaultHours} enturnOptions={enturnOptions} defaultEnturnDayId={defaultEnturnDayId} tomorrow={tomorrow} />;
 }

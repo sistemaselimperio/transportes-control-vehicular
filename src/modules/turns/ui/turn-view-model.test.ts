@@ -26,6 +26,11 @@ import {
   cityOf,
   rangeLabel,
   jornadaSummary,
+  originLabel,
+  originCounts,
+  originSummaryText,
+  enturnOptionLabel,
+  tomorrowStripText,
   filterByWeight,
   parseTonsBound,
 } from "./turn-view-model";
@@ -398,17 +403,94 @@ describe("rangeLabel", () => {
 });
 
 describe("jornadaSummary", () => {
-  // 06:00 and 18:00 in Bogotá (UTC-5).
-  const window = { opensAt: new Date("2026-11-27T11:00:00Z"), closesAt: new Date("2026-11-27T23:00:00Z") };
+  // Same day 06:00 - 18:00 Bogotá (UTC-5) on 2026-11-27; the anticipada window is the evening before, 07:00 - 17:00.
+  const windows = {
+    opensAt: new Date("2026-11-27T11:00:00Z"),
+    closesAt: new Date("2026-11-27T23:00:00Z"),
+    dayWindowEnabled: true,
+    earlyOpensAt: new Date("2026-11-26T12:00:00Z"),
+    earlyClosesAt: new Date("2026-11-26T22:00:00Z"),
+  };
+  const EARLY_OPEN = new Date("2026-11-26T15:00:00Z");
+  const BETWEEN = new Date("2026-11-27T04:00:00Z");
+  const DAY_OPEN = new Date("2026-11-27T15:00:00Z");
+  const AFTER = new Date("2026-11-28T01:00:00Z");
 
-  it("names the state and, under it, the day and its hours", () => {
-    expect(jornadaSummary("open", window, "Hoy")).toEqual({ tone: "open", title: "Abierta", detail: "Hoy · 06:00 – 18:00" });
-    expect(jornadaSummary("closed", window, "Hoy")).toEqual({ tone: "closed", title: "Cerrada", detail: "Hoy · 06:00 – 18:00" });
-    expect(jornadaSummary("pending", window, "2 dic")).toEqual({ tone: "pending", title: "Por abrir", detail: "2 dic · abre a las 06:00" });
+  it("says the anticipada window is open, until when", () => {
+    expect(jornadaSummary(windows, EARLY_OPEN, "Mañana")).toEqual({
+      tone: "open",
+      title: "Abierta",
+      detail: "Mañana",
+      lines: ["Anticipada abierta hasta 17:00", "Del día: abre a las 06:00"],
+    });
+  });
+
+  it("says the same-day window is open, until when", () => {
+    expect(jornadaSummary(windows, DAY_OPEN, "Hoy")).toEqual({
+      tone: "open",
+      title: "Abierta",
+      detail: "Hoy",
+      lines: ["Anticipada: cerrada (07:00 – 17:00)", "Del día abierta hasta 18:00"],
+    });
+  });
+
+  it("waits for the next window between the two", () => {
+    expect(jornadaSummary(windows, BETWEEN, "Hoy")).toMatchObject({ tone: "pending", title: "Por abrir" });
+  });
+
+  it("is closed once both are over", () => {
+    expect(jornadaSummary(windows, AFTER, "Hoy")).toEqual({
+      tone: "closed",
+      title: "Cerrada",
+      detail: "Hoy",
+      lines: ["Anticipada: cerrada (07:00 – 17:00)", "Del día: cerrada (06:00 – 18:00)"],
+    });
+  });
+
+  it("says the same-day window is off", () => {
+    expect(jornadaSummary({ ...windows, dayWindowEnabled: false }, EARLY_OPEN, "Mañana").lines).toEqual(["Anticipada abierta hasta 17:00", "Del día: desactivada"]);
+    expect(jornadaSummary({ ...windows, dayWindowEnabled: false }, DAY_OPEN, "Hoy")).toMatchObject({ tone: "closed", title: "Cerrada" });
   });
 
   it("says there is no schedule yet when there is no jornada", () => {
-    expect(jornadaSummary(null, null, "Hoy")).toEqual({ tone: "none", title: "Sin jornada", detail: "Hoy · sin horario definido" });
+    expect(jornadaSummary(null, DAY_OPEN, "Hoy")).toEqual({ tone: "none", title: "Sin jornada", detail: "Hoy · sin horario definido", lines: [] });
+  });
+});
+
+describe("originLabel / originCounts", () => {
+  it("names the two origins", () => {
+    expect(originLabel("anticipada")).toBe("Anticipada");
+    expect(originLabel("del_dia")).toBe("Del día");
+  });
+
+  it("counts the requests of each origin", () => {
+    const turns = [{ origin: "anticipada" as const }, { origin: "del_dia" as const }, { origin: "anticipada" as const }];
+    expect(originCounts(turns)).toEqual({ anticipada: 2, del_dia: 1 });
+    expect(originSummaryText(originCounts(turns))).toBe("2 anticipadas / 1 del día");
+    expect(originSummaryText(originCounts([{ origin: "anticipada" as const }]))).toBe("1 anticipada / 0 del día");
+  });
+});
+
+describe("enturnOptionLabel", () => {
+  const TODAY = "2026-12-11";
+  it("calls the next day Mañana and today Hoy", () => {
+    expect(enturnOptionLabel({ date: "2026-12-12", kind: "next", origin: "anticipada" }, TODAY)).toBe("Mañana (anticipado)");
+    expect(enturnOptionLabel({ date: TODAY, kind: "today", origin: "del_dia" }, TODAY)).toBe("Hoy");
+  });
+  it("names the weekday when the next jornada is not tomorrow (Saturday to Monday)", () => {
+    expect(enturnOptionLabel({ date: "2026-12-14", kind: "next", origin: "anticipada" }, "2026-12-12")).toBe("Lunes 14 dic (anticipado)");
+  });
+  it("shows the date of any other jornada", () => {
+    expect(enturnOptionLabel({ date: "2026-12-09", kind: "other", origin: "del_dia" }, TODAY)).toBe("Miércoles 9 dic");
+  });
+});
+
+describe("tomorrowStripText", () => {
+  it("reads the count of the next jornada's anticipadas", () => {
+    expect(tomorrowStripText({ date: "2026-12-12", count: 3 }, "2026-12-11")).toBe("Mañana: 3 anticipadas");
+    expect(tomorrowStripText({ date: "2026-12-12", count: 1 }, "2026-12-11")).toBe("Mañana: 1 anticipada");
+    expect(tomorrowStripText({ date: "2026-12-12", count: 0 }, "2026-12-11")).toBe("Mañana: sin anticipadas");
+    expect(tomorrowStripText({ date: "2026-12-14", count: 2 }, "2026-12-12")).toBe("Lunes 14 dic: 2 anticipadas");
   });
 });
 

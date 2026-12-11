@@ -15,7 +15,7 @@ import { EditTurnForm } from "./edit-turn-form";
 import { NotFulfilledForm } from "./not-fulfilled-form";
 import type { CatalogClient } from "./stop-draft";
 import { StopsList } from "./stops-list";
-import { PlateOrDash, remissionText, WeightText, WhoText } from "./turn-cells";
+import { OriginBadge, PlateOrDash, remissionText, WeightText, WhoText } from "./turn-cells";
 import { TurnStatusBadge } from "./turn-status-badge";
 import { BTN } from "./turn-styles";
 import { useTurnAction } from "./use-turn-action";
@@ -69,6 +69,7 @@ export function TurnDetailPanel({
     <div className="space-y-4">
       <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
         <Fact label="Estado"><TurnStatusBadge status={turn.status} /></Fact>
+        <Fact label="Ventana"><OriginBadge origin={turn.origin} /></Fact>
         <Fact label="Peso total"><WeightText turn={turn} /></Fact>
         <Fact label="Carro">
           <PlateOrDash turn={turn} />

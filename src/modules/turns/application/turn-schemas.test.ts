@@ -13,19 +13,31 @@ import {
 const FILE = "turnos/2026/11/123e4567-e89b-42d3-a456-426614174000.pdf";
 
 describe("windowTimesSchema", () => {
-  it("accepts HH:mm times", () => {
-    expect(windowTimesSchema.parse({ opensTime: "06:00", closesTime: "18:30" })).toEqual({ opensTime: "06:00", closesTime: "18:30" });
+  const times = { earlyOpensTime: "07:00", earlyClosesTime: "17:00", opensTime: "06:00", closesTime: "18:30" };
+
+  it("accepts HH:mm times of both windows and reads the switch of the same-day one", () => {
+    expect(windowTimesSchema.parse({ ...times, dayWindowEnabled: "true" })).toEqual({ ...times, dayWindowEnabled: true });
+    expect(windowTimesSchema.parse({ ...times, dayWindowEnabled: "false" })).toEqual({ ...times, dayWindowEnabled: false });
   });
-  it("rejects a malformed time", () => {
-    expect(windowTimesSchema.safeParse({ opensTime: "6am", closesTime: "18:30" }).success).toBe(false);
-    expect(windowTimesSchema.safeParse({ opensTime: "06:00", closesTime: "" }).success).toBe(false);
+  it("keeps the same-day window on when the switch is not sent", () => {
+    expect(windowTimesSchema.parse(times).dayWindowEnabled).toBe(true);
+  });
+  it("rejects a malformed time in either window", () => {
+    expect(windowTimesSchema.safeParse({ ...times, opensTime: "6am" }).success).toBe(false);
+    expect(windowTimesSchema.safeParse({ ...times, closesTime: "" }).success).toBe(false);
+    expect(windowTimesSchema.safeParse({ ...times, earlyOpensTime: "25:00" }).success).toBe(false);
+    expect(windowTimesSchema.safeParse({ ...times, earlyClosesTime: "" }).success).toBe(false);
+  });
+  it("rejects a switch that is neither true nor false", () => {
+    expect(windowTimesSchema.safeParse({ ...times, dayWindowEnabled: "maybe" }).success).toBe(false);
   });
 });
 
 describe("createDaySchema", () => {
+  const times = { earlyOpensTime: "07:00", earlyClosesTime: "17:00", opensTime: "06:00", closesTime: "18:00" };
   it("requires a valid date", () => {
-    expect(createDaySchema.safeParse({ date: "2026-13-40", opensTime: "06:00", closesTime: "18:00" }).success).toBe(false);
-    expect(createDaySchema.parse({ date: "2026-11-27", opensTime: "06:00", closesTime: "18:00" }).date).toBe("2026-11-27");
+    expect(createDaySchema.safeParse({ date: "2026-13-40", ...times }).success).toBe(false);
+    expect(createDaySchema.parse({ date: "2026-11-27", ...times }).date).toBe("2026-11-27");
   });
 });
 

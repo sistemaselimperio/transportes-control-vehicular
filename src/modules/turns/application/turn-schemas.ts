@@ -31,10 +31,19 @@ const optionalTimeField = (label: string) =>
     .refine((v) => v === "" || isTimeOfDay(v), `${label}: ingresa una hora válida.`)
     .transform((v) => (v === "" ? null : v));
 
-/** The opening and closing wall-clock times (Bogotá) of a jornada. */
+/**
+ * The wall-clock times (Bogotá) of both windows of a jornada: the anticipada one (previous working day) and the
+ * del día one, which `dayWindowEnabled` ("true" / "false", true when not sent) switches on or off.
+ */
 export const windowTimesSchema = z.object({
+  earlyOpensTime: timeField("La apertura anticipada"),
+  earlyClosesTime: timeField("El cierre anticipado"),
   opensTime: timeField("La hora de apertura"),
   closesTime: timeField("La hora de cierre"),
+  dayWindowEnabled: z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((v) => v === "true"),
 });
 
 export const createDaySchema = windowTimesSchema.extend({

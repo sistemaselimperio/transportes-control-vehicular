@@ -13,7 +13,7 @@ import { TurnEmpty } from "./turn-empty";
 import { TurnSheet } from "./turn-sheet";
 import { TurnTable } from "./turn-table";
 import { BTN } from "./turn-styles";
-import { DEFAULT_TURN_FILTER, filterTurns, nextAction, nextActionLabel, TURN_FILTERS, type NextAction, type TurnFilter } from "./turn-view-model";
+import { DEFAULT_TURN_FILTER, filterTurns, nextAction, nextActionLabel, originCounts, originSummaryText, TURN_FILTERS, type NextAction, type TurnFilter } from "./turn-view-model";
 import { remissionText } from "./turn-cells";
 
 const ICONS = { assign: Truck, depart: Route, arrive: Flag } as const;
@@ -57,6 +57,10 @@ export function AdminTurnBoard({
   return (
     <section aria-label="Solicitudes" className="space-y-3">
       <StatusCounters turns={turns} value={filter} onChange={setFilter} />
+      <p className="text-sm text-muted-foreground">
+        <span className="sr-only">Solicitudes por ventana: </span>
+        {originSummaryText(originCounts(allTurns))}
+      </p>
       {visible.length === 0 ? (
         <TurnEmpty
           title={`No hay solicitudes ${filterLabel}`}

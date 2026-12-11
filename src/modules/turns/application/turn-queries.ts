@@ -6,17 +6,21 @@ import { requireTurns } from "@/lib/session";
 import { loadClientCatalog, type ClientCatalogEntry } from "@/modules/clients/infrastructure/client-repository";
 import type { IsoDate } from "@/modules/shared/domain/dates";
 import type { CompanyPointRow } from "../domain/company-point";
-import { buildTurnBoard, type TurnBoard, type TurnView } from "../domain/turn-board";
+import { enturnOptions, type EnturnOption } from "../domain/enturn-options";
+import { hoursOf, type JornadaHours } from "../domain/jornada-hours";
+import { nextWorkingDay } from "../domain/turn-calendar";
+import { buildTurnBoard, type TurnBoard, type TurnDayRow, type TurnView } from "../domain/turn-board";
 import { isMultiDay, type TurnRange } from "../domain/turn-range";
-import { formatBogotaTime } from "../domain/turn-window";
 import { loadCompanyPointRows } from "../infrastructure/company-point-repository";
 import { turnActorOf } from "./turn-actor";
+import { createTurnCommands } from "./turn-commands";
 import {
+  countAnticipadas,
   loadAssignableVehicles,
   loadDayByDate,
   loadDaysBetween,
   loadKnownAddresses,
-  loadLatestWindow,
+  loadLatestDay,
   loadTurnRowsByDay,
   turnRepository,
   type AssignableVehicle,
@@ -41,8 +45,14 @@ export interface TurnPageData {
   canManagePoints: boolean;
   /** The company points for the stop pickers; empty for whoever never edits such stops. */
   points: CompanyPointRow[];
-  /** "HH:mm" the create form starts from: the hours of the latest jornada. */
-  defaultTimes: { opensTime: string; closesTime: string };
+  /** The hours the create form starts from: the latest jornada's (or the defaults). */
+  defaultHours: JornadaHours;
+  /** The jornadas the user may enturn on right now ("¿Para cuándo?"), the next one first; empty when none is open for her. */
+  enturnOptions: EnturnOption[];
+  /** The option the selector starts on; null when there is none. */
+  defaultEnturnDayId: number | null;
+  /** The next jornada with how many anticipadas it already has; null when it does not exist. */
+  tomorrow: { date: string; dayId: number; count: number } | null;
 }
 
 /** The points are optional for most of the page: if the other app's table cannot be read, the rest of the page still loads. */
@@ -55,7 +65,14 @@ async function loadPointsOrNone(): Promise<CompanyPointRow[]> {
   }
 }
 
-const FALLBACK_TIMES = { opensTime: "06:00", closesTime: "18:00" };
+/** Tomorrow's jornada is created on demand: if that fails the page still loads with what exists. */
+async function ensureTomorrowOrNone(now: Date): Promise<void> {
+  try {
+    await createTurnCommands(turnRepository, () => now).ensureNextDay();
+  } catch (e) {
+    console.error("the next jornada could not be created", e);
+  }
+}
 
 /** The day the controls act on: the chosen one, or today when several days are shown. */
 export function controlDate(range: TurnRange, today: IsoDate): IsoDate {
@@ -66,11 +83,15 @@ export function controlDate(range: TurnRange, today: IsoDate): IsoDate {
 export async function getTurnPage(range: TurnRange, today: IsoDate, now: Date): Promise<TurnPageData> {
   const session = await requireTurns();
   const actor = turnActorOf(session);
-  const [controlDay, days, vehicles, latest, addresses, history, clients, points] = await Promise.all([
-    loadDayByDate(controlDate(range, today)),
+  // Tomorrow's jornada is created the first time anybody opens the page that day (idempotent, no cron).
+  await ensureTomorrowOrNone(now);
+  const controlDateValue = controlDate(range, today);
+  const nextDate = nextWorkingDay(today);
+  const [controlDay, days, vehicles, latest, addresses, history, clients, points, todayDay, nextDay] = await Promise.all([
+    loadDayByDate(controlDateValue),
     loadDaysBetween(range.from, range.to),
     actor.canAdmin ? loadAssignableVehicles() : Promise.resolve([]),
-    loadLatestWindow(),
+    loadLatestDay(),
     loadKnownAddresses(),
     // Only the admin sees the duration estimates, but the board needs them for every row it builds.
     actor.canAdmin ? turnRepository.listFulfilledTrips() : Promise.resolve([]),
@@ -78,11 +99,15 @@ export async function getTurnPage(range: TurnRange, today: IsoDate, now: Date): 
     actor.requiresClientLocation || actor.canAdmin ? loadClientCatalog() : Promise.resolve([]),
     // Same for the points: the admin edits the requests of the users that must pick one.
     actor.requiresCompanyPoint || actor.canAdmin ? loadPointsOrNone() : Promise.resolve([]),
+    loadDayByDate(today),
+    loadDayByDate(nextDate),
   ]);
   const rowsByDay = await loadTurnRowsByDay(days.map((d) => d.id));
   // Each day builds its own board, so the permissions of a row follow the window of its own jornada.
   const turns = days.flatMap((day) => buildTurnBoard({ actor, day, turns: rowsByDay.get(day.id) ?? [], now, history }).turns);
   const controlTurns = controlDay ? (rowsByDay.get(controlDay.id) ?? []) : [];
+  const candidates = [todayDay, nextDay, controlDay].filter((d): d is TurnDayRow => d !== null);
+  const { options, defaultDayId } = enturnOptions({ actor, days: candidates, today, now, controlDate: controlDateValue });
   return {
     board: buildTurnBoard({ actor, day: controlDay, turns: controlTurns, now, history }),
     turns,
@@ -93,8 +118,9 @@ export async function getTurnPage(range: TurnRange, today: IsoDate, now: Date): 
     canManagePoints: actor.canAdmin || actor.requiresCompanyPoint,
     points,
     clients,
-    defaultTimes: latest
-      ? { opensTime: formatBogotaTime(latest.opensAt), closesTime: formatBogotaTime(latest.closesAt) }
-      : FALLBACK_TIMES,
+    defaultHours: hoursOf(latest),
+    enturnOptions: options,
+    defaultEnturnDayId: defaultDayId,
+    tomorrow: nextDay ? { date: nextDay.date, dayId: nextDay.id, count: await countAnticipadas(nextDay.id) } : null,
   };
 }

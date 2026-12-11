@@ -1144,7 +1144,11 @@ export const coteroReceipts = transportes.table(
 
 /* ------------------- Enturnamientos (vehicle turn queue) ------------------- */
 
-/** One jornada per calendar day: the window (Bogotá instants) in which enturnadoras may enturn. */
+/**
+ * One jornada per calendar day (Monday to Saturday) with two windows (Bogotá instants) in which enturnadoras may
+ * enturn: the "anticipada" one (`early_*`, on the previous working day) and the "del día" one (`opens_at` /
+ * `closes_at`, on its own date), which can be switched off.
+ */
 export const turnDays = transportes.table(
   "turn_days",
   {
@@ -1153,11 +1157,20 @@ export const turnDays = transportes.table(
     date: date({ mode: "string" }).notNull(),
     opensAt: timestamp("opens_at", { withTimezone: true }).notNull(),
     closesAt: timestamp("closes_at", { withTimezone: true }).notNull(),
+    /** The anticipada window: opens and closes on the previous working day. */
+    earlyOpensAt: timestamp("early_opens_at", { withTimezone: true }).notNull(),
+    earlyClosesAt: timestamp("early_closes_at", { withTimezone: true }).notNull(),
+    /** When false the same-day window (`opens_at` / `closes_at`) never opens. */
+    dayWindowEnabled: boolean("day_window_enabled").notNull().default(true),
     createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("turn_days_date_uq").on(t.date), check("turn_days_window_valid", sql`${t.opensAt} < ${t.closesAt}`)],
+  (t) => [
+    uniqueIndex("turn_days_date_uq").on(t.date),
+    check("turn_days_window_valid", sql`${t.opensAt} < ${t.closesAt}`),
+    check("turn_days_early_window_valid", sql`${t.earlyOpensAt} < ${t.earlyClosesAt}`),
+  ],
 );
 
 /**
@@ -1179,6 +1192,8 @@ export const turns = transportes.table(
       .references(() => turnDays.id, { onDelete: "cascade" }),
     /** pendiente, asignado, en_camino, cumplido, no_cumplido or cancelado. */
     status: text().notNull().default("pendiente"),
+    /** The window the request was made in: "anticipada" (the day before) or "del_dia". */
+    origin: text().notNull().default("del_dia"),
     /** Set when an admin assigns a vehicle; kept after the trip ends (history). */
     vehicleId: integer("vehicle_id").references(() => vehicles.id, { onDelete: "cascade" }),
     /** Old requests only: the free-text product the form used to ask for. */
@@ -1208,6 +1223,7 @@ export const turns = transportes.table(
   (t) => [
     index("turns_day_idx").on(t.turnDayId),
     index("turns_vehicle_status_idx").on(t.vehicleId, t.status),
+    check("turns_origin_valid", sql`${t.origin} in ('anticipada', 'del_dia')`),
     check("turns_status_valid", sql`${t.status} in ('pendiente', 'asignado', 'en_camino', 'cumplido', 'no_cumplido', 'cancelado')`),
     check("turns_weight_positive", sql`${t.weightTons} is null or ${t.weightTons} > 0`),
     check("turns_estimated_duration_positive", sql`${t.estimatedDurationMinutes} is null or ${t.estimatedDurationMinutes} > 0`),

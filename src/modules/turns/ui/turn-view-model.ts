@@ -1,10 +1,10 @@
 /** Pure view logic of the enturnamientos screen: labels, tones, counts and filters. No React here. */
-import { formatShortDate } from "@/modules/shared/domain/dates";
+import { daysBetween, formatShortDate, type IsoDate } from "@/modules/shared/domain/dates";
 import { formatCapacityTons } from "@/modules/vehicles/domain/capacity";
 import type { VehicleOption } from "../domain/assignment-suggestions";
 import { STATUS_LABELS, TURN_STATUSES, type TurnStatus } from "../domain/turn-status";
 import { kgToTons, normalizeAddress, parseWeightKg } from "../domain/remission";
-import type { WindowStatus } from "../domain/turn-rules";
+import { dayWindowOf, earlyWindowOf, jornadaStatus, windowStatus, type JornadaWindows, type WindowOrigin, type WindowStatus } from "../domain/turn-rules";
 import { activeStops, stopPlaceText, type StopRow } from "../domain/turn-stops";
 import { townIn } from "../domain/town";
 import { formatBogotaTime } from "../domain/turn-window";
@@ -266,19 +266,73 @@ export function rangeLabel(range: { from: string; to: string }, today: string): 
 
 export type JornadaTone = WindowStatus | "none";
 
+/** "Anticipada" / "Del día": the window a request was made in. */
+export function originLabel(origin: WindowOrigin): string {
+  return origin === "anticipada" ? "Anticipada" : "Del día";
+}
+
+/** How many requests were made in each window. */
+export function originCounts(turns: ReadonlyArray<{ origin: WindowOrigin }>): Record<WindowOrigin, number> {
+  const counts: Record<WindowOrigin, number> = { anticipada: 0, del_dia: 0 };
+  for (const turn of turns) counts[turn.origin] += 1;
+  return counts;
+}
+
+/** "2 anticipadas / 1 del día". */
+export function originSummaryText(counts: Record<WindowOrigin, number>): string {
+  return `${counts.anticipada} ${counts.anticipada === 1 ? "anticipada" : "anticipadas"} / ${counts.del_dia} del día`;
+}
+
+/** "Lunes 14 dic": the weekday and short date of a jornada. */
+function weekdayAndDate(iso: IsoDate): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  const weekday = new Intl.DateTimeFormat("es-CO", { weekday: "long", timeZone: "UTC" }).format(new Date(Date.UTC(y, m - 1, d)));
+  return `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)} ${formatShortDate(iso)}`;
+}
+
+/** The option of the "¿Para cuándo?" selector: "Mañana (anticipado)", "Hoy", or the weekday and date. */
+export function enturnOptionLabel(option: { date: IsoDate; kind: "next" | "today" | "other"; origin: WindowOrigin }, today: IsoDate): string {
+  if (option.kind === "today") return "Hoy";
+  const name = option.kind === "next" && daysBetween(today, option.date) === 1 ? "Mañana" : weekdayAndDate(option.date);
+  return option.origin === "anticipada" ? `${name} (anticipado)` : name;
+}
+
+/** The strip under the bar: how many anticipadas the next jornada already has. */
+export function tomorrowStripText(next: { date: IsoDate; count: number }, today: IsoDate): string {
+  const name = daysBetween(today, next.date) === 1 ? "Mañana" : weekdayAndDate(next.date);
+  if (next.count === 0) return `${name}: sin anticipadas`;
+  return `${name}: ${next.count} ${next.count === 1 ? "anticipada" : "anticipadas"}`;
+}
+
+const WINDOW_NAMES = { early: "Anticipada", day: "Del día" } as const;
+
+/** One window of the jornada as a line of text ("Anticipada abierta hasta 17:00"). */
+function windowLine(name: string, window: { opensAt: Date; closesAt: Date } | null, now: Date): string {
+  if (window === null) return `${name}: desactivada`;
+  const status = windowStatus(window, now);
+  if (status === "open") return `${name} abierta hasta ${formatBogotaTime(window.closesAt)}`;
+  if (status === "pending") return `${name}: abre a las ${formatBogotaTime(window.opensAt)}`;
+  return `${name}: cerrada (${formatBogotaTime(window.opensAt)} – ${formatBogotaTime(window.closesAt)})`;
+}
+
 /**
- * The jornada status block: a short state ("Abierta") and, under it, which day and its hours
- * ("Hoy · 06:00 – 18:00"). `dayLabel` is "Hoy" or a short date.
+ * The jornada status block: the overall state ("Abierta"), the day ("Hoy") and one line per window, the
+ * anticipada one and the del día one. `dayLabel` is "Hoy", "Mañana" or a short date.
  */
 export function jornadaSummary(
-  status: WindowStatus | null,
-  day: { opensAt: Date; closesAt: Date } | null,
+  day: JornadaWindows | null,
+  now: Date,
   dayLabel: string,
-): { tone: JornadaTone; title: string; detail: string } {
-  if (!status || !day) return { tone: "none", title: "Sin jornada", detail: `${dayLabel} · sin horario definido` };
-  const hours = `${formatBogotaTime(day.opensAt)} – ${formatBogotaTime(day.closesAt)}`;
-  if (status === "pending") return { tone: "pending", title: "Por abrir", detail: `${dayLabel} · abre a las ${formatBogotaTime(day.opensAt)}` };
-  return { tone: status, title: status === "open" ? "Abierta" : "Cerrada", detail: `${dayLabel} · ${hours}` };
+): { tone: JornadaTone; title: string; detail: string; lines: string[] } {
+  if (!day) return { tone: "none", title: "Sin jornada", detail: `${dayLabel} · sin horario definido`, lines: [] };
+  const status = jornadaStatus(day, now);
+  const title = status === "open" ? "Abierta" : status === "pending" ? "Por abrir" : "Cerrada";
+  return {
+    tone: status,
+    title,
+    detail: dayLabel,
+    lines: [windowLine(WINDOW_NAMES.early, earlyWindowOf(day), now), windowLine(WINDOW_NAMES.day, dayWindowOf(day), now)],
+  };
 }
 
 /** Tons typed in the weight filter ("4,5" or "4.5"); null when empty, not a number or negative. */

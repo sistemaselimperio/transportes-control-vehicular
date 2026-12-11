@@ -1,6 +1,6 @@
 import { CalendarX, CircleCheck, Clock, Lock } from "lucide-react";
 import { cn } from "@/lib/utils";
-import type { WindowStatus } from "../domain/turn-rules";
+import type { JornadaWindows } from "../domain/turn-rules";
 import { jornadaSummary, type JornadaTone } from "./turn-view-model";
 
 const TONES: Record<JornadaTone, { Icon: typeof Clock; icon: string; title: string }> = {
@@ -11,21 +11,22 @@ const TONES: Record<JornadaTone, { Icon: typeof Clock; icon: string; title: stri
 };
 
 /**
- * The state of a jornada: a tinted icon, the state in its color ("Abierta") and, under it, the day and
- * its hours ("Hoy · 06:00 – 18:00"). The text carries the meaning; color and icon only reinforce it.
+ * The state of a jornada: a tinted icon, the state in its color ("Abierta") and, under it, the day and one
+ * line per window ("Anticipada abierta hasta 17:00", "Del día: desactivada"). The text carries the meaning;
+ * color and icon only reinforce it.
  */
 export function JornadaStatus({
-  status,
   day,
+  now,
   dayLabel,
   className,
 }: {
-  status: WindowStatus | null;
-  day: { opensAt: Date; closesAt: Date } | null;
+  day: JornadaWindows | null;
+  now: Date;
   dayLabel: string;
   className?: string;
 }) {
-  const { tone, title, detail } = jornadaSummary(status, day, dayLabel);
+  const { tone, title, detail, lines } = jornadaSummary(day, now, dayLabel);
   const { Icon, icon, title: titleColor } = TONES[tone];
   return (
     <div className={cn("flex min-h-11 items-center gap-2.5 md:min-h-9", className)}>
@@ -38,6 +39,11 @@ export function JornadaStatus({
           {title}
         </p>
         <p className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">{detail}</p>
+        {lines.map((line) => (
+          <p key={line} className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+            {line}
+          </p>
+        ))}
       </div>
     </div>
   );

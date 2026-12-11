@@ -11,27 +11,32 @@ import { todayInBogota, type IsoDate } from "@/modules/shared/domain/dates";
 import { assessVehicle, blockMessage } from "../domain/assignment-suggestions";
 import { isUuid } from "../domain/company-point";
 import { estimateDurationMinutes, type TripRecord } from "../domain/duration-estimate";
+import { hoursOf, windowsFromHours } from "../domain/jornada-hours";
 import { kgToTons, MAX_WEIGHT_KG, normalizeRemissionNumber } from "../domain/remission";
+import { isSunday, nextWorkingDay } from "../domain/turn-calendar";
 import { isTurnFilePath } from "../domain/turn-files";
 import {
   assertVehicleAssignable,
   canCancelTurn,
-  canCreateTurn,
   canDeleteTurn,
   canEditTurn,
   canManageTurns,
   canViewTurnFile,
+  closeOpenWindowNow,
+  creationOrigin,
+  earlyWindowOf,
+  jornadaStatus,
   TurnError,
   validateWindow,
-  windowStatus,
+  type JornadaWindows,
   type TurnActor,
-  type TurnWindow,
+  type WindowOrigin,
 } from "../domain/turn-rules";
 import { applyTurnEvent, type TurnEvent, type TurnState, type TurnStatus, type TurnTransition } from "../domain/turn-status";
 import { MAX_STOPS, renumberStops, type StopStatus } from "../domain/turn-stops";
 import { bogotaInstant, isTimeOfDay } from "../domain/turn-window";
 
-export interface TurnDayRecord extends TurnWindow {
+export interface TurnDayRecord extends JornadaWindows {
   id: number;
   date: IsoDate;
 }
@@ -107,6 +112,8 @@ export interface NewTurn {
   neededAt: Date | null;
   notes: string | null;
   createdBy: string;
+  /** The window the request is made in. */
+  origin: WindowOrigin;
   stops: NewStop[];
 }
 
@@ -159,8 +166,12 @@ export interface CapacityGuard {
 export interface TurnPorts {
   findDayByDate(date: IsoDate): Promise<TurnDayRecord | null>;
   findDay(id: number): Promise<TurnDayRecord | null>;
-  insertDay(input: { date: IsoDate; opensAt: Date; closesAt: Date; createdBy: string }): Promise<TurnDayRecord>;
-  updateDayWindow(id: number, opensAt: Date, closesAt: Date): Promise<void>;
+  /** The jornada with the latest date, if any: a new one copies its hours. */
+  findLatestDay(): Promise<TurnDayRecord | null>;
+  insertDay(input: { date: IsoDate; createdBy: string | null } & JornadaWindows): Promise<TurnDayRecord>;
+  /** Creates the jornada unless its date already has one (on conflict do nothing); null when it already existed. */
+  insertDayIfAbsent(input: { date: IsoDate; createdBy: string | null } & JornadaWindows): Promise<TurnDayRecord | null>;
+  updateDayWindows(id: number, windows: JornadaWindows): Promise<void>;
   findVehicle(id: number): Promise<{ id: number; plate: string; status: string; capacity: number | null } | null>;
   /** Which of these fincas of the clients catalog still exist. */
   findExistingLocationIds(ids: readonly number[]): Promise<number[]>;
@@ -189,11 +200,6 @@ export interface TurnPorts {
   saveTransition(id: number, expected: TurnStatus, patch: TurnPatch, guard?: CapacityGuard): Promise<boolean>;
   /** Removes the request for good. */
   deleteTurn(id: number): Promise<void>;
-}
-
-export interface WindowInput {
-  opensAt: Date;
-  closesAt: Date;
 }
 
 /** The request-level input: the needed hour and the note. */
@@ -329,8 +335,10 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
     if (!actor.canAdmin && !actor.canEnturn) throw new ForbiddenError();
   }
 
-  function assertWindow({ opensAt, closesAt }: WindowInput): void {
-    const problem = validateWindow(opensAt, closesAt);
+  /** Both windows must open before they close (the same-day hours count even when it is switched off: the table checks them too). */
+  function assertWindows(w: JornadaWindows): void {
+    const early = earlyWindowOf(w);
+    const problem = validateWindow(early.opensAt, early.closesAt) ?? validateWindow(w.opensAt, w.closesAt);
     if (problem) throw new TurnError(problem);
   }
 
@@ -422,20 +430,47 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
   }
 
   return {
-    /** Opens the jornada of a date (admin; one per date). */
-    async createDay(actor: TurnActor, input: { date: IsoDate } & WindowInput): Promise<void> {
+    /** Opens the jornada of a date (admin; one per date, never on a Sunday). */
+    async createDay(actor: TurnActor, input: { date: IsoDate; windows: JornadaWindows }): Promise<void> {
       assertAdmin(actor);
-      assertWindow(input);
+      if (isSunday(input.date)) throw new TurnError("No hay jornadas los domingos.");
+      assertWindows(input.windows);
       if (await ports.findDayByDate(input.date)) throw new TurnError("Ya existe una jornada para esa fecha.");
-      await ports.insertDay({ date: input.date, opensAt: input.opensAt, closesAt: input.closesAt, createdBy: actor.userId });
+      await ports.insertDay({ date: input.date, ...input.windows, createdBy: actor.userId });
     },
 
-    /** Extends, closes early or reopens a jornada, any time (admin). */
-    async updateWindow(actor: TurnActor, dayId: number, input: WindowInput): Promise<void> {
+    /** Extends, closes early or reopens the windows of a jornada, or switches the same-day one on or off, any time (admin). */
+    async updateWindows(actor: TurnActor, dayId: number, windows: JornadaWindows): Promise<void> {
       assertAdmin(actor);
-      assertWindow(input);
+      assertWindows(windows);
       await dayOrFail(dayId);
-      await ports.updateDayWindow(dayId, input.opensAt, input.closesAt);
+      await ports.updateDayWindows(dayId, windows);
+    },
+
+    /** Closes the window that is open right now (admin). */
+    async closeWindowNow(actor: TurnActor, dayId: number): Promise<void> {
+      assertAdmin(actor);
+      const day = await dayOrFail(dayId);
+      const closed = closeOpenWindowNow(day, clock());
+      if (!closed) throw new TurnError("La jornada no tiene una ventana abierta.");
+      await ports.updateDayWindows(dayId, closed);
+    },
+
+    /**
+     * Makes sure the next working day (Sunday skipped) has its jornada, copying the hours of the latest one (the
+     * defaults when there is none). Safe to call on every page load and from concurrent requests: an existing
+     * jornada is reused and a lost insert race falls back to the winner's row.
+     */
+    async ensureNextDay(): Promise<TurnDayRecord> {
+      const date = nextWorkingDay(todayInBogota(clock()));
+      const existing = await ports.findDayByDate(date);
+      if (existing) return existing;
+      const hours = hoursOf(await ports.findLatestDay());
+      const created = await ports.insertDayIfAbsent({ date, ...windowsFromHours(date, hours), createdBy: null });
+      if (created) return created;
+      const winner = await ports.findDayByDate(date);
+      if (!winner) throw new TurnError("No se pudo crear la jornada de mañana.");
+      return winner;
     },
 
     /** Creates a request (pendiente): its stops in order (remission, place, weight in kg each) and the needed hour. */
@@ -443,14 +478,15 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
       assertUser(actor);
       const day = await dayOrFail(input.turnDayId);
       const now = clock();
-      if (!canCreateTurn(actor, day, now)) {
+      const origin = creationOrigin(actor, day, day.date, now);
+      if (origin === null) {
         throw new TurnError(
-          windowStatus(day, now) === "pending" ? "La jornada todavía no está abierta para solicitar." : "La jornada ya está cerrada.",
+          jornadaStatus(day, now) === "pending" ? "La jornada todavía no está abierta para solicitar." : "La jornada ya está cerrada.",
         );
       }
       const fields = requestFields(input, day);
       const values = await checkedStops(input.stops, { requireLocation: actor.requiresClientLocation, requirePoint: actor.requiresCompanyPoint }, null, actor.userId);
-      await ports.insertTurn({ turnDayId: day.id, ...fields, createdBy: actor.userId, stops: values.map((v, i) => ({ position: i + 1, ...v })) });
+      await ports.insertTurn({ turnDayId: day.id, ...fields, createdBy: actor.userId, origin, stops: values.map((v, i) => ({ position: i + 1, ...v })) });
     },
 
     /** Whether a live request other than `exceptTurnId` (the one being edited) holds the remission number: the review marks it before saving. */
