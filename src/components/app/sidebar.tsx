@@ -280,7 +280,20 @@ function SidebarBody({ pathname, role, hasPettyCash, hasCoteroPayments, hasDaily
 
       {/* Account: a tone-step field at the foot, the name set as text and one flat, square sign-out bar. */}
       <div className="mt-auto flex flex-col gap-3 bg-muted px-4 pt-4 pb-4 md:pb-3">
-        <ThemePicker />
+        {/* The signed-in user as one card: avatar in the theme's brand color and the name. */}
+        <div className="flex min-w-0 items-center gap-3 rounded-lg bg-background p-2 pl-2.5">
+          <span
+            aria-hidden
+            className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-bold tracking-tight text-primary-foreground"
+          >
+            {initialsOf(userName)}
+          </span>
+          <p className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground" title={userName}>
+            <span className="sr-only">Sesión de </span>
+            {userName}
+          </p>
+          <ThemePicker />
+        </div>
         <button
           type="button"
           onClick={signOut}
@@ -301,6 +314,16 @@ function SidebarBody({ pathname, role, hasPettyCash, hasCoteroPayments, hasDaily
       </div>
     </>
   );
+}
+
+/** First letters of the first two words of a name, e.g. "Sandra Gómez" → "SG". */
+function initialsOf(name: string): string {
+  return name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((word) => word.charAt(0).toLocaleUpperCase("es-CO"))
+    .join("");
 }
 
 /** Compact lockup for the phone top bar: logo beside the name. */
