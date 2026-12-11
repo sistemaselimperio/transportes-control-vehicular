@@ -137,11 +137,6 @@ export function useEnturnRequest({
     }
   }
 
-  function startManual() {
-    dropCurrent();
-    setCurrent(newStopDraft(nextKey()));
-  }
-
   async function readFile(file: File) {
     if (!(ALLOWED_MIME as readonly string[]).includes(file.type)) {
       toast.error("Solo se permiten archivos PDF, JPG, PNG o WebP.");
@@ -300,7 +295,6 @@ export function useEnturnRequest({
     checking,
     setNotes,
     readFile,
-    startManual,
     updateCurrent,
     changeRemissionNumber,
     checkNumber,

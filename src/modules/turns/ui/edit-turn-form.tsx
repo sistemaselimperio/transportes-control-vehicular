@@ -1,18 +1,22 @@
 "use client";
 
-import { ChevronDown, Loader2, Pencil, Plus, Trash2, Undo2 } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { ChevronDown, FileUp, Loader2, Pencil, Trash2, Undo2 } from "lucide-react";
+import { useId, useRef, useState, type ChangeEvent } from "react";
 import { toast } from "sonner";
 import { Field } from "@/components/app/action-form";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { updateTurnAction } from "../application/turn-actions";
+import { ALLOWED_MIME, MAX_FILE_BYTES } from "@/modules/documents/domain/vehicle-file-rules";
+import { optimizeFile } from "@/modules/documents/ui/optimize-file";
+import { discardTurnUploadsAction, prepareTurnUploadAction, updateTurnAction } from "../application/turn-actions";
 import { NOTES_MAX } from "../application/turn-schemas";
 import type { CompanyPointRow } from "../domain/company-point";
 import type { TurnView } from "../domain/turn-board";
 import { MAX_STOPS } from "../domain/turn-stops";
 import { formatBogotaTime } from "../domain/turn-window";
+import { REMISSION_ACCEPT } from "./remission-upload";
+import { uploadToStorage } from "./remission-io";
 import { SortableStops } from "./sortable-stops";
 import {
   draftFromStop,
@@ -31,7 +35,7 @@ import { useTurnAction } from "./use-turn-action";
 
 /**
  * Inline form to change a request: the note and its stops. Stops are reordered by dragging the ⋮⋮ handle, edited,
- * added by hand, or cancelled; nothing is saved until "Guardar". The catalog is required when the user who made
+ * added (always with their remission file), or cancelled; nothing is saved until "Guardar". The catalog is required when the user who made
  * the request must pick a client and finca for every stop, a company point when she must pick one. The remission file of a stop stays as it is.
  */
 export function EditTurnForm({
@@ -59,6 +63,8 @@ export function EditTurnForm({
   );
   /** The stop whose fields are open. */
   const [openKey, setOpenKey] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
   const requireLocation = turn.creatorRequiresClientLocation;
   const requirePoint = turn.creatorRequiresCompanyPoint;
   const live = drafts.filter((d) => !d.cancelled);
@@ -67,15 +73,52 @@ export function EditTurnForm({
     setDrafts((list) => list.map((d) => (d.key === key ? { ...d, ...patch } : d)));
   }
 
-  function add() {
-    const draft = newStopDraft(`new-${++keySeq.current}`);
-    setDrafts((list) => [...list, draft]);
-    setOpenKey(draft.key);
+  /** A new stop always starts from its remission file: it is stored first and the fields are filled by hand. */
+  async function addWithFile(file: File) {
+    if (!(ALLOWED_MIME as readonly string[]).includes(file.type)) {
+      toast.error("Solo se permiten archivos PDF, JPG, PNG o WebP.");
+      return;
+    }
+    setUploading(true);
+    try {
+      const stored = await optimizeFile(file);
+      if (stored.size > MAX_FILE_BYTES) {
+        toast.error("El archivo supera el límite de 4 MB incluso comprimido.");
+        return;
+      }
+      const target = await prepareTurnUploadAction({ mimeType: stored.type, size: stored.size });
+      if (!target.ok) {
+        toast.error(target.error);
+        return;
+      }
+      if (!(await uploadToStorage(target.uploadUrl, stored))) {
+        toast.error("No se pudo subir el archivo. Intenta de nuevo.");
+        return;
+      }
+      const draft = { ...newStopDraft(`new-${++keySeq.current}`), filePath: target.path };
+      setDrafts((list) => [...list, draft]);
+      setOpenKey(draft.key);
+    } catch (e) {
+      console.error("remission upload failed", e);
+      toast.error("No se pudo procesar el archivo. Revisa que no esté dañado e intenta de nuevo.");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  function onPickFile(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (file) void addWithFile(file);
   }
 
   /** A saved stop is cancelled (and can be taken back until saving); a new one is simply dropped. */
   function removeOrCancel(draft: StopDraft) {
-    if (draft.id === null) setDrafts((list) => list.filter((d) => d.key !== draft.key));
+    if (draft.id === null) {
+      // The file of a dropped new stop was already stored: free it.
+      if (typeof draft.filePath === "string") void discardTurnUploadsAction([draft.filePath]);
+      setDrafts((list) => list.filter((d) => d.key !== draft.key));
+    }
     else change(draft.key, { cancelled: !draft.cancelled });
     if (openKey === draft.key) setOpenKey(null);
   }
@@ -177,9 +220,10 @@ export function EditTurnForm({
 
         {live.length === 0 && <p className="text-xs text-destructive">Sin paradas activas, la solicitud se cancela al guardar.</p>}
 
-        <Button type="button" variant="outline" className={BTN} disabled={pending || live.length >= MAX_STOPS} onClick={add}>
-          <Plus aria-hidden />
-          Agregar parada
+        <input ref={picker} type="file" accept={REMISSION_ACCEPT} className="hidden" tabIndex={-1} aria-hidden onChange={onPickFile} />
+        <Button type="button" variant="outline" className={BTN} disabled={pending || uploading || live.length >= MAX_STOPS} onClick={() => picker.current?.click()}>
+          {uploading ? <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden /> : <FileUp aria-hidden />}
+          {uploading ? "Subiendo la remisión…" : "Agregar parada con remisión"}
         </Button>
       </section>
 

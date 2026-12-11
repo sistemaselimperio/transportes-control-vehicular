@@ -42,6 +42,7 @@ const EARLY = new Date("2026-11-26T15:00:00Z");
 
 const FILE = "turnos/2026/11/123e4567-e89b-42d3-a456-426614174000.pdf";
 const FILE_2 = "turnos/2026/11/223e4567-e89b-42d3-a456-426614174000.pdf";
+const FILE_3 = "turnos/2026/11/323e4567-e89b-42d3-a456-426614174000.pdf";
 
 const stop = (id: number, over: Partial<TurnStopRecord> = {}): TurnStopRecord => ({
   id,
@@ -324,7 +325,7 @@ describe("enturn (create a request)", () => {
     const stops = [
       { destination: "Calle 1", weightKg: 1000, remissionNumber: "CEM-1", filePath: FILE },
       { destination: "Calle 2", weightKg: 2500, remissionNumber: "CEM-2", filePath: FILE_2 },
-      { destination: "Calle 3", weightKg: 500, remissionNumber: null, filePath: null },
+      { destination: "Calle 3", weightKg: 500, remissionNumber: null, filePath: FILE_3 },
     ];
     await createTurnCommands(ports, () => OPEN).enturn(enturner, { ...input, stops });
     const saved = calls.inserted[0].stops as Array<Record<string, unknown>>;
@@ -348,10 +349,18 @@ describe("enturn (create a request)", () => {
     await expect(commands.enturn(enturner, { ...input, notes: "x".repeat(501) })).rejects.toThrow("La observación es demasiado larga.");
     await expect(commands.enturn(enturner, { ...input, notes: "x".repeat(500) })).resolves.toBeUndefined();
   });
-  it("creates a stop typed by hand: no file and no remission number", async () => {
+  it("creates a stop with its file but no remission number", async () => {
     const { ports, calls } = fakePorts();
-    await createTurnCommands(ports, () => OPEN).enturn(enturner, { ...input, stops: [{ ...stopInput, remissionNumber: null, filePath: null }] });
-    expect((calls.inserted[0].stops as unknown[])[0]).toMatchObject({ remissionNumber: null, filePath: null });
+    await createTurnCommands(ports, () => OPEN).enturn(enturner, { ...input, stops: [{ ...stopInput, remissionNumber: null }] });
+    expect((calls.inserted[0].stops as unknown[])[0]).toMatchObject({ remissionNumber: null, filePath: FILE });
+  });
+  it("refuses a stop without its remission file, whoever creates it", async () => {
+    const { ports, calls } = fakePorts();
+    const commands = createTurnCommands(ports, () => OPEN);
+    const stops = [{ ...stopInput, filePath: FILE }, { ...stopInput, remissionNumber: null, filePath: null }];
+    await expect(commands.enturn(enturner, { ...input, stops })).rejects.toThrow("Cada parada necesita su remisión (PDF o foto).");
+    await expect(commands.enturn(admin, { ...input, stops })).rejects.toThrow("Cada parada necesita su remisión (PDF o foto).");
+    expect(calls.inserted).toHaveLength(0);
   });
   it("creates one without an hour: neededAt stays null", async () => {
     const { ports, calls } = fakePorts();
@@ -588,7 +597,7 @@ describe("updateTurn", () => {
       ...over,
     });
   /** The edit of an existing stop as the form sends it: unchanged unless overridden. */
-  const keep = (id: number, destination: string, weightKg: number, remissionNumber: string | null = null) => ({ id, destination, weightKg, remissionNumber, filePath: null });
+  const keep = (id: number, destination: string, weightKg: number, remissionNumber: string | null = null) => ({ id, destination, weightKg, remissionNumber, filePath: null as string | null });
   const unchanged = [keep(11, "Calle 1", 1000, "CEM-1"), keep(12, "Calle 2", 2000, "CEM-2"), keep(13, "Calle 3", 3000)];
   const fields = { neededTime: "10:00" };
   const queue = [turn({ id: 1 }), turn({ id: 2, createdBy: "e2" }), assigned(3, 5), turn({ id: 4, remissionNumber: "CEM-9" }), turn({ id: 5, status: "cumplido", vehicleId: 5 }), three({ id: 6 })];
@@ -666,15 +675,27 @@ describe("updateTurn", () => {
       await createTurnCommands(ports, () => OPEN).updateTurn(enturner, 6, { ...fields, stops: [edited, unchanged[1], unchanged[2]] });
       expect(calls.edits[0].edit.stops[0]).toMatchObject({ id: 11, destination: "Calle 9", weightTons: 1.25, remissionNumber: "CEM-7", mapsUrl: "https://maps.app.goo.gl/x" });
     });
-    it("keeps the stored file of a stop when the form leaves it out, and removes or replaces it when it says so", async () => {
+    it("keeps the stored file of a stop when the form leaves it out, and replaces it when it says so; removing it is refused", async () => {
       const t = turn({ id: 8, stops: [stop(81, { position: 1, filePath: FILE })] });
       const { ports, calls } = fakePorts({ turns: [t] });
       const commands = createTurnCommands(ports, () => OPEN);
       const base = { id: 81, destination: "A", weightKg: 4200, remissionNumber: null };
       await commands.updateTurn(enturner, 8, { ...fields, stops: [base] });
-      await commands.updateTurn(enturner, 8, { ...fields, stops: [{ ...base, filePath: null }] });
+      await expect(commands.updateTurn(enturner, 8, { ...fields, stops: [{ ...base, filePath: null }] })).rejects.toThrow("Cada parada necesita su remisión (PDF o foto).");
+      await expect(commands.updateTurn(admin, 8, { ...fields, stops: [{ ...base, filePath: null }] })).rejects.toThrow("Cada parada necesita su remisión (PDF o foto).");
       await commands.updateTurn(enturner, 8, { ...fields, stops: [{ ...base, filePath: FILE_2 }] });
-      expect(calls.edits.map((e) => e.edit.stops[0].filePath)).toEqual([FILE, null, FILE_2]);
+      expect(calls.edits.map((e) => e.edit.stops[0].filePath)).toEqual([FILE, FILE_2]);
+    });
+    it("refuses adding a stop without a file, and lets a legacy saved stop without one stay that way", async () => {
+      const t = turn({ id: 8, stops: [stop(81, { position: 1, filePath: null })] });
+      const { ports, calls } = fakePorts({ turns: [t] });
+      const commands = createTurnCommands(ports, () => OPEN);
+      const legacy = { id: 81, destination: "A", weightKg: 4200, remissionNumber: null, filePath: null };
+      const added = { id: null, destination: "B", weightKg: 1000, remissionNumber: null };
+      await expect(commands.updateTurn(enturner, 8, { ...fields, stops: [legacy, { ...added, filePath: null }] })).rejects.toThrow("Cada parada necesita su remisión (PDF o foto).");
+      expect(calls.edits).toHaveLength(0);
+      await commands.updateTurn(enturner, 8, { ...fields, stops: [legacy, { ...added, filePath: FILE }] });
+      expect(calls.edits[0].edit.stops.map((s) => s.filePath)).toEqual([null, FILE]);
     });
     it("adds a new stop at the end with the next position", async () => {
       const { ports, calls } = fakePorts({ turns: queue });
@@ -737,7 +758,7 @@ describe("updateTurn", () => {
     });
     it("refuses a request that would end with more stops than a route allows", async () => {
       const { ports } = fakePorts({ turns: queue });
-      const added = Array.from({ length: 7 }, (_, i) => ({ id: null, destination: `Calle ${i + 4}`, weightKg: 100, remissionNumber: null, filePath: null }));
+      const added = Array.from({ length: 7 }, (_, i) => ({ id: null, destination: `Calle ${i + 4}`, weightKg: 100, remissionNumber: null, filePath: FILE }));
       await expect(createTurnCommands(ports, () => OPEN).updateTurn(enturner, 6, { ...fields, stops: [...unchanged, ...added] })).rejects.toThrow(/hasta 9 paradas/);
     });
   });
@@ -845,7 +866,7 @@ describe("updateTurn", () => {
     });
     it("rejects adding a stop that does not fit", async () => {
       const { ports, calls } = fakePorts({ turns: onRoad });
-      const added = { id: null, destination: "Calle 4", weightKg: 8000, remissionNumber: null, filePath: null };
+      const added = { id: null, destination: "Calle 4", weightKg: 8000, remissionNumber: null, filePath: FILE };
       await expect(createTurnCommands(ports, () => OPEN).updateTurn(admin, 3, { ...fields, stops: edit3(4200, [added]) })).rejects.toThrow(/faltan 0,6 t/);
       expect(calls.edits).toHaveLength(0);
     });

@@ -244,6 +244,7 @@ const MAPS_URL_MAX = 2000;
 const CHANGED = "La solicitud cambió mientras la editabas. Recarga la página.";
 const CATALOG_REQUIRED = "Cada parada necesita un cliente y una finca del catálogo.";
 const POINT_REQUIRED = "Cada parada necesita un punto de la empresa.";
+const FILE_REQUIRED = "Cada parada necesita su remisión (PDF o foto).";
 const POINT_GONE = "El punto ya no existe. Elige otro.";
 const ONE_LINK = "Una parada solo puede tener una finca o un punto.";
 
@@ -485,6 +486,7 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
         );
       }
       const fields = requestFields(input, day);
+      if (input.stops.some((s) => s.filePath === null)) throw new TurnError(FILE_REQUIRED);
       const values = await checkedStops(input.stops, { requireLocation: actor.requiresClientLocation, requirePoint: actor.requiresCompanyPoint }, null, actor.userId);
       await ports.insertTurn({ turnDayId: day.id, ...fields, createdBy: actor.userId, origin, stops: values.map((v, i) => ({ position: i + 1, ...v })) });
     },
@@ -531,6 +533,11 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
       }
       const kept = live.map((e) => ({ ...e, filePath: e.filePath === undefined ? (e.id === null ? null : (saved.get(e.id)?.filePath ?? null)) : e.filePath }));
       const rules = { requireLocation: turn.creatorRequiresClientLocation, requirePoint: turn.creatorRequiresCompanyPoint };
+      // Every stop carries its remission: a new one needs a file and a saved one cannot lose it. Only a legacy
+      // stop that never had a file may stay without one.
+      for (const e of kept) {
+        if (e.filePath === null && (e.id === null || saved.get(e.id)?.filePath != null)) throw new TurnError(FILE_REQUIRED);
+      }
       const values = live.length === 0 ? [] : await checkedStops(kept, rules, turn.id, actor.userId);
 
       let next = 0;

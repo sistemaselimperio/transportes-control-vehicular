@@ -110,7 +110,6 @@ export function EnturnForm({
           reading={state.reading}
           next={hasStops}
           onPickFile={(file) => void state.readFile(file)}
-          onManual={state.startManual}
         />
       )}
 
