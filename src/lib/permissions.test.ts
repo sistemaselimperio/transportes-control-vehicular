@@ -17,6 +17,9 @@ import {
   canManageCompanyPoints,
   canUseCoteroPayments,
   canUseDailyCash,
+  dailyCashAccess,
+  canEditBox,
+  canReopenBox,
   canUseTurns,
   canUsePettyCash,
   canViewSection,
@@ -328,6 +331,51 @@ describe("canUseDailyCash", () => {
     expect(canUseDailyCash(null)).toBe(false);
     expect(canUseDailyCash("true")).toBe(false);
     expect(canUseDailyCash(1)).toBe(false);
+  });
+});
+
+describe("dailyCashAccess", () => {
+  it("makes the flagged owner the owner of her own chain", () => {
+    expect(dailyCashAccess({ id: "u1", hasDailyCash: true, dailyCashMemberOf: null })).toEqual({ ownerId: "u1", isOwner: true });
+  });
+
+  it("makes a member part of the named owner's chain, not the owner", () => {
+    expect(dailyCashAccess({ id: "u2", hasDailyCash: false, dailyCashMemberOf: "u1" })).toEqual({ ownerId: "u1", isOwner: false });
+  });
+
+  it("prefers owning over being a member", () => {
+    expect(dailyCashAccess({ id: "u2", hasDailyCash: true, dailyCashMemberOf: "u1" })).toEqual({ ownerId: "u2", isOwner: true });
+  });
+
+  it("is closed without the flag and without a valid owner", () => {
+    expect(dailyCashAccess({ id: "u2", hasDailyCash: false, dailyCashMemberOf: null })).toBeNull();
+    expect(dailyCashAccess({ id: "u2", hasDailyCash: false, dailyCashMemberOf: undefined })).toBeNull();
+    expect(dailyCashAccess({ id: "u2", hasDailyCash: false, dailyCashMemberOf: "" })).toBeNull();
+    expect(dailyCashAccess({ id: "u2", hasDailyCash: "true", dailyCashMemberOf: 5 })).toBeNull();
+  });
+});
+
+describe("canEditBox", () => {
+  const owner = { ownerId: "u1", isOwner: true };
+  const member = { ownerId: "u1", isOwner: false };
+
+  it("lets the owner edit every box of her chain", () => {
+    expect(canEditBox(owner, "u1", "u1")).toBe(true);
+    expect(canEditBox(owner, "u1", "u2")).toBe(true);
+    expect(canEditBox(owner, "u1", null)).toBe(true);
+  });
+
+  it("lets a member edit only the boxes she created", () => {
+    expect(canEditBox(member, "u2", "u2")).toBe(true);
+    expect(canEditBox(member, "u2", "u1")).toBe(false);
+    expect(canEditBox(member, "u2", null)).toBe(false);
+  });
+});
+
+describe("canReopenBox", () => {
+  it("is for the owner only", () => {
+    expect(canReopenBox({ ownerId: "u1", isOwner: true })).toBe(true);
+    expect(canReopenBox({ ownerId: "u1", isOwner: false })).toBe(false);
   });
 });
 

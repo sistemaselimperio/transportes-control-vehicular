@@ -33,7 +33,7 @@ function EmptyBoxes({ onCreate }: { onCreate: () => void }) {
   );
 }
 
-/** Daily cash home: the boxes of the user, newest first, with their totals and difference. */
+/** Daily cash home: the boxes of the shared chain, newest first, with their totals and difference. Owner and members create boxes. */
 export function DailyCashView({ boxes, today }: { boxes: readonly BoxFigures[]; today: IsoDate }) {
   const [open, setOpen] = useState(false);
   const { message, flash } = useFlashMessage();

@@ -37,6 +37,8 @@ export const auth = betterAuth({
       hasCoteroPayments: { type: "boolean", required: true, defaultValue: false, input: false },
       // Same for the daily-cash access flag.
       hasDailyCash: { type: "boolean", required: true, defaultValue: false, input: false },
+      // Same for the owner whose daily cash chain this user is a member of.
+      dailyCashMemberOf: { type: "string", required: false, input: false },
       // Same for the enturnamientos flags.
       canAdminTurns: { type: "boolean", required: true, defaultValue: false, input: false },
       canEnturn: { type: "boolean", required: true, defaultValue: false, input: false },

@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { ChristmasScene, ContentGarland } from "@/components/app/christmas-decor";
 import { Sidebar } from "@/components/app/sidebar";
 import { ShellNavSkeleton } from "@/components/app/shell-skeletons";
-import { canUseCoteroPayments, canUseDailyCash, canUsePettyCash, canUseTurns, canViewSection, parseRole } from "@/lib/permissions";
+import { canUseCoteroPayments, dailyCashAccess, canUsePettyCash, canUseTurns, canViewSection, parseRole } from "@/lib/permissions";
 import { getRequestSession } from "@/lib/session";
 import { getExpiredVehicleCounts } from "@/modules/dashboard/application/dashboard-queries";
 
@@ -85,7 +85,7 @@ async function SessionSidebar() {
   // The counts only feed the alerts entry, which only some roles can open.
   const canSeeToday = canViewSection(role, "today");
   const expiredCounts = canSeeToday ? await getExpiredVehicleCounts() : null;
-  return <Sidebar userName={session.user.name} role={role} hasPettyCash={canUsePettyCash(session.user.hasPettyCash)} hasCoteroPayments={canUseCoteroPayments(session.user.hasCoteroPayments)} hasDailyCash={canUseDailyCash(session.user.hasDailyCash)} hasTurns={canUseTurns(session.user.canAdminTurns, session.user.canEnturn)} expiredCounts={expiredCounts} />;
+  return <Sidebar userName={session.user.name} role={role} hasPettyCash={canUsePettyCash(session.user.hasPettyCash)} hasCoteroPayments={canUseCoteroPayments(session.user.hasCoteroPayments)} hasDailyCash={dailyCashAccess({ id: session.user.id, hasDailyCash: session.user.hasDailyCash, dailyCashMemberOf: session.user.dailyCashMemberOf }) !== null} hasTurns={canUseTurns(session.user.canAdminTurns, session.user.canEnturn)} expiredCounts={expiredCounts} />;
 }
 
 /** Renders the page only once the session is confirmed; the proxy alone just checks the cookie. */

@@ -33,7 +33,9 @@ const TOTAL_ROW = "border-t-2 bg-muted/40 font-semibold";
 export function BoxSheetView({ sheet }: { sheet: BoxSheet }) {
   const { figures } = sheet;
   const router = useRouter();
-  const editable = figures.status === "open";
+  // Without edit rights on this box there is no write control, whatever its status.
+  const readOnly = !sheet.canEdit;
+  const editable = figures.status === "open" && sheet.canEdit;
   const [dialog, setDialog] = useState<EntryDialog | undefined>();
   const [deleting, setDeleting] = useState<EntryRow | undefined>();
   const [deletingBox, setDeletingBox] = useState(false);
@@ -71,7 +73,13 @@ export function BoxSheetView({ sheet }: { sheet: BoxSheet }) {
 
       <PageHeader
         title={`Caja del ${formatDisplayDate(figures.date)}`}
-        description={<StatusBadge status={figures.status} />}
+        description={
+          <span className="inline-flex items-center gap-2">
+            <StatusBadge status={figures.status} />
+            {readOnly && <span className="text-xs font-medium text-muted-foreground">Solo lectura</span>}
+            {sheet.createdByName && <span className="text-xs text-muted-foreground">Creada por {sheet.createdByName}</span>}
+          </span>
+        }
         actions={
           <>
             {editable && (
@@ -87,16 +95,18 @@ export function BoxSheetView({ sheet }: { sheet: BoxSheet }) {
                 </Button>
               </>
             )}
-            <Button
-              className="h-11 px-4 md:h-10"
-              variant={editable ? "default" : "outline"}
-              onClick={changeStatus}
-              disabled={pending || (editable && sheet.closeBlockedBy !== null)}
-              title={editable && sheet.closeBlockedBy ? `Cierra primero la caja del ${formatDisplayDate(sheet.closeBlockedBy)}` : undefined}
-            >
-              {editable ? <Lock aria-hidden /> : <LockOpen aria-hidden />}
-              {editable ? "Cerrar caja" : "Abrir de nuevo"}
-            </Button>
+            {(editable || (sheet.canEdit && sheet.canReopen)) && (
+              <Button
+                className="h-11 px-4 md:h-10"
+                variant={editable ? "default" : "outline"}
+                onClick={changeStatus}
+                disabled={pending || (editable && sheet.closeBlockedBy !== null)}
+                title={editable && sheet.closeBlockedBy ? `Cierra primero la caja del ${formatDisplayDate(sheet.closeBlockedBy)}` : undefined}
+              >
+                {editable ? <Lock aria-hidden /> : <LockOpen aria-hidden />}
+                {editable ? "Cerrar caja" : "Abrir de nuevo"}
+              </Button>
+            )}
             {editable && <ActionMenu label="Más acciones de la caja" items={[{ label: "Eliminar caja", icon: Trash2, onSelect: () => setDeletingBox(true), destructive: true }]} />}
           </>
         }
@@ -107,7 +117,15 @@ export function BoxSheetView({ sheet }: { sheet: BoxSheet }) {
           {error}
         </p>
       )}
-      {!editable && <p className="text-sm text-muted-foreground">La caja está cerrada: solo se puede consultar. Ábrela de nuevo para modificarla.</p>}
+      {readOnly ? (
+        <p className="text-sm text-muted-foreground">Solo puedes consultar esta caja: la creó otra persona.</p>
+      ) : (
+        !editable && (
+          <p className="text-sm text-muted-foreground">
+            {sheet.canReopen ? "La caja está cerrada: solo se puede consultar. Ábrela de nuevo para modificarla." : "La caja está cerrada: solo se puede consultar. Solo la responsable de la caja puede abrirla de nuevo."}
+          </p>
+        )
+      )}
 
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_21rem]">
         <div className="min-w-0 space-y-5">
@@ -135,7 +153,7 @@ export function BoxSheetView({ sheet }: { sheet: BoxSheet }) {
                   {expenses.length === 0 && (
                     <tr>
                       <td colSpan={6} className={cn(CELL, "text-center text-muted-foreground")}>
-                        Sin egresos todavía. Importa los comprobantes o agrega un egreso a mano.
+                        {readOnly ? "Sin egresos todavía." : "Sin egresos todavía. Importa los comprobantes o agrega un egreso a mano."}
                       </td>
                     </tr>
                   )}

@@ -9,25 +9,35 @@ import { voucherKey } from "../domain/voucher-import";
 
 const { dailyCashBoxes: boxes, dailyCashEntries: entries, dailyCashCounts: counts } = schema;
 
+/** Who created each box of the chain (null = the owner's, created before the chain was shared), with that user's name. */
+export async function loadBoxAuthors(ownerId: string): Promise<Map<number, { createdBy: string | null; createdByName: string | null }>> {
+  const rows = await db
+    .select({ id: boxes.id, createdBy: boxes.createdBy, name: schema.user.name })
+    .from(boxes)
+    .leftJoin(schema.user, eq(schema.user.id, boxes.createdBy))
+    .where(eq(boxes.userId, ownerId));
+  return new Map(rows.map((r) => [r.id, { createdBy: r.createdBy, createdByName: r.name }]));
+}
+
 /** The figures every box needs for the chain: its typed balance and the sums of its entries and arqueo. */
-export async function loadBoxInputs(userId: string): Promise<BoxInput[]> {
+export async function loadBoxInputs(ownerId: string): Promise<BoxInput[]> {
   const [boxRows, entrySums, countSums] = await Promise.all([
     db
-      .select({ id: boxes.id, date: boxes.date, status: boxes.status, openingBalance: boxes.openingBalance })
+      .select({ id: boxes.id, createdBy: boxes.createdBy, date: boxes.date, status: boxes.status, openingBalance: boxes.openingBalance })
       .from(boxes)
-      .where(eq(boxes.userId, userId))
+      .where(eq(boxes.userId, ownerId))
       .orderBy(asc(boxes.date)),
     db
       .select({ boxId: entries.boxId, kind: entries.kind, company: entries.company, total: sql<string>`coalesce(sum(${entries.value}), 0)` })
       .from(entries)
       .innerJoin(boxes, eq(boxes.id, entries.boxId))
-      .where(eq(boxes.userId, userId))
+      .where(eq(boxes.userId, ownerId))
       .groupBy(entries.boxId, entries.kind, entries.company),
     db
       .select({ boxId: counts.boxId, total: sql<string>`coalesce(sum(${counts.denomination}::bigint * ${counts.quantity}::bigint), 0)` })
       .from(counts)
       .innerJoin(boxes, eq(boxes.id, counts.boxId))
-      .where(eq(boxes.userId, userId))
+      .where(eq(boxes.userId, ownerId))
       .groupBy(counts.boxId),
   ]);
   return boxRows.map((b) => {
@@ -46,9 +56,9 @@ export async function loadBoxInputs(userId: string): Promise<BoxInput[]> {
   });
 }
 
-/** The entries and the arqueo of one box of the user; null when it does not exist or is someone else's. */
-export async function loadBoxContents(userId: string, id: number): Promise<{ entries: EntryRow[]; counts: Record<number, number> } | null> {
-  const [box] = await db.select({ id: boxes.id }).from(boxes).where(and(eq(boxes.id, id), eq(boxes.userId, userId))).limit(1);
+/** The entries and the arqueo of one box of the chain; null when it does not exist or is in another chain. */
+export async function loadBoxContents(ownerId: string, id: number): Promise<{ entries: EntryRow[]; counts: Record<number, number> } | null> {
+  const [box] = await db.select({ id: boxes.id }).from(boxes).where(and(eq(boxes.id, id), eq(boxes.userId, ownerId))).limit(1);
   if (!box) return null;
   const [entryRows, countRows] = await Promise.all([
     db.select().from(entries).where(eq(entries.boxId, id)).orderBy(asc(entries.id)),
@@ -69,22 +79,22 @@ export async function loadBoxContents(userId: string, id: number): Promise<{ ent
 }
 
 export const dailyCashRepository: DailyCashPorts = {
-  async listBoxKeys(userId) {
-    const rows = await db.select({ id: boxes.id, date: boxes.date, status: boxes.status }).from(boxes).where(eq(boxes.userId, userId));
+  async listBoxKeys(ownerId) {
+    const rows = await db.select({ id: boxes.id, date: boxes.date, status: boxes.status }).from(boxes).where(eq(boxes.userId, ownerId));
     return rows satisfies BoxKey[];
   },
 
-  async findBox(userId, id) {
+  async findBox(ownerId, id) {
     const [row] = await db
-      .select({ id: boxes.id, date: boxes.date, status: boxes.status, openingBalance: boxes.openingBalance })
+      .select({ id: boxes.id, createdBy: boxes.createdBy, date: boxes.date, status: boxes.status, openingBalance: boxes.openingBalance })
       .from(boxes)
-      .where(and(eq(boxes.id, id), eq(boxes.userId, userId)))
+      .where(and(eq(boxes.id, id), eq(boxes.userId, ownerId)))
       .limit(1);
     return row ?? null;
   },
 
-  async insertBox(userId, values) {
-    const [row] = await db.insert(boxes).values({ userId, date: values.date, openingBalance: values.openingBalance }).returning({ id: boxes.id });
+  async insertBox(ownerId, createdBy, values) {
+    const [row] = await db.insert(boxes).values({ userId: ownerId, createdBy, date: values.date, openingBalance: values.openingBalance }).returning({ id: boxes.id });
     return row;
   },
 
@@ -100,12 +110,12 @@ export const dailyCashRepository: DailyCashPorts = {
     await db.delete(boxes).where(eq(boxes.id, id));
   },
 
-  async findEntry(userId, id) {
+  async findEntry(ownerId, id) {
     const [row] = await db
-      .select({ id: entries.id, boxId: entries.boxId, kind: entries.kind, source: entries.source, boxStatus: boxes.status })
+      .select({ id: entries.id, boxId: entries.boxId, kind: entries.kind, source: entries.source, boxStatus: boxes.status, boxCreatedBy: boxes.createdBy })
       .from(entries)
       .innerJoin(boxes, eq(boxes.id, entries.boxId))
-      .where(and(eq(entries.id, id), eq(boxes.userId, userId)))
+      .where(and(eq(entries.id, id), eq(boxes.userId, ownerId)))
       .limit(1);
     return row ?? null;
   },

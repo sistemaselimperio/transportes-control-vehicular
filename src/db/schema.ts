@@ -834,6 +834,8 @@ export const user = transportes.table("user", {
   hasCoteroPayments: boolean("has_cotero_payments").notNull().default(false),
   /** Only users with this flag see and use the daily cash box (see `src/modules/daily-cash`). */
   hasDailyCash: boolean("has_daily_cash").notNull().default(false),
+  /** Member of the daily cash chain of this user (the owner): sees every box, creates boxes and edits her own; null for everyone else. */
+  dailyCashMemberOf: text("daily_cash_member_of").references((): AnyPgColumn => user.id, { onDelete: "set null" }),
   /** Administers the enturnamientos: jornadas, window, order and any turn (see `src/modules/turns`). */
   canAdminTurns: boolean("can_admin_turns").notNull().default(false),
   /** Enturns vehicles (and cancels own turns) while a jornada window is open. */
@@ -1328,8 +1330,10 @@ export const dailyCashCompanyEnum = transportes.enum("daily_cash_company", ["EC1
 export const dailyCashSourceEnum = transportes.enum("daily_cash_source", ["import", "manual"]);
 
 /**
- * One cash box per user per day. Only the earliest box of a user uses `openingBalance` (typed by
- * hand); every later box opens with the previous box's counted cash, derived when read.
+ * One cash box per chain per day. `userId` is the owner of the chain (shared with her members);
+ * `createdBy` is who created the box (a member edits only hers; null = created before the chain was
+ * shared, i.e. the owner's). Only the earliest box of a chain uses `openingBalance` (typed by hand);
+ * every later box opens with the previous box's counted cash, derived when read.
  */
 export const dailyCashBoxes = transportes.table(
   "daily_cash_boxes",
@@ -1338,6 +1342,7 @@ export const dailyCashBoxes = transportes.table(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
     date: date({ mode: "string" }).notNull(),
     status: dailyCashStatusEnum().notNull().default("open"),
     /** Whole pesos. */

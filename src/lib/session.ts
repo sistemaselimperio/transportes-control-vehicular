@@ -2,7 +2,7 @@ import { headers } from "next/headers";
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
-import { canAssignDrivers, canDeleteVehicles, canDeliverOrders, canEditVehicleCapacity, canEditVehicles, canManageSection, canManageVehicleFiles, canTransferVehicles, canUseCoteroPayments, canUseDailyCash, canManageCompanyPoints, canUseTurns, canUsePettyCash, canViewSection, ForbiddenError, homePath, parseRole, type Section } from "@/lib/permissions";
+import { canAssignDrivers, canDeleteVehicles, canDeliverOrders, canEditVehicleCapacity, canEditVehicles, canManageSection, canManageVehicleFiles, canTransferVehicles, canUseCoteroPayments, dailyCashAccess, canManageCompanyPoints, canUseTurns, canUsePettyCash, canViewSection, ForbiddenError, homePath, parseRole, type Section } from "@/lib/permissions";
 
 /** The session of this request, read once however many components ask. Reads headers: request time only. */
 export const getRequestSession = cache(async () => auth.api.getSession({ headers: await headers() }));
@@ -129,22 +129,25 @@ export async function requireCoteroPaymentsAccess() {
 }
 
 /**
- * Daily-cash reads and writes: only users flagged with `hasDailyCash` (not a role, and not implied
- * by admin). The flag is read from the stored session user on every call, so it cannot be skipped
- * by calling an action directly. Throws `ForbiddenError` otherwise.
+ * Daily-cash reads and writes: the owner (flag `hasDailyCash`) and the members of her chain
+ * (`dailyCashMemberOf`). Returns the session and the resolved access; what each may edit is the
+ * commands' job (`canEditBox`). Read from the stored session user on every call, so it cannot be
+ * skipped by calling an action directly. Throws `ForbiddenError` for anyone else.
  */
 export async function requireDailyCash() {
   const session = await requireSession();
-  if (!canUseDailyCash(session.user.hasDailyCash)) throw new ForbiddenError();
-  return session;
+  const access = dailyCashAccess({ id: session.user.id, hasDailyCash: session.user.hasDailyCash, dailyCashMemberOf: session.user.dailyCashMemberOf });
+  if (!access) throw new ForbiddenError();
+  return { session, access };
 }
 
-/** For the daily-cash pages: sends a signed-out user to the login and anyone without the flag to its home. */
+/** For the daily-cash pages: sends a signed-out user to the login and anyone outside the chain to its home. Returns the access and the user id. */
 export async function requireDailyCashAccess() {
   const session = await getRequestSession();
   if (!session) redirect("/login");
-  if (!canUseDailyCash(session.user.hasDailyCash)) redirect(homePath(parseRole(session.user.role)));
-  return session;
+  const access = dailyCashAccess({ id: session.user.id, hasDailyCash: session.user.hasDailyCash, dailyCashMemberOf: session.user.dailyCashMemberOf });
+  if (!access) redirect(homePath(parseRole(session.user.role)));
+  return { ...access, userId: session.user.id };
 }
 
 /**

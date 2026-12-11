@@ -17,6 +17,12 @@ export interface EntryRow {
 /** One box as the detail screen shows it. */
 export interface BoxSheet {
   figures: BoxFigures;
+  /** The user may edit this box: the owner always, a member only the boxes she created. */
+  canEdit: boolean;
+  /** The user may open it again once closed: the owner only. */
+  canReopen: boolean;
+  /** Name of the member who created it; null for the owner's boxes. */
+  createdByName: string | null;
   /** The earliest box: the only one whose opening balance is typed by hand. */
   isFirst: boolean;
   /** The typed opening balance (meaningful for the first box only). */

@@ -1,0 +1,3 @@
+ALTER TABLE "transportes"."user" ADD COLUMN "daily_cash_view_of" text;--> statement-breakpoint
+ALTER TABLE "transportes"."user" ADD CONSTRAINT "user_daily_cash_view_of_user_id_fk" FOREIGN KEY ("daily_cash_view_of") REFERENCES "transportes"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+UPDATE "transportes"."user" SET "has_daily_cash" = false, "daily_cash_view_of" = (SELECT "id" FROM "transportes"."user" WHERE "username" = 'leidy') WHERE "username" = 'gabriella' AND NOT EXISTS (SELECT 1 FROM "transportes"."daily_cash_boxes" b WHERE b."user_id" = "transportes"."user"."id");

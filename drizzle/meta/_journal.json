@@ -435,6 +435,20 @@
       "when": 1797792007000,
       "tag": "0061_turn_early_windows",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1797792008000,
+      "tag": "0062_daily_cash_viewer",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1797792009000,
+      "tag": "0063_daily_cash_shared_chain",
+      "breakpoints": true
     }
   ]
 }

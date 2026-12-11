@@ -71,6 +71,8 @@ async function seedUser(user: {
   hasCoteroPayments?: boolean;
   /** Sees the daily cash box (caja diaria). */
   hasDailyCash?: boolean;
+  /** Username of the owner whose daily cash boxes this user may only read. */
+  dailyCashMemberOfUsername?: string;
   /** Administers the enturnamientos (jornadas, window, order, any turn). */
   canAdminTurns?: boolean;
   /** Enturns vehicles while a jornada window is open. */
@@ -86,6 +88,12 @@ async function seedUser(user: {
     .select({ id: schema.user.id })
     .from(schema.user)
     .where(eq(schema.user.username, user.username));
+  let dailyCashMemberOf: string | null = null;
+  if (user.dailyCashMemberOfUsername) {
+    const [owner] = await db.select({ id: schema.user.id }).from(schema.user).where(eq(schema.user.username, user.dailyCashMemberOfUsername));
+    if (!owner) console.warn(`Owner '${user.dailyCashMemberOfUsername}' not found: '${user.username}' will not view their daily cash.`);
+    dailyCashMemberOf = owner?.id ?? null;
+  }
   if (existing) {
     console.log(`User '${user.username}' already exists.`);
     if (user.hasPettyCash) {
@@ -96,6 +104,9 @@ async function seedUser(user: {
     }
     if (user.hasDailyCash) {
       await db.update(schema.user).set({ hasDailyCash: true }).where(eq(schema.user.id, existing.id));
+    }
+    if (dailyCashMemberOf) {
+      await db.update(schema.user).set({ dailyCashMemberOf }).where(eq(schema.user.id, existing.id));
     }
     if (user.canAdminTurns) {
       await db.update(schema.user).set({ canAdminTurns: true }).where(eq(schema.user.id, existing.id));
@@ -118,6 +129,7 @@ async function seedUser(user: {
     hasPettyCash: user.hasPettyCash ?? false,
     hasCoteroPayments: user.hasCoteroPayments ?? false,
     hasDailyCash: user.hasDailyCash ?? false,
+    dailyCashMemberOf,
     canAdminTurns: user.canAdminTurns ?? false,
     canEnturn: user.canEnturn ?? false,
   });
@@ -136,7 +148,7 @@ const seedAdmin = () =>
 const seedLeidy = () =>
   seedUser({ username: "leidy", name: "Leidy", role: "staff", theme: "sky", hasCoteroPayments: true, hasDailyCash: true, canAdminTurns: true, passwordVar: "SEED_LEIDY_PASSWORD" });
 const seedGabriella = () =>
-  seedUser({ username: "gabriella", name: "Gabriella", role: "assistant", theme: "yellow", hasCoteroPayments: true, hasDailyCash: true, passwordVar: "SEED_GABRIELLA_PASSWORD" });
+  seedUser({ username: "gabriella", name: "Gabriella", role: "assistant", theme: "yellow", hasCoteroPayments: true, dailyCashMemberOfUsername: "leidy", passwordVar: "SEED_GABRIELLA_PASSWORD" });
 
 const seedSuperadmin = () =>
   seedUser({ username: "superadmin", name: "Administrador", role: "superadmin", theme: "yellow", passwordVar: "SEED_SUPERADMIN_PASSWORD" });

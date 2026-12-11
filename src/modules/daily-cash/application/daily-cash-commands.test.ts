@@ -4,11 +4,18 @@ import type { CashCount } from "../domain/cash-count";
 import type { Company, ParsedVoucher } from "../domain/voucher-import";
 import { createDailyCashCommands, type DailyCashPorts, type NewEntry } from "./daily-cash-commands";
 
-const USER = "user-1";
+const OWNER_ID = "user-1";
+const MEMBER_ID = "user-2";
+/** The owner of the chain. */
+const USER = { userId: OWNER_ID, ownerId: OWNER_ID, isOwner: true };
+/** A member of the owner's chain. */
+const MEMBER = { userId: MEMBER_ID, ownerId: OWNER_ID, isOwner: false };
 
 interface Box {
   id: number;
+  /** The owner of the chain. */
   userId: string;
+  createdBy: string | null;
   date: string;
   status: BoxStatus;
   openingBalance: number | null;
@@ -31,8 +38,8 @@ function fake(seed: { boxes?: Box[]; entries?: Entry[] } = {}) {
     async findBox(userId, id) {
       return boxes.find((b) => b.id === id && b.userId === userId) ?? null;
     },
-    async insertBox(userId, values) {
-      const box: Box = { id: nextId++, userId, status: "open", ...values };
+    async insertBox(userId, createdBy, values) {
+      const box: Box = { id: nextId++, userId, createdBy, status: "open", ...values };
       boxes.push(box);
       return { id: box.id };
     },
@@ -48,7 +55,7 @@ function fake(seed: { boxes?: Box[]; entries?: Entry[] } = {}) {
     async findEntry(userId, id) {
       const entry = entries.find((e) => e.id === id);
       const box = entry && boxes.find((b) => b.id === entry.boxId && b.userId === userId);
-      return entry && box ? { id: entry.id, boxId: entry.boxId, kind: entry.kind, source: entry.source, boxStatus: box.status } : null;
+      return entry && box ? { id: entry.id, boxId: entry.boxId, kind: entry.kind, source: entry.source, boxStatus: box.status, boxCreatedBy: box.createdBy } : null;
     },
     async insertEntries(boxId, rows) {
       for (const row of rows) entries.push({ ...row, id: nextId++, boxId });
@@ -70,7 +77,7 @@ function fake(seed: { boxes?: Box[]; entries?: Entry[] } = {}) {
   return { ports, boxes, entries, counts };
 }
 
-const box = (over: Partial<Box> & Pick<Box, "id" | "date">): Box => ({ userId: USER, status: "open", openingBalance: null, ...over });
+const box = (over: Partial<Box> & Pick<Box, "id" | "date">): Box => ({ userId: OWNER_ID, createdBy: OWNER_ID, status: "open", openingBalance: null, ...over });
 const voucher = (company: Company, voucherNumber: string): ParsedVoucher => ({ rowNumber: 7, company, voucherNumber, detail: "ANTICIPO", value: 1000 });
 
 describe("createBox", () => {
@@ -284,5 +291,79 @@ describe("saveCounts", () => {
   it("refuses a closed box", async () => {
     const { ports } = fake({ boxes: [box({ id: 1, date: "2026-11-01", status: "closed" })] });
     await expect(createDailyCashCommands(ports).saveCounts(USER, 1, {})).rejects.toThrow(/cerrada/i);
+  });
+});
+
+describe("a member of the shared chain", () => {
+  const shared = () =>
+    fake({
+      boxes: [
+        box({ id: 1, date: "2026-11-01", openingBalance: 100, status: "closed" }),
+        box({ id: 2, date: "2026-11-02" }),
+        box({ id: 3, date: "2026-11-03", createdBy: MEMBER_ID }),
+      ],
+      entries: [{ id: 50, boxId: 2, kind: "income", company: null, voucherNumber: null, detail: "x", value: 1, source: "manual" }],
+    });
+
+  it("creates a box in the owner's chain, stamped with her as the creator", async () => {
+    const { ports, boxes } = fake({ boxes: [box({ id: 1, date: "2026-11-01", openingBalance: 100, status: "closed" })] });
+    const { id } = await createDailyCashCommands(ports).createBox(MEMBER, { date: "2026-11-02", openingBalance: null });
+    expect(boxes.find((b) => b.id === id)).toMatchObject({ userId: OWNER_ID, createdBy: MEMBER_ID });
+  });
+
+  it("keeps the chain rules: one box per day", async () => {
+    const { ports } = shared();
+    await expect(createDailyCashCommands(ports).createBox(MEMBER, { date: "2026-11-02", openingBalance: null })).rejects.toThrow(/ya hay una caja/i);
+  });
+
+  it("edits the box she created", async () => {
+    const { ports, entries } = shared();
+    const commands = createDailyCashCommands(ports);
+    await commands.addExpense(MEMBER, 3, { company: "EC1", detail: "Peaje", value: 5 });
+    expect(entries.some((e) => e.boxId === 3 && e.detail === "Peaje")).toBe(true);
+    await commands.saveCounts(MEMBER, 3, { 500: 1 });
+  });
+
+  it("cannot touch the owner's box", async () => {
+    const { ports, entries, boxes } = shared();
+    const commands = createDailyCashCommands(ports);
+    await expect(commands.addExpense(MEMBER, 2, { company: "EC1", detail: "x", value: 1 })).rejects.toThrow(DailyCashError);
+    await expect(commands.addIncome(MEMBER, 2, { detail: "x", value: 1 })).rejects.toThrow(DailyCashError);
+    await expect(commands.saveCounts(MEMBER, 2, {})).rejects.toThrow(DailyCashError);
+    await expect(commands.confirmImport(MEMBER, 2, [voucher("EC1", "1")])).rejects.toThrow(DailyCashError);
+    await expect(commands.updateEntry(MEMBER, 50, { company: null, detail: "y", value: 2 })).rejects.toThrow(DailyCashError);
+    await expect(commands.deleteEntry(MEMBER, 50)).rejects.toThrow(DailyCashError);
+    await expect(commands.closeBox(MEMBER, 2)).rejects.toThrow(DailyCashError);
+    await expect(commands.deleteBox(MEMBER, 2)).rejects.toThrow(DailyCashError);
+    expect(entries.map((e) => e.id)).toEqual([50]);
+    expect(boxes.find((b) => b.id === 2)!.status).toBe("open");
+  });
+
+  it("cannot set the opening balance of the owner's first box", async () => {
+    const { ports } = fake({ boxes: [box({ id: 1, date: "2026-11-01", openingBalance: 100 })] });
+    await expect(createDailyCashCommands(ports).setOpeningBalance(MEMBER, 1, 5)).rejects.toThrow(DailyCashError);
+  });
+
+  it("cannot reopen a closed box, not even her own", async () => {
+    const { ports, boxes } = fake({ boxes: [box({ id: 1, date: "2026-11-01", openingBalance: 1, status: "closed", createdBy: MEMBER_ID })] });
+    await expect(createDailyCashCommands(ports).reopenBox(MEMBER, 1)).rejects.toThrow(DailyCashError);
+    expect(boxes[0].status).toBe("closed");
+  });
+});
+
+describe("the owner of the shared chain", () => {
+  it("edits and reopens a box created by a member", async () => {
+    const { ports, entries, boxes } = fake({ boxes: [box({ id: 1, date: "2026-11-01", openingBalance: 1, status: "closed", createdBy: MEMBER_ID })] });
+    const commands = createDailyCashCommands(ports);
+    await commands.reopenBox(USER, 1);
+    await commands.addIncome(USER, 1, { detail: "Recarga", value: 9 });
+    expect(boxes[0].status).toBe("open");
+    expect(entries).toHaveLength(1);
+  });
+
+  it("edits a box without a creator (created before the shared chain)", async () => {
+    const { ports, entries } = fake({ boxes: [box({ id: 1, date: "2026-11-01", openingBalance: 1, createdBy: null })] });
+    await createDailyCashCommands(ports).addIncome(USER, 1, { detail: "Recarga", value: 9 });
+    expect(entries).toHaveLength(1);
   });
 });

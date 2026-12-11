@@ -211,6 +211,33 @@ export function canUseDailyCash(flag: unknown): boolean {
   return flag === true;
 }
 
+/** A user's place in the one shared daily-cash chain: whose chain it is and whether she is its owner. */
+export interface DailyCashAccess {
+  ownerId: string;
+  isOwner: boolean;
+}
+
+/**
+ * Resolves a user's access to the daily cash. The flagged owner owns her chain; a user with
+ * `dailyCashMemberOf` (and no flag) is a member of that owner's chain: she sees every box, creates
+ * boxes and edits the ones she created. `null` = closed.
+ */
+export function dailyCashAccess(user: { id: string; hasDailyCash: unknown; dailyCashMemberOf: unknown }): DailyCashAccess | null {
+  if (canUseDailyCash(user.hasDailyCash)) return { ownerId: user.id, isOwner: true };
+  if (typeof user.dailyCashMemberOf === "string" && user.dailyCashMemberOf !== "") return { ownerId: user.dailyCashMemberOf, isOwner: false };
+  return null;
+}
+
+/** The owner edits every box of her chain; a member only the boxes she created (`createdBy` null = the owner's). */
+export function canEditBox(access: DailyCashAccess, userId: string, createdBy: string | null): boolean {
+  return access.isOwner || (createdBy !== null && createdBy === userId);
+}
+
+/** Opening a closed box again is the owner's alone. */
+export function canReopenBox(access: DailyCashAccess): boolean {
+  return access.isOwner;
+}
+
 /**
  * The enturnamientos (vehicle turn queue) are outside the role matrix too: two flags on the user
  * decide. `canAdminTurns` administers (jornadas, window, order, any turn) and implies everything an
