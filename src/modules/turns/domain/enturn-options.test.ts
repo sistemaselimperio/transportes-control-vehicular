@@ -54,6 +54,10 @@ describe("enturnOptions", () => {
     expect(defaultDayId).toBe(3);
   });
 
+  it("defaults an admin looking at today to the next jornada, the day-before option comes first", () => {
+    expect(enturnOptions({ actor: admin, days: [today, next], today: TODAY, now: BOTH_OPEN, controlDate: TODAY }).defaultDayId).toBe(2);
+  });
+
   it("defaults an admin to the first option when the one on screen is not among them", () => {
     expect(enturnOptions({ actor: admin, days: [today, next], today: TODAY, now: NONE, controlDate: "2026-12-01" }).defaultDayId).toBe(2);
   });

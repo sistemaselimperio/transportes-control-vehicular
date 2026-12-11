@@ -17,7 +17,7 @@ const RANK = { next: 0, today: 1, other: 2 } as const;
 /**
  * The options among the given jornadas (the next one, today's and the one on screen, those that exist): an
  * enturner gets those with an open window, an admin all of them. The next jornada comes first, then today, then
- * any other by date. The default is the first option, or for an admin the one on screen when it is among them.
+ * any other by date. The default is the first option, or for an admin the one on screen when it is among them and is not today.
  */
 export function enturnOptions(input: {
   actor: TurnActor;
@@ -36,6 +36,7 @@ export function enturnOptions(input: {
     options.push({ dayId: day.id, date: day.date, kind: day.date === nextDate ? "next" : day.date === today ? "today" : "other", origin });
   }
   options.sort((a, b) => RANK[a.kind] - RANK[b.kind] || a.date.localeCompare(b.date));
-  const onScreen = actor.canAdmin ? options.find((o) => o.date === input.controlDate) : undefined;
+  // Today on screen is the usual view: it must not beat the day-before option, which is the preferred one.
+  const onScreen = actor.canAdmin ? options.find((o) => o.date === input.controlDate && o.kind !== "today") : undefined;
   return { options, defaultDayId: (onScreen ?? options[0])?.dayId ?? null };
 }
