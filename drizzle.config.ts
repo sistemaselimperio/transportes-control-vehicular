@@ -15,6 +15,6 @@ export default defineConfig({
   dialect: "postgresql",
   dbCredentials: { url },
   // The Supabase project is shared: never introspect or touch other apps' schemas.
-  schemaFilter: ["transportes", "comercial"],
+  schemaFilter: ["transportes", "comercial", "recursos_humanos"],
   migrations: { schema: "transportes", table: "__drizzle_migrations" },
 });

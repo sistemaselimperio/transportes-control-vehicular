@@ -2,7 +2,7 @@ import { headers } from "next/headers";
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
-import { canAssignDrivers, canDeleteVehicles, canDeliverOrders, canEditVehicleCapacity, canEditVehicles, canManageSection, canManageVehicleFiles, canTransferVehicles, canUseCoteroPayments, dailyCashAccess, canManageCompanyPoints, canUseTurns, canUsePettyCash, canViewSection, ForbiddenError, homePath, parseRole, type Section } from "@/lib/permissions";
+import { canAssignDrivers, canDeleteVehicles, canDeliverOrders, canEditVehicleCapacity, canEditVehicles, canManageSection, canManageVehicleFiles, canTransferVehicles, canUseCoteroPayments, canUseHumanResources, dailyCashAccess, canManageCompanyPoints, canUseTurns, canUsePettyCash, canViewSection, ForbiddenError, homePath, parseRole, type Section } from "@/lib/permissions";
 
 /** The session of this request, read once however many components ask. Reads headers: request time only. */
 export const getRequestSession = cache(async () => auth.api.getSession({ headers: await headers() }));
@@ -125,6 +125,25 @@ export async function requireCoteroPaymentsAccess() {
   const session = await getRequestSession();
   if (!session) redirect("/login");
   if (!canUseCoteroPayments(session.user.hasCoteroPayments)) redirect(homePath(parseRole(session.user.role)));
+  return session;
+}
+
+/**
+ * Human-resources reads and writes: only users flagged with `hasHumanResources` (not a role, and not
+ * implied by admin). The flag is read from the stored session user on every call, so it cannot be
+ * skipped by calling an action directly. Throws `ForbiddenError` otherwise.
+ */
+export async function requireHumanResources() {
+  const session = await requireSession();
+  if (!canUseHumanResources(session.user.hasHumanResources)) throw new ForbiddenError();
+  return session;
+}
+
+/** For human-resources pages: sends a signed-out user to the login and anyone without the flag to its home. */
+export async function requireHumanResourcesAccess() {
+  const session = await getRequestSession();
+  if (!session) redirect("/login");
+  if (!canUseHumanResources(session.user.hasHumanResources)) redirect(homePath(parseRole(session.user.role)));
   return session;
 }
 

@@ -39,6 +39,8 @@ export const auth = betterAuth({
       hasDailyCash: { type: "boolean", required: true, defaultValue: false, input: false },
       // Same for the owner whose daily cash chain this user is a member of.
       dailyCashMemberOf: { type: "string", required: false, input: false },
+      // Same for the human-resources access flag.
+      hasHumanResources: { type: "boolean", required: true, defaultValue: false, input: false },
       // Same for the enturnamientos flags.
       canAdminTurns: { type: "boolean", required: true, defaultValue: false, input: false },
       canEnturn: { type: "boolean", required: true, defaultValue: false, input: false },

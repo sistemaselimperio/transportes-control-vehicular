@@ -17,6 +17,7 @@ import {
   canManageCompanyPoints,
   canUseCoteroPayments,
   canUseDailyCash,
+  canUseHumanResources,
   dailyCashAccess,
   canEditBox,
   canReopenBox,
@@ -331,6 +332,20 @@ describe("canUseDailyCash", () => {
     expect(canUseDailyCash(null)).toBe(false);
     expect(canUseDailyCash("true")).toBe(false);
     expect(canUseDailyCash(1)).toBe(false);
+  });
+});
+
+describe("canUseHumanResources", () => {
+  it("is only for users flagged for it", () => {
+    expect(canUseHumanResources(true)).toBe(true);
+    expect(canUseHumanResources(false)).toBe(false);
+  });
+
+  it("is closed for anything that is not exactly true", () => {
+    expect(canUseHumanResources(undefined)).toBe(false);
+    expect(canUseHumanResources(null)).toBe(false);
+    expect(canUseHumanResources("true")).toBe(false);
+    expect(canUseHumanResources(1)).toBe(false);
   });
 });
 

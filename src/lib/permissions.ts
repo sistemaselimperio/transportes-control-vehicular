@@ -211,6 +211,15 @@ export function canUseDailyCash(flag: unknown): boolean {
   return flag === true;
 }
 
+/**
+ * Human resources (recursos humanos) is outside the role matrix too: only users flagged with
+ * `hasHumanResources` see or use it, whatever their role (an admin does not get it implicitly).
+ * Closed for anything but `true`.
+ */
+export function canUseHumanResources(flag: unknown): boolean {
+  return flag === true;
+}
+
 /** A user's place in the one shared daily-cash chain: whose chain it is and whether she is its owner. */
 export interface DailyCashAccess {
   ownerId: string;

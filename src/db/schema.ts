@@ -22,6 +22,10 @@ import {
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 
+// The human-resources tables live in their own schema (see `hr-schema.ts`); re-exported so `db.query`
+// and drizzle-kit see them through this one entry point.
+export * from "./hr-schema";
+
 export const transportes = pgSchema("transportes");
 /** The commercial area (clients, deliveries, loads) lives in its own schema of the shared project. */
 export const comercial = pgSchema("comercial");
@@ -836,6 +840,8 @@ export const user = transportes.table("user", {
   hasDailyCash: boolean("has_daily_cash").notNull().default(false),
   /** Member of the daily cash chain of this user (the owner): sees every box, creates boxes and edits her own; null for everyone else. */
   dailyCashMemberOf: text("daily_cash_member_of").references((): AnyPgColumn => user.id, { onDelete: "set null" }),
+  /** Only users with this flag see and use the human-resources section (see `src/modules/human-resources`). */
+  hasHumanResources: boolean("has_human_resources").notNull().default(false),
   /** Administers the enturnamientos: jornadas, window, order and any turn (see `src/modules/turns`). */
   canAdminTurns: boolean("can_admin_turns").notNull().default(false),
   /** Enturns vehicles (and cancels own turns) while a jornada window is open. */

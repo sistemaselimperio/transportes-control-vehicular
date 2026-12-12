@@ -1,0 +1,116 @@
+/**
+ * Maps the rows of the legacy HR app's JSON export (snake_case columns, as dumped from its
+ * database) to insert rows of the `recursos_humanos` tables. Pure: reading files and writing to
+ * the database belong to `scripts/import-hr-foundation.ts`.
+ */
+import type { companies, employees } from "@/db/hr-schema";
+
+export type CompanyInsert = typeof companies.$inferInsert;
+export type EmployeeInsert = typeof employees.$inferInsert;
+
+type SourceRow = Record<string, unknown>;
+
+/** A required text column: a non-empty string, or the import fails naming the column. */
+function required(row: SourceRow, column: string): string {
+  const value = row[column];
+  if (typeof value !== "string" || value === "") throw new Error(`Row without ${column}: ${JSON.stringify(row)}`);
+  return value;
+}
+
+/** An optional text column: absent or null becomes null; anything else is kept as it is. */
+function text(row: SourceRow, column: string): string | null {
+  const value = row[column];
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string") throw new Error(`Column ${column} is not text: ${JSON.stringify(value)}`);
+  return value;
+}
+
+/** A text column with a database default, used when the export does not carry the column at all. */
+function textOr(row: SourceRow, column: string, fallback: string): string {
+  const value = row[column];
+  if (value === undefined) return fallback;
+  if (typeof value !== "string") throw new Error(`Column ${column} is not text: ${JSON.stringify(value)}`);
+  return value;
+}
+
+function boolOr(row: SourceRow, column: string, fallback: boolean): boolean {
+  const value = row[column];
+  if (value === undefined || value === null) return fallback;
+  if (typeof value !== "boolean") throw new Error(`Column ${column} is not a boolean: ${JSON.stringify(value)}`);
+  return value;
+}
+
+/** A `date` column: "YYYY-MM-DD", or a timestamp-shaped string cut down to its calendar day. */
+function date(row: SourceRow, column: string): string | null {
+  const value = row[column];
+  if (value === undefined || value === null) return null;
+  const match = typeof value === "string" ? /^(\d{4}-\d{2}-\d{2})(?:[T ].*)?$/.exec(value) : null;
+  if (!match) throw new Error(`Column ${column} is not a date: ${JSON.stringify(value)}`);
+  return match[1];
+}
+
+/** A required `timestamptz` column. */
+function timestamp(row: SourceRow, column: string): Date {
+  const value = row[column];
+  const parsed = typeof value === "string" ? new Date(value) : null;
+  if (!parsed || Number.isNaN(parsed.getTime())) throw new Error(`Column ${column} is not a timestamp: ${JSON.stringify(value)}`);
+  return parsed;
+}
+
+export function mapCompanyRow(row: SourceRow): CompanyInsert {
+  return {
+    id: required(row, "id"),
+    name: required(row, "name"),
+    nit: text(row, "nit"),
+    logoPath: text(row, "logo_path"),
+    logoName: text(row, "logo_name"),
+    createdAt: timestamp(row, "created_at"),
+  };
+}
+
+export function mapEmployeeRow(row: SourceRow): EmployeeInsert {
+  return {
+    id: required(row, "id"),
+    cedula: required(row, "cedula"),
+    companyId: text(row, "company_id"),
+    fullName: required(row, "full_name"),
+    firstName: text(row, "first_name"),
+    lastName: text(row, "last_name"),
+    idType: textOr(row, "id_type", "cc"),
+    idIssuePlace: text(row, "id_issue_place"),
+    email: text(row, "email"),
+    phone: text(row, "phone"),
+    landline: text(row, "landline"),
+    address: text(row, "address"),
+    municipality: text(row, "municipality"),
+    position: text(row, "position"),
+    workLocation: text(row, "work_location"),
+    workSchedule: text(row, "work_schedule"),
+    folderNumber: text(row, "folder_number"),
+    contractType: textOr(row, "contract_type", "fijo"),
+    contractEndDate: date(row, "contract_end_date"),
+    contractNote: text(row, "contract_note"),
+    hireDate: date(row, "hire_date"),
+    exitDate: date(row, "exit_date"),
+    status: textOr(row, "status", "activo"),
+    hasMedicalExam: boolOr(row, "has_medical_exam", false),
+    medicalExamDate: date(row, "medical_exam_date"),
+    eps: text(row, "eps"),
+    arl: text(row, "arl"),
+    pensionFund: text(row, "pension_fund"),
+    severanceFund: text(row, "severance_fund"),
+    compensationFund: text(row, "compensation_fund"),
+    bankName: text(row, "bank_name"),
+    bankAccountType: text(row, "bank_account_type"),
+    bankAccountNumber: text(row, "bank_account_number"),
+    contact1Name: text(row, "contact1_name"),
+    contact1Phone: text(row, "contact1_phone"),
+    contact1Relationship: text(row, "contact1_relationship"),
+    contact2Name: text(row, "contact2_name"),
+    contact2Phone: text(row, "contact2_phone"),
+    contact2Relationship: text(row, "contact2_relationship"),
+    notes: text(row, "notes"),
+    createdAt: timestamp(row, "created_at"),
+    updatedAt: timestamp(row, "updated_at"),
+  };
+}

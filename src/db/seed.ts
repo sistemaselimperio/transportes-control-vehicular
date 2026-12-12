@@ -71,6 +71,8 @@ async function seedUser(user: {
   hasCoteroPayments?: boolean;
   /** Sees the daily cash box (caja diaria). */
   hasDailyCash?: boolean;
+  /** Sees the human-resources section (recursos humanos). */
+  hasHumanResources?: boolean;
   /** Username of the owner whose daily cash boxes this user may only read. */
   dailyCashMemberOfUsername?: string;
   /** Administers the enturnamientos (jornadas, window, order, any turn). */
@@ -105,6 +107,9 @@ async function seedUser(user: {
     if (user.hasDailyCash) {
       await db.update(schema.user).set({ hasDailyCash: true }).where(eq(schema.user.id, existing.id));
     }
+    if (user.hasHumanResources) {
+      await db.update(schema.user).set({ hasHumanResources: true }).where(eq(schema.user.id, existing.id));
+    }
     if (dailyCashMemberOf) {
       await db.update(schema.user).set({ dailyCashMemberOf }).where(eq(schema.user.id, existing.id));
     }
@@ -129,6 +134,7 @@ async function seedUser(user: {
     hasPettyCash: user.hasPettyCash ?? false,
     hasCoteroPayments: user.hasCoteroPayments ?? false,
     hasDailyCash: user.hasDailyCash ?? false,
+    hasHumanResources: user.hasHumanResources ?? false,
     dailyCashMemberOf,
     canAdminTurns: user.canAdminTurns ?? false,
     canEnturn: user.canEnturn ?? false,
