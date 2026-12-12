@@ -1,5 +1,6 @@
 import { getSessionCookie } from "better-auth/cookies";
 import { NextResponse, type NextRequest } from "next/server";
+import { isPublicPath, publicPageHeaders } from "@/lib/public-paths";
 
 /**
  * Optimistic gate: redirects unauthenticated requests to /login based on the
@@ -9,12 +10,12 @@ export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const hasSession = Boolean(getSessionCookie(request));
 
-  // A cookie may belong to a session that no longer exists, so /login is
-  // never redirected here: the login page validates the real session itself.
-  if (pathname === "/login") return NextResponse.next();
-  // The daily inspection form is public: drivers fill it in without an account. Its server action
-  // posts to this same path and validates everything itself.
-  if (pathname === "/preoperacional") return NextResponse.next();
+  // Public paths (login, the daily inspection form, the signing links) never need the session cookie.
+  if (isPublicPath(pathname)) {
+    const response = NextResponse.next();
+    for (const [name, value] of Object.entries(publicPageHeaders(pathname))) response.headers.set(name, value);
+    return response;
+  }
   if (!hasSession) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
