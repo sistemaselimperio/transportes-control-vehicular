@@ -1,0 +1,220 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { saveGeneratedDocumentAction, shareDocumentAction } from "../application/document-actions";
+import type { TemplateView } from "../application/document-queries";
+import { fillTemplate, renderDocument } from "../domain/document-text";
+import type { DocumentCompany, DocumentEmployee } from "../domain/document-types";
+import { AUTENTIC_URL, signingPath } from "../domain/shared-document";
+import { downloadDocumentPdf } from "./document-pdf";
+import { specialDocFor } from "./special-docs";
+
+interface Options {
+  employees: readonly DocumentEmployee[];
+  companies: readonly DocumentCompany[];
+  isleroLogoUrl: string | null;
+  templates: readonly TemplateView[];
+  /** Success message of the screen. */
+  flash: (message: string) => void;
+  onError: (message: string) => void;
+  /** After a PDF was generated and saved to the history. */
+  onGenerated: () => void;
+}
+
+export interface ShareLink {
+  url: string;
+  name: string;
+  label: string;
+}
+
+/** The state and the actions of the "Generar PDF" tab: pick a base document and an employee, fill, preview, download, share. */
+export function useDocumentGenerator({ employees, companies, isleroLogoUrl, templates, flash, onError, onGenerated }: Options) {
+  const [templateId, setTemplateId] = useState("");
+  const [employeeId, setEmployeeId] = useState("");
+  const [search, setSearch] = useState("");
+  /* Temporary extra text: used only in the current PDF, never saved in the template. */
+  const [extra, setExtra] = useState("");
+  /* Where it goes: "start", "end", or n = after line n. */
+  const [extraPos, setExtraPos] = useState("end");
+  /* The edits of a special document's form, tied to the template and employee they were made for. */
+  const [edits, setEdits] = useState<{ scope: string; input: unknown } | null>(null);
+  const [sharing, setSharing] = useState(false);
+  const [shareLink, setShareLink] = useState<ShareLink | null>(null);
+
+  const template = templates.find((t) => t.id === templateId);
+  const employee = employees.find((e) => e.id === employeeId);
+  const company = companies.find((c) => c.id === employee?.companyId);
+
+  /* A special document (own form and PDF), or the text of the template when there is none. */
+  const ui = template ? specialDocFor(template) : undefined;
+  const scope = `${template?.id ?? ""}:${employee?.id ?? ""}`;
+  const defaults = useMemo(
+    () => (ui && employee ? ui.spec.defaults({ employee, company, companies }) : null),
+    [ui, employee, company, companies],
+  );
+  const input = ui && defaults ? (edits?.scope === scope ? edits.input : defaults) : null;
+  const setInput = (next: unknown) => setEdits({ scope, input: next });
+  const active = ui && input ? ui : undefined;
+
+  const isIslero = `${employee?.position ?? ""} ${employee?.workLocation ?? ""}`.toLowerCase().includes("isler");
+  const defaultLogo = isIslero ? (isleroLogoUrl ?? company?.logoPath ?? null) : (company?.logoPath ?? null);
+  const logo = active?.spec.logoPath ? active.spec.logoPath(input, { companies, isleroLogoPath: isleroLogoUrl }) : defaultLogo;
+
+  const templateCompanyId = template?.companyId ?? null;
+  const visibleEmployees = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return employees
+      .filter((e) => !templateCompanyId || e.companyId === templateCompanyId)
+      .filter((e) => !term || e.fullName.toLowerCase().includes(term) || e.cedula.toLowerCase().includes(term))
+      .slice(0, 60);
+  }, [employees, search, templateCompanyId]);
+
+  const baseText = useMemo(() => {
+    if (!employee || !template) return "";
+    if (template.body.trim()) return fillTemplate(template.body, employee, company);
+    return renderDocument(template.category, { employee, company, extra: "" });
+  }, [employee, template, company]);
+
+  const lines = useMemo(
+    () =>
+      baseText
+        .split(/\n/)
+        .map((l) => l.trim())
+        .filter((l) => l.length > 0),
+    [baseText],
+  );
+
+  const text = useMemo(() => {
+    if (!baseText) return "";
+    const add = extra.trim();
+    if (!add) return baseText;
+    if (extraPos === "start") return `${add}\n\n${baseText}`;
+    if (extraPos === "end") return `${baseText}\n\n${add}`;
+    const idx = Number(extraPos);
+    if (!Number.isFinite(idx)) return `${baseText}\n\n${add}`;
+    const parts = [...lines];
+    parts.splice(idx + 1, 0, add);
+    return parts.join("\n\n");
+  }, [baseText, extra, extraPos, lines]);
+
+  const resetExtra = () => {
+    setExtra("");
+    setExtraPos("end");
+  };
+
+  /** "Usar" on a base document: starts over with that template. */
+  const use = (t: TemplateView) => {
+    setTemplateId(t.id);
+    setEmployeeId("");
+    setSearch("");
+    resetExtra();
+  };
+
+  /** The template was deleted: forget it if it was the chosen one. */
+  const forget = (id: string) => {
+    if (templateId === id) setTemplateId("");
+  };
+
+  const guard = () => {
+    if (!template || !employee) {
+      onError("Selecciona el documento y el empleado.");
+      return false;
+    }
+    return true;
+  };
+
+  /** Validates the special document; reports the error and returns false when it is not valid. */
+  const validateSpecial = () => {
+    if (!ui) return true;
+    if (!active) return false;
+    const error = active.spec.validate(input);
+    if (error) onError(error);
+    return !error;
+  };
+
+  const downloadPdf = () =>
+    active ? active.downloadPdf(input, logo) : downloadDocumentPdf({ title: `${template!.name} — ${employee!.fullName}`, text, logoUrl: logo });
+
+  /* The history is informational: a failure to save it never blocks the PDF. */
+  const saveHistory = async () => {
+    if (!template || !employee) return;
+    try {
+      await saveGeneratedDocumentAction({ templateId: template.id, employeeId: employee.id, content: active ? active.spec.toText(input) : text });
+    } catch {
+      /* ignored on purpose */
+    }
+  };
+
+  const generatePdf = async (): Promise<boolean> => {
+    if (!guard()) return false;
+    if (!validateSpecial()) return false;
+    try {
+      await downloadPdf();
+    } catch {
+      onError("No se pudo generar el PDF.");
+      return false;
+    }
+    await saveHistory();
+    flash(`PDF generado: ${template!.name} — ${employee!.fullName}.`);
+    onGenerated();
+    return true;
+  };
+
+  /* As in the legacy app: it opens the signature service even when the PDF could not be generated. */
+  const toAutentic = async () => {
+    if (!guard()) return;
+    await generatePdf();
+    window.open(AUTENTIC_URL, "_blank", "noopener");
+  };
+
+  const share = async () => {
+    if (!guard() || !active?.share || !employee || !validateSpecial()) return;
+    setSharing(true);
+    try {
+      const result = await shareDocumentAction({ employeeId: employee.id, kind: active.spec.key, input });
+      if (!result.ok) {
+        onError(result.error);
+        return;
+      }
+      setShareLink({ url: `${window.location.origin}${signingPath(result.value.token)}`, name: employee.fullName, label: active.spec.label });
+    } catch {
+      onError("No se pudo crear el link.");
+    } finally {
+      setSharing(false);
+    }
+  };
+
+  return {
+    templateId,
+    employeeId,
+    setEmployeeId,
+    search,
+    setSearch,
+    extra,
+    setExtra,
+    extraPos,
+    setExtraPos,
+    resetExtra,
+    template,
+    employee,
+    company,
+    ui,
+    active,
+    input,
+    setInput,
+    logo,
+    visibleEmployees,
+    lines,
+    text,
+    sharing,
+    shareLink,
+    closeShareLink: () => setShareLink(null),
+    use,
+    forget,
+    generatePdf,
+    toAutentic,
+    share,
+  };
+}
+
+export type DocumentGenerator = ReturnType<typeof useDocumentGenerator>;

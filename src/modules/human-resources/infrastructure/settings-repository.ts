@@ -3,7 +3,7 @@ import { db, schema } from "@/db";
 import type { CompanyDetail, SettingsPorts } from "../application/settings-commands";
 import { ISLERO_LOGO_KEY, logoExtension, parseStoredLogo, type StoredLogo } from "../domain/company";
 
-const { companies, employees, appSettings, holidays } = schema;
+const { companies, employees, appSettings, holidays, documentTemplates } = schema;
 
 const toDetail = (r: typeof companies.$inferSelect): CompanyDetail => ({ id: r.id, name: r.name, nit: r.nit, logoPath: r.logoPath, logoName: r.logoName });
 
@@ -75,6 +75,10 @@ export const settingsRepository: SettingsPorts = {
   },
   async countCompanyEmployees(id) {
     const [row] = await db.select({ n: count() }).from(employees).where(eq(employees.companyId, id));
+    return row.n;
+  },
+  async countCompanyTemplates(id) {
+    const [row] = await db.select({ n: count() }).from(documentTemplates).where(eq(documentTemplates.companyId, id));
     return row.n;
   },
   async deleteCompany(id) {

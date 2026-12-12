@@ -3,7 +3,8 @@
  * database) to insert rows of the `recursos_humanos` tables. Pure: reading files and writing to
  * the database belong to `scripts/import-hr-foundation.ts`.
  */
-import type { appSettings, companies, employees, holidays, importBatches, incapacities, leaves, licenses, payrollPeriods, terminations, vacationEntitlements, vacations } from "@/db/hr-schema";
+import { legacyKindOf, stripKind } from "./shared-document";
+import type { appSettings, companies, documentTemplates, employees, generatedDocuments, holidays, importBatches, incapacities, leaves, licenses, payrollPeriods, sharedLiquidations, terminations, vacationEntitlements, vacations } from "@/db/hr-schema";
 
 export type CompanyInsert = typeof companies.$inferInsert;
 export type EmployeeInsert = typeof employees.$inferInsert;
@@ -17,6 +18,9 @@ export type EntitlementInsert = typeof vacationEntitlements.$inferInsert;
 export type HolidayInsert = typeof holidays.$inferInsert;
 export type AppSettingInsert = typeof appSettings.$inferInsert;
 export type PayrollPeriodInsert = typeof payrollPeriods.$inferInsert;
+export type DocumentTemplateInsert = typeof documentTemplates.$inferInsert;
+export type GeneratedDocumentInsert = typeof generatedDocuments.$inferInsert;
+export type SharedDocumentInsert = typeof sharedLiquidations.$inferInsert;
 
 type SourceRow = Record<string, unknown>;
 
@@ -287,5 +291,58 @@ export function mapAppSettingRow(row: SourceRow): AppSettingInsert {
     value: value as Record<string, unknown>,
     createdAt: timestamp(row, "created_at"),
     updatedAt: timestamp(row, "updated_at"),
+  };
+}
+
+export function mapDocumentTemplateRow(row: SourceRow): DocumentTemplateInsert {
+  return {
+    id: required(row, "id"),
+    name: required(row, "name"),
+    category: textOr(row, "category", "general"),
+    description: text(row, "description"),
+    filePath: text(row, "file_path"),
+    body: textOr(row, "body", ""),
+    companyId: text(row, "company_id"),
+    createdAt: timestamp(row, "created_at"),
+    updatedAt: timestamp(row, "updated_at"),
+  };
+}
+
+/** The template and the employee may have been deleted since: their links stay null, the copied names stay. */
+export function mapGeneratedDocumentRow(row: SourceRow): GeneratedDocumentInsert {
+  return {
+    id: required(row, "id"),
+    templateId: text(row, "template_id"),
+    templateName: required(row, "template_name"),
+    employeeId: text(row, "employee_id"),
+    employeeName: required(row, "employee_name"),
+    companyName: text(row, "company_name"),
+    content: required(row, "content"),
+    createdAt: timestamp(row, "created_at"),
+  };
+}
+
+/**
+ * A signing link. The id and the token are kept so the links already sent keep working; the legacy author is
+ * a Supabase auth id with no counterpart here (`createdBy` stays null). The legacy app ignored the `kind`
+ * column and read `data.__kind`: here `kind` is the single source of truth, taken from `data.__kind` when
+ * it is there (the value the app really used) and from the column otherwise, and `__kind` is removed from `data`.
+ */
+export function mapSharedDocumentRow(row: SourceRow): SharedDocumentInsert {
+  const data = row.data;
+  if (typeof data !== "object" || data === null || Array.isArray(data)) throw new Error(`Row without data: ${JSON.stringify(row).slice(0, 200)}`);
+  const signedAt = row.signed_at === undefined || row.signed_at === null ? null : timestamp(row, "signed_at");
+  return {
+    id: required(row, "id"),
+    token: required(row, "token"),
+    employeeId: text(row, "employee_id"),
+    employeeName: required(row, "employee_name"),
+    kind: legacyKindOf(data, text(row, "kind")),
+    data: stripKind(data as Record<string, unknown>),
+    logoPath: text(row, "logo_path"),
+    firma: text(row, "firma"),
+    signedAt,
+    createdBy: null,
+    createdAt: timestamp(row, "created_at"),
   };
 }

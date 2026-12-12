@@ -13,6 +13,7 @@ const company = (id: string, patch: Partial<CompanyDetail> = {}): CompanyDetail 
 interface World {
   companies: Map<string, CompanyDetail>;
   employeesOf: Map<string, number>;
+  templatesOf: Map<string, number>;
   islero: StoredLogo | null;
   holidays: Map<string, HolidayRecord>;
   files: Map<string, Buffer>;
@@ -20,7 +21,7 @@ interface World {
 }
 
 function setup(patch: Partial<World> = {}, options: { failSetLogo?: boolean; failRemove?: boolean } = {}) {
-  const world: World = { companies: new Map(), employeesOf: new Map(), islero: null, holidays: new Map(), files: new Map(), removed: [], ...patch };
+  const world: World = { companies: new Map(), employeesOf: new Map(), templatesOf: new Map(), islero: null, holidays: new Map(), files: new Map(), removed: [], ...patch };
   let counter = 0;
   const ports: SettingsPorts = {
     findCompany: async (id) => world.companies.get(id) ?? null,
@@ -44,6 +45,7 @@ function setup(patch: Partial<World> = {}, options: { failSetLogo?: boolean; fai
       return true;
     },
     countCompanyEmployees: async (id) => world.employeesOf.get(id) ?? 0,
+    countCompanyTemplates: async (id) => world.templatesOf.get(id) ?? 0,
     deleteCompany: async (id) => world.companies.delete(id),
     getIsleroLogo: async () => world.islero,
     setIsleroLogo: async (logo) => {
@@ -170,6 +172,17 @@ describe("deleteCompany", () => {
     const { world, commands } = setup({ companies: new Map([["a", company("a")]]), employeesOf: new Map([["a", 3]]) });
     await expect(commands.deleteCompany("a")).rejects.toThrow(/3 empleados/);
     expect(world.companies.has("a")).toBe(true);
+  });
+
+  it("refuses while document templates belong to the company, because the database would silently make them global", async () => {
+    const { world, commands } = setup({ companies: new Map([["a", company("a")]]), templatesOf: new Map([["a", 2]]) });
+    await expect(commands.deleteCompany("a")).rejects.toThrow(/2 documentos base/);
+    expect(world.companies.has("a")).toBe(true);
+  });
+
+  it("names the one template in the singular", async () => {
+    const { commands } = setup({ companies: new Map([["a", company("a")]]), templatesOf: new Map([["a", 1]]) });
+    await expect(commands.deleteCompany("a")).rejects.toThrow(/1 documento base pertenece/);
   });
 
   it("says when the company is gone", async () => {

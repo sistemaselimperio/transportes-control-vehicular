@@ -27,6 +27,8 @@ export interface SettingsPorts {
   /** Saves or clears the logo of a company; false when it does not exist. */
   setCompanyLogo(id: string, logo: StoredLogo | null): Promise<boolean>;
   countCompanyEmployees(id: string): Promise<number>;
+  /** Document templates tied to the company. */
+  countCompanyTemplates(id: string): Promise<number>;
   deleteCompany(id: string): Promise<boolean>;
   getIsleroLogo(): Promise<StoredLogo | null>;
   setIsleroLogo(logo: StoredLogo | null): Promise<void>;
@@ -102,8 +104,9 @@ export function createSettingsCommands(deps: SettingsDeps) {
     },
 
     /**
-     * Deletes a company. The legacy app had no way to; here it is refused while employees belong to it,
-     * because the database would silently leave them without company (and without their documents' logo).
+     * Deletes a company. The legacy app had no way to; here it is refused while employees or document templates
+     * belong to it, because the database would silently leave the employees without company (and without their
+     * documents' logo) and turn the templates into templates of every company.
      */
     async deleteCompany(id: string): Promise<void> {
       const company = await ports.findCompany(id);
@@ -112,6 +115,12 @@ export function createSettingsCommands(deps: SettingsDeps) {
       if (employees > 0) {
         throw new HumanResourcesError(
           `No se puede eliminar: ${employees === 1 ? "1 empleado pertenece" : `${employees} empleados pertenecen`} a esta empresa. Cámbialos de empresa primero.`,
+        );
+      }
+      const templates = await ports.countCompanyTemplates(id);
+      if (templates > 0) {
+        throw new HumanResourcesError(
+          `No se puede eliminar: ${templates === 1 ? "1 documento base pertenece" : `${templates} documentos base pertenecen`} a esta empresa. Cámbialos de empresa o elimínalos primero.`,
         );
       }
       if (!(await ports.deleteCompany(id))) throw new HumanResourcesError(GONE_COMPANY);

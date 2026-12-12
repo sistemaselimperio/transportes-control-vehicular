@@ -88,7 +88,7 @@ function CompanyCard({ company, onDone }: { company: Company; onDone: (message: 
         open={deleting}
         title="Eliminar empresa"
         description={company.name}
-        warning="Se elimina la empresa y su logo. Solo es posible si no tiene empleados."
+        warning="Se elimina la empresa y su logo. Solo es posible si no tiene empleados ni documentos base."
         action={() => deleteCompanyAction(company.id)}
         onClose={() => setDeleting(false)}
         onDone={onDone}

@@ -1,0 +1,80 @@
+/**
+ * Reads of the documents page. Never cached: every read re-checks the `hasHumanResources` flag of the
+ * session user. The logos reach the browser as guarded URLs, never as storage paths.
+ */
+import { requireHumanResources } from "@/lib/session";
+import { todayInBogota } from "@/modules/shared/domain/dates";
+import type { DocumentCompany, DocumentEmployee } from "../domain/document-types";
+import { loadIsleroLogo } from "../infrastructure/settings-repository";
+import {
+  isImageLogo,
+  loadCompanyLogoSources,
+  loadDocumentEmployees,
+  loadGeneratedDocuments,
+  loadSharedDocuments,
+  loadTemplates,
+} from "../infrastructure/document-repository";
+
+export interface TemplateView {
+  id: string;
+  name: string;
+  category: string;
+  body: string;
+  companyId: string | null;
+  /** ISO day. */
+  createdAt: string;
+}
+
+export interface GeneratedDocumentView {
+  id: string;
+  templateName: string;
+  employeeName: string;
+  companyName: string | null;
+  content: string;
+  /** ISO day. */
+  createdAt: string;
+}
+
+export interface SharedDocumentView {
+  id: string;
+  token: string;
+  kind: string;
+  employeeName: string;
+  data: Record<string, unknown>;
+  signedAt: string | null;
+  createdAt: string;
+}
+
+export interface DocumentsView {
+  employees: DocumentEmployee[];
+  /** `logoPath` is the guarded URL of the logo (null when it has none or is a PDF). */
+  companies: DocumentCompany[];
+  isleroLogoUrl: string | null;
+  templates: TemplateView[];
+  history: GeneratedDocumentView[];
+  shared: SharedDocumentView[];
+  today: string;
+}
+
+const day = (d: Date) => d.toISOString().slice(0, 10);
+
+export async function getDocumentsView(): Promise<DocumentsView> {
+  await requireHumanResources();
+  const [employees, companies, isleroLogo, templates, history, shared] = await Promise.all([
+    loadDocumentEmployees(),
+    loadCompanyLogoSources(),
+    loadIsleroLogo(),
+    loadTemplates(),
+    loadGeneratedDocuments(),
+    loadSharedDocuments(),
+  ]);
+  return {
+    employees,
+    companies: companies.map((c) => ({ ...c, logoPath: isImageLogo(c.logoPath) ? `/api/recursos-humanos/empresas/${c.id}/logo` : null })),
+    isleroLogoUrl: isleroLogo && isImageLogo(isleroLogo.path) ? "/api/recursos-humanos/configuracion/logo-islero" : null,
+    templates: templates.map((t) => ({ ...t, createdAt: day(t.createdAt) })),
+    history: history.map((h) => ({ ...h, createdAt: day(h.createdAt) })),
+    shared: shared.map((s) => ({ id: s.id, token: s.token, kind: s.kind, employeeName: s.employeeName, data: s.data, signedAt: s.signedAt ? day(s.signedAt) : null, createdAt: day(s.createdAt) })),
+    today: todayInBogota(),
+  };
+}

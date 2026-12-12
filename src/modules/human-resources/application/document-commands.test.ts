@@ -1,0 +1,205 @@
+import { describe, expect, it } from "vitest";
+import { HumanResourcesError } from "../domain/employee";
+import type { DocumentCompany } from "../domain/document-types";
+import type { DotacionInput } from "../domain/equipment-delivery";
+import type { LiquidacionInput } from "../domain/liquidation";
+import { createDocumentCommands, type DocumentPorts, type GeneratedDocumentValues, type SharedDocumentRow, type TemplateRecord } from "./document-commands";
+
+const COMPANIES: DocumentCompany[] = [
+  { id: "7d6b28d9-5e3b-4640-ba37-8da21a421604", name: "Transportes El Imperio SAS", nit: null, logoPath: "logos/tra.png" },
+  { id: "2e60ce88-cc72-4152-be34-73f04a46d57b", name: "Fabian Páez", nit: null, logoPath: null },
+];
+
+interface World {
+  templates: Map<string, TemplateRecord>;
+  employees: Map<string, { id: string; fullName: string; companyName: string | null }>;
+  generated: GeneratedDocumentValues[];
+  shared: Map<string, SharedDocumentRow>;
+  isleroLogoPath: string | null;
+}
+
+function setup() {
+  const world: World = {
+    templates: new Map([
+      ["t-plain", { id: "t-plain", name: "Contrato de trabajo", category: "contrato" }],
+      ["t-liq", { id: "t-liq", name: "Liquidación", category: "retiro" }],
+    ]),
+    employees: new Map([["e1", { id: "e1", fullName: "LUIS PINEDA", companyName: "Transportes El Imperio SAS" }]]),
+    generated: [],
+    shared: new Map(),
+    isleroLogoPath: "logos/islero.png",
+  };
+  let counter = 0;
+  const ports: DocumentPorts = {
+    findTemplate: async (id) => world.templates.get(id) ?? null,
+    insertTemplate: async (v) => {
+      const id = `t-${++counter}`;
+      world.templates.set(id, { id, name: v.name, category: v.category });
+      return { id };
+    },
+    updateTemplate: async (id, v) => {
+      if (!world.templates.has(id)) return false;
+      world.templates.set(id, { id, name: v.name, category: v.category });
+      return true;
+    },
+    deleteTemplate: async (id) => world.templates.delete(id),
+    findEmployeeSummary: async (id) => world.employees.get(id) ?? null,
+    insertGeneratedDocument: async (v) => {
+      world.generated.push(v);
+      return { id: `g-${world.generated.length}` };
+    },
+    deleteGeneratedDocument: async (id) => id.startsWith("g-"),
+    loadLogoSources: async () => ({ companies: COMPANIES, isleroLogoPath: world.isleroLogoPath }),
+    insertShared: async (v) => {
+      const id = `s-${++counter}`;
+      world.shared.set(id, { id, kind: v.kind, signedAt: null, employeeName: v.employeeName, data: v.data, logoPath: v.logoPath, createdBy: v.createdBy });
+      return { id, token: `token-${id}` };
+    },
+    findShared: async (id) => world.shared.get(id) ?? null,
+    updateUnsignedShared: async (id, v) => {
+      const row = world.shared.get(id);
+      if (!row || row.signedAt) return false;
+      world.shared.set(id, { ...row, employeeName: v.employeeName, data: v.data, logoPath: v.logoPath });
+      return true;
+    },
+    deleteShared: async (id) => world.shared.delete(id),
+  };
+  return { world, commands: createDocumentCommands({ ports }) };
+}
+
+const liquidation = (patch: Partial<LiquidacionInput> = {}): LiquidacionInput => ({
+  ciudad: "Chiquinquirá", fecha: "2026-03-02", nombre: "Luis Pineda", cedula: "1053348102", cargo: "Conductor",
+  dependenciaKey: "transportes", dependencia: "Transportes El Imperio SAS", fechaIngreso: "2026-01-01", fechaHasta: "2026-03-01",
+  diasServicio: 60, salario: 1_000_000, auxilio: 200_000, diasCesantias: 60, diasIntereses: 60, diasPrima: 60, diasVacaciones: 60,
+  divCesantias: 360, divIntereses: 360, divPrima: 360, divVacaciones: 720, tasaIntereses: 0.12, valorCesantias: null, observaciones: "", ...patch,
+});
+
+const TEMPLATE = { name: "Nuevo", category: "contrato", companyId: null, body: "Texto" };
+
+describe("templates", () => {
+  it("creates a template", async () => {
+    const { commands, world } = setup();
+    const { id } = await commands.createTemplate(TEMPLATE);
+    expect(world.templates.get(id)?.name).toBe("Nuevo");
+  });
+  it("updates a plain template", async () => {
+    const { commands, world } = setup();
+    await commands.updateTemplate("t-plain", { ...TEMPLATE, name: "Renombrado" });
+    expect(world.templates.get("t-plain")?.name).toBe("Renombrado");
+  });
+  it("refuses to edit a special template, which does not use its text", async () => {
+    const { commands } = setup();
+    await expect(commands.updateTemplate("t-liq", TEMPLATE)).rejects.toThrow("Los documentos especiales no se editan.");
+  });
+  it("tells when the template is gone", async () => {
+    const { commands } = setup();
+    await expect(commands.updateTemplate("nope", TEMPLATE)).rejects.toThrow(new HumanResourcesError("El documento base ya no existe."));
+    await expect(commands.deleteTemplate("nope")).rejects.toThrow("El documento base ya no existe.");
+  });
+  it("deletes a template, special ones included", async () => {
+    const { commands, world } = setup();
+    await commands.deleteTemplate("t-liq");
+    expect(world.templates.has("t-liq")).toBe(false);
+  });
+});
+
+describe("saveGeneratedDocument", () => {
+  it("copies the names of the template, the employee and its company", async () => {
+    const { commands, world } = setup();
+    await commands.saveGeneratedDocument({ templateId: "t-plain", employeeId: "e1", content: "Texto final" });
+    expect(world.generated).toEqual([
+      { templateId: "t-plain", templateName: "Contrato de trabajo", employeeId: "e1", employeeName: "LUIS PINEDA", companyName: "Transportes El Imperio SAS", content: "Texto final" },
+    ]);
+  });
+  it("refuses a template or an employee that does not exist", async () => {
+    const { commands } = setup();
+    await expect(commands.saveGeneratedDocument({ templateId: "nope", employeeId: "e1", content: "x" })).rejects.toThrow("El documento base ya no existe.");
+    await expect(commands.saveGeneratedDocument({ templateId: "t-plain", employeeId: "nope", content: "x" })).rejects.toThrow("El empleado ya no existe.");
+  });
+  it("deletes a history record and tells when it is gone", async () => {
+    const { commands } = setup();
+    await commands.deleteGeneratedDocument("g-1");
+    await expect(commands.deleteGeneratedDocument("zzz")).rejects.toThrow("El registro ya no existe.");
+  });
+});
+
+describe("shareDocument", () => {
+  it("stores the packed liquidation with its calculation, the logo of the dependency and the author", async () => {
+    const { commands, world } = setup();
+    const { id, token } = await commands.shareDocument("user-1", { employeeId: "e1", kind: "liquidacion", input: liquidation() });
+    expect(token).toBe(`token-${id}`);
+    const row = world.shared.get(id)!;
+    expect(row.kind).toBe("liquidacion");
+    expect(row.employeeName).toBe("LUIS PINEDA");
+    expect(row.logoPath).toBe("logos/tra.png");
+    expect(row.createdBy).toBe("user-1");
+    expect(Object.keys(row.data)).toEqual(["input", "calc"]);
+    expect(Object.keys(row.data)).not.toContain("__kind");
+  });
+  it("uses the islero logo for the service station dependency", async () => {
+    const { commands, world } = setup();
+    const { id } = await commands.shareDocument("u", { employeeId: "e1", kind: "liquidacion", input: liquidation({ dependenciaKey: "eds" }) });
+    expect(world.shared.get(id)?.logoPath).toBe("logos/islero.png");
+  });
+  it("stores a dotación with the logo of the chosen company", async () => {
+    const { commands, world } = setup();
+    const input: DotacionInput = { fecha: "2026-04-30", nombre: "A", cedula: "1", cargo: "X", proceso: "", empresaId: "7d6b28d9-5e3b-4640-ba37-8da21a421604", entregados: ["dotacion:overol"] };
+    const { id } = await commands.shareDocument("u", { employeeId: "e1", kind: "dotacion", input });
+    expect(world.shared.get(id)).toMatchObject({ kind: "dotacion", logoPath: "logos/tra.png", data: { input } });
+  });
+  it("refuses an invalid document with the message of its form", async () => {
+    const { commands } = setup();
+    await expect(commands.shareDocument("u", { employeeId: "e1", kind: "liquidacion", input: liquidation({ salario: 0 }) })).rejects.toThrow("Ingresa el salario básico mensual.");
+    await expect(
+      commands.shareDocument("u", { employeeId: "e1", kind: "dotacion", input: { fecha: "", nombre: "A", cedula: "1", cargo: "", proceso: "", empresaId: null, entregados: [] } }),
+    ).rejects.toThrow("Marca al menos un elemento entregado.");
+  });
+  it("refuses an employee that does not exist", async () => {
+    const { commands } = setup();
+    await expect(commands.shareDocument("u", { employeeId: "nope", kind: "liquidacion", input: liquidation() })).rejects.toThrow("El empleado ya no existe.");
+  });
+});
+
+describe("updateSharedLiquidation", () => {
+  it("rewrites an unsigned liquidation: name, data and logo", async () => {
+    const { commands, world } = setup();
+    const { id } = await commands.shareDocument("u", { employeeId: "e1", kind: "liquidacion", input: liquidation() });
+    await commands.updateSharedLiquidation(id, liquidation({ nombre: " Luis F. Pineda ", salario: 2_000_000, dependenciaKey: "fabian" }));
+    const row = world.shared.get(id)!;
+    expect(row.employeeName).toBe("Luis F. Pineda");
+    expect((row.data.input as LiquidacionInput).salario).toBe(2_000_000);
+    expect(row.logoPath).toBeNull();
+    expect(row.kind).toBe("liquidacion");
+  });
+  it("keeps the name when the new one is blank", async () => {
+    const { commands, world } = setup();
+    const { id } = await commands.shareDocument("u", { employeeId: "e1", kind: "liquidacion", input: liquidation() });
+    await commands.updateSharedLiquidation(id, liquidation({ nombre: "  " }));
+    expect(world.shared.get(id)?.employeeName).toBe("LUIS PINEDA");
+  });
+  it("refuses a signed liquidation", async () => {
+    const { commands, world } = setup();
+    const { id } = await commands.shareDocument("u", { employeeId: "e1", kind: "liquidacion", input: liquidation() });
+    world.shared.set(id, { ...world.shared.get(id)!, signedAt: new Date() });
+    await expect(commands.updateSharedLiquidation(id, liquidation())).rejects.toThrow("El trabajador ya firmó esta liquidación; no se puede editar.");
+  });
+  it("refuses a link that is not a liquidation, one that is gone and an invalid input", async () => {
+    const { commands, world } = setup();
+    const dot = await commands.shareDocument("u", { employeeId: "e1", kind: "dotacion", input: { fecha: "", nombre: "A", cedula: "1", cargo: "", proceso: "", empresaId: null, entregados: ["dotacion:overol"] } });
+    await expect(commands.updateSharedLiquidation(dot.id, liquidation())).rejects.toThrow("Solo se pueden editar las liquidaciones.");
+    await expect(commands.updateSharedLiquidation("nope", liquidation())).rejects.toThrow("El documento compartido ya no existe.");
+    const { id } = await commands.shareDocument("u", { employeeId: "e1", kind: "liquidacion", input: liquidation() });
+    await expect(commands.updateSharedLiquidation(id, liquidation({ fechaHasta: "2025-01-01" }))).rejects.toThrow("Revisa las fechas de ingreso y retiro.");
+    expect(world.shared.get(id)?.employeeName).toBe("LUIS PINEDA");
+  });
+});
+
+describe("deleteSharedDocument", () => {
+  it("deletes a link, even a signed one, and tells when it is gone", async () => {
+    const { commands, world } = setup();
+    const { id } = await commands.shareDocument("u", { employeeId: "e1", kind: "liquidacion", input: liquidation() });
+    await commands.deleteSharedDocument(id);
+    expect(world.shared.has(id)).toBe(false);
+    await expect(commands.deleteSharedDocument(id)).rejects.toThrow("El documento compartido ya no existe.");
+  });
+});

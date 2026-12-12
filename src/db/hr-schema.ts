@@ -238,3 +238,56 @@ export const appSettings = recursosHumanos.table("app_settings", {
   /** Set by the app on every update (the legacy database used a trigger). */
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/**
+ * Document templates of the documents page. A template with an empty `body` is a "special" one
+ * (liquidation, payroll, ...) or an old placeholder: the screen then falls back to the built-in text of its category.
+ * `description` and `file_path` are columns of the legacy table that no screen uses any more.
+ */
+export const documentTemplates = recursosHumanos.table("document_templates", {
+  id: uuid().primaryKey().defaultRandom(),
+  name: text().notNull(),
+  category: text().notNull().default("general"),
+  description: text(),
+  filePath: text("file_path"),
+  body: text().notNull().default(""),
+  /** Null = the template serves employees of any company. */
+  companyId: uuid("company_id").references(() => companies.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  /** Set by the app on every update (the legacy database used a trigger). */
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** One row per generated PDF: a plain-text copy of the document, kept as history (names are copied so they survive deletions). */
+export const generatedDocuments = recursosHumanos.table("generated_documents", {
+  id: uuid().primaryKey().defaultRandom(),
+  templateId: uuid("template_id").references(() => documentTemplates.id, { onDelete: "set null" }),
+  templateName: text("template_name").notNull(),
+  employeeId: uuid("employee_id").references(() => employees.id, { onDelete: "set null" }),
+  employeeName: text("employee_name").notNull(),
+  companyName: text("company_name"),
+  content: text().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * A document shared by link so the worker signs it. `kind` is the single source of truth of the document type
+ * (the legacy app kept it inside `data.__kind` and ignored this column). `token` is the public handle of the link.
+ */
+export const sharedLiquidations = recursosHumanos.table("shared_liquidaciones", {
+  id: uuid().primaryKey().defaultRandom(),
+  token: uuid().notNull().unique().defaultRandom(),
+  employeeId: uuid("employee_id").references(() => employees.id, { onDelete: "set null" }),
+  employeeName: text("employee_name").notNull(),
+  kind: text().notNull().default("liquidacion"),
+  /** What `pack` of the document type saved: `{ input }` (and `{ calc }` for a liquidation). */
+  data: jsonb().$type<Record<string, unknown>>().notNull(),
+  /** Object path of the logo of the document at the time it was shared. */
+  logoPath: text("logo_path"),
+  /** PNG data URL of the worker's signature. */
+  firma: text(),
+  signedAt: timestamp("signed_at", { withTimezone: true }),
+  /** The signed-in user who shared it; null for the links imported from the legacy app (its users were Supabase auth ids). */
+  createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});

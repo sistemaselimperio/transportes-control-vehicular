@@ -1,14 +1,15 @@
 /**
- * Imports the HR data (companies, employees, terminations, novelties, holidays, import batches and app settings) from the legacy HR app's JSON export.
+ * Imports the HR data (companies, employees, terminations, novelties, holidays, import batches, app settings, document templates, generated documents and shared signing links) from the legacy HR app's JSON export.
  *
  *   npx tsx scripts/import-hr-foundation.ts [data-folder]
  *
  * The folder must hold `companies.json`, `employees.json`, `terminations.json` and
- * `import_batches.json` plus the novelty files, `holidays.json` and `app_settings.json` (default: the 2026-12-12 export under
+ * `import_batches.json` plus the novelty files, `holidays.json`, `app_settings.json`, `document_templates.json`, `generated_documents.json` and
+ * `shared_liquidaciones.json` (default: the 2026-12-12 export under
  * C:/Users/Admin/Documents/Dev/backups-transportes/rrhh-2026-12-12/data). Writes to the database in
  * DATABASE_URL, in one transaction, keeping the source ids. Rows whose id already exists are left
  * untouched (ON CONFLICT (id) DO NOTHING), so it can be rerun for the final cutover. Logo paths are
- * stored as they were: `import-hr-files` moves the files and rewrites them. Prints source vs database counts per table.
+ * stored as they were (`created_by` of the shared links is dropped: those ids are legacy auth users): `import-hr-files` moves the files and rewrites them. Prints source vs database counts per table.
  */
 import "../src/db/load-env";
 
@@ -18,14 +19,17 @@ import { count } from "drizzle-orm";
 import {
   mapAppSettingRow,
   mapCompanyRow,
+  mapDocumentTemplateRow,
   mapEmployeeRow,
   mapEntitlementRow,
+  mapGeneratedDocumentRow,
   mapHolidayRow,
   mapImportBatchRow,
   mapIncapacityRow,
   mapLeaveRow,
   mapLicenseRow,
   mapPayrollPeriodRow,
+  mapSharedDocumentRow,
   mapTerminationRow,
   mapVacationRow,
 } from "../src/modules/human-resources/domain/hr-import";
@@ -63,6 +67,9 @@ async function main() {
   const holidayRows = (await readRows(folder, "holidays.json")).map(mapHolidayRow);
   const payrollRows = (await readRows(folder, "payroll_periods.json")).map(mapPayrollPeriodRow);
   const settingRows = (await readRows(folder, "app_settings.json")).map(mapAppSettingRow);
+  const templateRows = (await readRows(folder, "document_templates.json")).map(mapDocumentTemplateRow);
+  const generatedRows = (await readRows(folder, "generated_documents.json")).map(mapGeneratedDocumentRow);
+  const sharedRows = (await readRows(folder, "shared_liquidaciones.json")).map(mapSharedDocumentRow);
 
   // Loaded here, not at the top, so `--help` and a wrong path never need the database.
   const { db, schema } = await import("../src/db");
@@ -87,6 +94,10 @@ async function main() {
     await insertAll(payrollRows, (c) => tx.insert(schema.payrollPeriods).values(c).onConflictDoNothing());
     // Keyed by name, so a rerun never undoes a setting (nor a logo path rewritten by import-hr-files).
     await insertAll(settingRows, (c) => tx.insert(schema.appSettings).values(c).onConflictDoNothing());
+    // Templates before the history that references them; both after companies and employees.
+    await insertAll(templateRows, (c) => tx.insert(schema.documentTemplates).values(c).onConflictDoNothing());
+    await insertAll(generatedRows, (c) => tx.insert(schema.generatedDocuments).values(c).onConflictDoNothing());
+    await insertAll(sharedRows, (c) => tx.insert(schema.sharedLiquidations).values(c).onConflictDoNothing());
   });
 
   const tables = [
@@ -102,6 +113,9 @@ async function main() {
     ["holidays", schema.holidays, holidayRows.length],
     ["payroll_periods", schema.payrollPeriods, payrollRows.length],
     ["app_settings", schema.appSettings, settingRows.length],
+    ["document_templates", schema.documentTemplates, templateRows.length],
+    ["generated_documents", schema.generatedDocuments, generatedRows.length],
+    ["shared_liquidaciones", schema.sharedLiquidations, sharedRows.length],
   ] as const;
   // The database may hold more than the source once the app is in use: the check is `database >= source`.
   let short = 0;
