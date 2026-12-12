@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 const ITEMS = [
   { href: "/recursos-humanos/empleados", label: "Empleados" },
   { href: "/recursos-humanos/novedades", label: "Novedades" },
+  { href: "/recursos-humanos/configuracion", label: "Configuración" },
 ] as const;
 
 /** Links between the screens of the human-resources section (the sidebar has a single entry for it). */

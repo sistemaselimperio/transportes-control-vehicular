@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  mapAppSettingRow,
   mapCompanyRow,
   mapEmployeeRow,
   mapEntitlementRow,
@@ -342,5 +343,28 @@ describe("mapPayrollPeriodRow", () => {
 
   it("rejects a row without period key", () => {
     expect(() => mapPayrollPeriodRow({ id: "p1", employee_id: "e1", base_days: 8, ...stamps })).toThrow(/period_key/);
+  });
+});
+
+describe("mapAppSettingRow", () => {
+  it("maps a setting keeping its key, JSON value and timestamps", () => {
+    const row = mapAppSettingRow({
+      key: "islero_logo",
+      value: { name: "logo.jpg", path: "isleros/1.jpg" },
+      created_at: "2026-08-25T00:03:10.976752+00:00",
+      updated_at: "2026-08-26T00:03:10.976752+00:00",
+    });
+    expect(row).toEqual({
+      key: "islero_logo",
+      value: { name: "logo.jpg", path: "isleros/1.jpg" },
+      createdAt: new Date("2026-08-25T00:03:10.976Z"),
+      updatedAt: new Date("2026-08-26T00:03:10.976Z"),
+    });
+  });
+
+  it("rejects a setting without key or value", () => {
+    const stamps = { created_at: "2026-08-25T00:03:10+00:00", updated_at: "2026-08-25T00:03:10+00:00" };
+    expect(() => mapAppSettingRow({ value: {}, ...stamps })).toThrow(/key/);
+    expect(() => mapAppSettingRow({ key: "k", ...stamps })).toThrow(/value/);
   });
 });

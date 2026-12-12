@@ -1,14 +1,14 @@
 /**
- * Imports the HR data (companies, employees, terminations and import batches) from the legacy HR app's JSON export.
+ * Imports the HR data (companies, employees, terminations, novelties, holidays, import batches and app settings) from the legacy HR app's JSON export.
  *
  *   npx tsx scripts/import-hr-foundation.ts [data-folder]
  *
  * The folder must hold `companies.json`, `employees.json`, `terminations.json` and
- * `import_batches.json` (default: the 2026-12-12 export under
+ * `import_batches.json` plus the novelty files, `holidays.json` and `app_settings.json` (default: the 2026-12-12 export under
  * C:/Users/Admin/Documents/Dev/backups-transportes/rrhh-2026-12-12/data). Writes to the database in
  * DATABASE_URL, in one transaction, keeping the source ids. Rows whose id already exists are left
  * untouched (ON CONFLICT (id) DO NOTHING), so it can be rerun for the final cutover. Logo paths are
- * stored as they were: the files move in a later step. Prints source vs database counts per table.
+ * stored as they were: `import-hr-files` moves the files and rewrites them. Prints source vs database counts per table.
  */
 import "../src/db/load-env";
 
@@ -16,6 +16,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { count } from "drizzle-orm";
 import {
+  mapAppSettingRow,
   mapCompanyRow,
   mapEmployeeRow,
   mapEntitlementRow,
@@ -61,6 +62,7 @@ async function main() {
   const entitlementRows = (await readRows(folder, "vacation_entitlements.json")).map(mapEntitlementRow);
   const holidayRows = (await readRows(folder, "holidays.json")).map(mapHolidayRow);
   const payrollRows = (await readRows(folder, "payroll_periods.json")).map(mapPayrollPeriodRow);
+  const settingRows = (await readRows(folder, "app_settings.json")).map(mapAppSettingRow);
 
   // Loaded here, not at the top, so `--help` and a wrong path never need the database.
   const { db, schema } = await import("../src/db");
@@ -83,6 +85,8 @@ async function main() {
     await insertAll(entitlementRows, (c) => tx.insert(schema.vacationEntitlements).values(c).onConflictDoNothing());
     await insertAll(holidayRows, (c) => tx.insert(schema.holidays).values(c).onConflictDoNothing());
     await insertAll(payrollRows, (c) => tx.insert(schema.payrollPeriods).values(c).onConflictDoNothing());
+    // Keyed by name, so a rerun never undoes a setting (nor a logo path rewritten by import-hr-files).
+    await insertAll(settingRows, (c) => tx.insert(schema.appSettings).values(c).onConflictDoNothing());
   });
 
   const tables = [
@@ -97,6 +101,7 @@ async function main() {
     ["vacation_entitlements", schema.vacationEntitlements, entitlementRows.length],
     ["holidays", schema.holidays, holidayRows.length],
     ["payroll_periods", schema.payrollPeriods, payrollRows.length],
+    ["app_settings", schema.appSettings, settingRows.length],
   ] as const;
   // The database may hold more than the source once the app is in use: the check is `database >= source`.
   let short = 0;

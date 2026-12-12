@@ -3,7 +3,7 @@
  * database) to insert rows of the `recursos_humanos` tables. Pure: reading files and writing to
  * the database belong to `scripts/import-hr-foundation.ts`.
  */
-import type { companies, employees, holidays, importBatches, incapacities, leaves, licenses, payrollPeriods, terminations, vacationEntitlements, vacations } from "@/db/hr-schema";
+import type { appSettings, companies, employees, holidays, importBatches, incapacities, leaves, licenses, payrollPeriods, terminations, vacationEntitlements, vacations } from "@/db/hr-schema";
 
 export type CompanyInsert = typeof companies.$inferInsert;
 export type EmployeeInsert = typeof employees.$inferInsert;
@@ -15,6 +15,7 @@ export type LicenseInsert = typeof licenses.$inferInsert;
 export type VacationInsert = typeof vacations.$inferInsert;
 export type EntitlementInsert = typeof vacationEntitlements.$inferInsert;
 export type HolidayInsert = typeof holidays.$inferInsert;
+export type AppSettingInsert = typeof appSettings.$inferInsert;
 export type PayrollPeriodInsert = typeof payrollPeriods.$inferInsert;
 
 type SourceRow = Record<string, unknown>;
@@ -273,6 +274,17 @@ export function mapPayrollPeriodRow(row: SourceRow): PayrollPeriodInsert {
     periodKey: required(row, "period_key"),
     baseDays: numericOr(row, "base_days", "15"),
     notes: text(row, "notes"),
+    createdAt: timestamp(row, "created_at"),
+    updatedAt: timestamp(row, "updated_at"),
+  };
+}
+
+export function mapAppSettingRow(row: SourceRow): AppSettingInsert {
+  const value = row.value;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error(`Row without value: ${JSON.stringify(row)}`);
+  return {
+    key: required(row, "key"),
+    value: value as Record<string, unknown>,
     createdAt: timestamp(row, "created_at"),
     updatedAt: timestamp(row, "updated_at"),
   };

@@ -229,3 +229,12 @@ export const payrollPeriods = recursosHumanos.table(
   },
   (t) => [unique("payroll_periods_employee_id_period_key_unique").on(t.employeeId, t.periodKey)],
 );
+
+/** Settings of the HR section, one JSON value per key (today only `islero_logo` = `{ path, name }`). */
+export const appSettings = recursosHumanos.table("app_settings", {
+  key: text().primaryKey(),
+  value: jsonb().$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  /** Set by the app on every update (the legacy database used a trigger). */
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
