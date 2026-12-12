@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus, Search } from "lucide-react";
+import { Download, Plus, Search } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { FlashMessage, useFlashMessage } from "@/components/app/flash-message";
@@ -23,6 +23,17 @@ const OPEN_LINK =
   "outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:rounded-2xl focus-visible:after:ring-3 focus-visible:after:ring-ring/50";
 
 const LIST_PATH = "/recursos-humanos/empleados";
+const EXPORT_PATH = "/api/recursos-humanos/empleados/exportar";
+
+/** The query string of the filters, in the names the list and the export route both read. */
+function filterQuery(filters: EmployeeFilters): string {
+  const params = new URLSearchParams({ tipo: "seleccion" });
+  if (filters.search) params.set("q", filters.search);
+  if (filters.companyId) params.set("empresa", filters.companyId);
+  if (filters.status !== "todos") params.set("estado", filters.status);
+  if (filters.onlyAlerts) params.set("alertas", "1");
+  return params.toString();
+}
 
 /** Contract type, with the end date for a fixed term. */
 function contractText(row: EmployeeListRow): string {
@@ -59,6 +70,14 @@ export function EmployeesView({
         description={filtered ? `${rows.length} de ${total} empleados según los filtros.` : `${total} empleados.`}
         actions={
           <>
+            <a href={`${EXPORT_PATH}?${filterQuery(filters)}`} download className={buttonVariants({ variant: "outline", className: "h-11 gap-2 px-4 md:h-10" })}>
+              <Download aria-hidden />
+              {filtered || filters.search ? "Exportar selección" : "Exportar"}
+            </a>
+            <a href={EXPORT_PATH} download className={buttonVariants({ variant: "outline", className: "h-11 gap-2 px-4 md:h-10" })}>
+              <Download aria-hidden />
+              Exportar base
+            </a>
             <EmployeeImport batches={batches} onDone={flash} />
             <Button className="h-11 px-4 md:h-10" onClick={() => setCreating(true)}>
               <Plus aria-hidden />

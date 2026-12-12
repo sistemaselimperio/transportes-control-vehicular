@@ -2,8 +2,11 @@ import Link from "next/link";
 import { cn } from "@/lib/utils";
 
 const ITEMS = [
+  { href: "/recursos-humanos", label: "Principal" },
   { href: "/recursos-humanos/empleados", label: "Empleados" },
   { href: "/recursos-humanos/novedades", label: "Novedades" },
+  { href: "/recursos-humanos/reportes", label: "Reportes" },
+  { href: "/recursos-humanos/documentos", label: "Documentos" },
   { href: "/recursos-humanos/configuracion", label: "Configuración" },
 ] as const;
 

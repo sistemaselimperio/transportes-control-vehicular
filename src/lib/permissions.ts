@@ -30,7 +30,7 @@
  * Editing only a vehicle's capacity (`canEditVehicleCapacity`) is open to staff and to whoever edits vehicles.
  *
  * The hr role (Yolima) has no transport section at all: she works only in human resources, which
- * is a flag (`hasHumanResources`), not a section. Her home is the employees list (see `homePath`).
+ * is a flag (`hasHumanResources`), not a section. Her home is the HR dashboard (see `homePath`).
  *
  * The public pre-operational form (/preoperacional) is outside every section.
  */
@@ -293,7 +293,7 @@ export function canUseTurns(adminFlag: unknown, enturnFlag: unknown): boolean {
 }
 
 /** Where a user flagged for human resources lands when no transport section is open to the role. */
-export const HUMAN_RESOURCES_HOME = "/recursos-humanos/empleados";
+export const HUMAN_RESOURCES_HOME = "/recursos-humanos";
 
 /**
  * The first section the user can see: where a redirect from a forbidden page lands. `hasHumanResources`

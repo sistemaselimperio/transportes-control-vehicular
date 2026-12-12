@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, DoorOpen, Pencil } from "lucide-react";
+import { ArrowLeft, DoorOpen, FileDown, Pencil } from "lucide-react";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { FlashMessage, useFlashMessage } from "@/components/app/flash-message";
@@ -76,6 +76,10 @@ export function EmployeeDetail({
         actions={
           <>
             <EmployeeStatusBadge status={e.status} />
+            <a href={`/api/recursos-humanos/empleados/${e.id}/exportar?anio=${novelties.year}`} download className={buttonVariants({ variant: "outline", className: "h-11 gap-2 px-4 md:h-10" })}>
+              <FileDown aria-hidden />
+              Excel
+            </a>
             {alerts.map((a) => (
               <AlertBadge key={a.kind} alert={a} />
             ))}

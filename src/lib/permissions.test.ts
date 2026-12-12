@@ -228,8 +228,8 @@ describe("homePath", () => {
     expect(homePath("loader")).toBe("/cargues");
   });
 
-  it("lands an hr user with the human-resources flag on the employees list", () => {
-    expect(homePath("hr", true)).toBe("/recursos-humanos/empleados");
+  it("lands an hr user with the human-resources flag on the dashboard", () => {
+    expect(homePath("hr", true)).toBe("/recursos-humanos");
   });
 
   it("does not move a role that has a section of its own to human resources", () => {
@@ -239,8 +239,8 @@ describe("homePath", () => {
   });
 
   it("sends a user with the flag but no section there, and ignores a flag that is not exactly true", () => {
-    expect(homePath("hr", "true")).not.toBe("/recursos-humanos/empleados");
-    expect(homePath("hr", undefined)).not.toBe("/recursos-humanos/empleados");
+    expect(homePath("hr", "true")).not.toBe("/recursos-humanos");
+    expect(homePath("hr", undefined)).not.toBe("/recursos-humanos");
   });
 
   it("sends a user with nothing to open to the no-access page instead of a guarded section", () => {
