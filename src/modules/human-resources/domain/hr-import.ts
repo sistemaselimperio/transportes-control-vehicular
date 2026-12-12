@@ -3,10 +3,12 @@
  * database) to insert rows of the `recursos_humanos` tables. Pure: reading files and writing to
  * the database belong to `scripts/import-hr-foundation.ts`.
  */
-import type { companies, employees } from "@/db/hr-schema";
+import type { companies, employees, importBatches, terminations } from "@/db/hr-schema";
 
 export type CompanyInsert = typeof companies.$inferInsert;
 export type EmployeeInsert = typeof employees.$inferInsert;
+export type TerminationInsert = typeof terminations.$inferInsert;
+export type ImportBatchInsert = typeof importBatches.$inferInsert;
 
 type SourceRow = Record<string, unknown>;
 
@@ -112,5 +114,51 @@ export function mapEmployeeRow(row: SourceRow): EmployeeInsert {
     notes: text(row, "notes"),
     createdAt: timestamp(row, "created_at"),
     updatedAt: timestamp(row, "updated_at"),
+  };
+}
+
+/** A non-negative integer column with a database default, used when the export does not carry it. */
+function intOr(row: SourceRow, column: string, fallback: number): number {
+  const value = row[column];
+  if (value === undefined || value === null) return fallback;
+  if (typeof value !== "number" || !Number.isInteger(value)) throw new Error(`Column ${column} is not an integer: ${JSON.stringify(value)}`);
+  return value;
+}
+
+/** A required `date` column. */
+function requiredDate(row: SourceRow, column: string): string {
+  const value = date(row, column);
+  if (value === null) throw new Error(`Row without ${column}: ${JSON.stringify(row)}`);
+  return value;
+}
+
+export function mapTerminationRow(row: SourceRow): TerminationInsert {
+  return {
+    id: required(row, "id"),
+    employeeId: required(row, "employee_id"),
+    type: textOr(row, "type", "vencimiento"),
+    exitDate: requiredDate(row, "exit_date"),
+    reason: text(row, "reason"),
+    settlementPaid: boolOr(row, "settlement_paid", false),
+    notes: text(row, "notes"),
+    createdAt: timestamp(row, "created_at"),
+    updatedAt: timestamp(row, "updated_at"),
+  };
+}
+
+/** The legacy author is a Supabase auth id with no counterpart here, so it is dropped (`createdBy` stays null). */
+export function mapImportBatchRow(row: SourceRow): ImportBatchInsert {
+  const errors = row.errors ?? [];
+  if (!Array.isArray(errors)) throw new Error(`Column errors is not a list: ${JSON.stringify(errors)}`);
+  return {
+    id: required(row, "id"),
+    fileName: required(row, "file_name"),
+    totalRows: intOr(row, "total_rows", 0),
+    createdCount: intOr(row, "created_count", 0),
+    updatedCount: intOr(row, "updated_count", 0),
+    errorCount: intOr(row, "error_count", 0),
+    errors: errors as ImportBatchInsert["errors"],
+    createdBy: null,
+    createdAt: timestamp(row, "created_at"),
   };
 }

@@ -1,10 +1,11 @@
 /**
  * Idempotent seed: owners, vehicle classes and the
  * users (rocio: admin, yellow theme; leidy: staff, sky theme; gabriella: assistant, yellow theme;
- * superadmin: superadmin, yellow theme; sandra: dispatcher, esperanza: loader, sky theme).
+ * superadmin: superadmin, yellow theme; sandra: dispatcher, esperanza: loader, sky theme;
+ * yolima: hr, sky theme, human resources only).
  * Run with `npm run db:seed` (each user needs its password variable, SEED_ADMIN_PASSWORD,
- * SEED_LEIDY_PASSWORD, SEED_GABRIELLA_PASSWORD, SEED_SUPERADMIN_PASSWORD, SEED_SANDRA_PASSWORD or
- * SEED_ESPERANZA_PASSWORD; a user without one is skipped).
+ * SEED_LEIDY_PASSWORD, SEED_GABRIELLA_PASSWORD, SEED_SUPERADMIN_PASSWORD, SEED_SANDRA_PASSWORD,
+ * SEED_ESPERANZA_PASSWORD or SEED_YOLIMA_PASSWORD; a user without one is skipped).
  */
 import "./load-env";
 
@@ -63,7 +64,7 @@ async function seedClasses() {
 async function seedUser(user: {
   username: string;
   name: string;
-  role: "admin" | "staff" | "assistant" | "superadmin" | "dispatcher" | "loader";
+  role: "admin" | "staff" | "assistant" | "superadmin" | "dispatcher" | "loader" | "hr";
   theme: Theme;
   /** Sees the petty-cash ledgers (caja menor). */
   hasPettyCash?: boolean;
@@ -162,6 +163,8 @@ const seedSandra = () =>
   seedUser({ username: "sandra", name: "Sandra", role: "dispatcher", theme: "sky", passwordVar: "SEED_SANDRA_PASSWORD" });
 const seedEsperanza = () =>
   seedUser({ username: "esperanza", name: "Esperanza", role: "loader", theme: "sky", passwordVar: "SEED_ESPERANZA_PASSWORD" });
+const seedYolima = () =>
+  seedUser({ username: "yolima", name: "Yolima", role: "hr", theme: "sky", hasHumanResources: true, passwordVar: "SEED_YOLIMA_PASSWORD" });
 
 async function main() {
   await seedOwners();
@@ -172,6 +175,7 @@ async function main() {
   await seedSuperadmin();
   await seedSandra();
   await seedEsperanza();
+  await seedYolima();
   console.log("Seed complete.");
   process.exit(0);
 }

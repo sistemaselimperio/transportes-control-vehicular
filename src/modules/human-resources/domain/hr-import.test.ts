@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mapCompanyRow, mapEmployeeRow } from "./hr-import";
+import { mapCompanyRow, mapEmployeeRow, mapImportBatchRow, mapTerminationRow } from "./hr-import";
 
 describe("mapCompanyRow", () => {
   it("maps a source company, keeping its id and parsing the timestamp", () => {
@@ -133,5 +133,85 @@ describe("mapEmployeeRow", () => {
 
   it("rejects an unreadable timestamp", () => {
     expect(() => mapEmployeeRow({ ...baseEmployee, created_at: "nope" })).toThrow(/created_at/);
+  });
+});
+
+describe("mapTerminationRow", () => {
+  const source = {
+    id: "t1",
+    employee_id: "e1",
+    type: "renuncia",
+    exit_date: "2026-08-24",
+    reason: "presenta carta de renuncia",
+    settlement_paid: true,
+    notes: null,
+    created_at: "2026-08-24T21:20:37.860157+00:00",
+    updated_at: "2026-08-25T10:00:00.5+00:00",
+  };
+
+  it("maps a source termination, keeping its ids", () => {
+    expect(mapTerminationRow(source)).toEqual({
+      id: "t1",
+      employeeId: "e1",
+      type: "renuncia",
+      exitDate: "2026-08-24",
+      reason: "presenta carta de renuncia",
+      settlementPaid: true,
+      notes: null,
+      createdAt: new Date("2026-08-24T21:20:37.860Z"),
+      updatedAt: new Date("2026-08-25T10:00:00.500Z"),
+    });
+  });
+
+  it("uses the source defaults when type or settlement are absent", () => {
+    const row = mapTerminationRow({ ...source, type: undefined, settlement_paid: undefined });
+    expect(row.type).toBe("vencimiento");
+    expect(row.settlementPaid).toBe(false);
+  });
+
+  it("rejects a termination without id, employee or exit date", () => {
+    expect(() => mapTerminationRow({ ...source, id: undefined })).toThrow(/id/);
+    expect(() => mapTerminationRow({ ...source, employee_id: undefined })).toThrow(/employee_id/);
+    expect(() => mapTerminationRow({ ...source, exit_date: null })).toThrow(/exit_date/);
+  });
+});
+
+describe("mapImportBatchRow", () => {
+  const source = {
+    id: "b1",
+    file_name: "empleados.xlsx",
+    total_rows: 120,
+    created_count: 100,
+    updated_count: 15,
+    error_count: 5,
+    errors: [{ sheet: "A", rowNumber: 7, message: "Fecha inválida" }],
+    created_by: "6f1c0d0e-0000-0000-0000-000000000000",
+    created_at: "2026-08-24T22:02:26.451306+00:00",
+  };
+
+  it("maps a source batch and drops the legacy author", () => {
+    const row = mapImportBatchRow(source);
+    expect(row).toEqual({
+      id: "b1",
+      fileName: "empleados.xlsx",
+      totalRows: 120,
+      createdCount: 100,
+      updatedCount: 15,
+      errorCount: 5,
+      errors: [{ sheet: "A", rowNumber: 7, message: "Fecha inválida" }],
+      createdBy: null,
+      createdAt: new Date("2026-08-24T22:02:26.451Z"),
+    });
+  });
+
+  it("defaults absent counts to zero and absent errors to an empty list", () => {
+    const row = mapImportBatchRow({ id: "b2", file_name: "x.xlsx", created_at: source.created_at });
+    expect([row.totalRows, row.createdCount, row.updatedCount, row.errorCount]).toEqual([0, 0, 0, 0]);
+    expect(row.errors).toEqual([]);
+  });
+
+  it("rejects counts that are not integers and errors that are not a list", () => {
+    expect(() => mapImportBatchRow({ ...source, total_rows: "12" })).toThrow(/total_rows/);
+    expect(() => mapImportBatchRow({ ...source, errors: "boom" })).toThrow(/errors/);
   });
 });

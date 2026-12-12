@@ -29,9 +29,12 @@
  * Changing a vehicle's driver (`canAssignDrivers`) is open to whoever manages drivers or edits vehicles.
  * Editing only a vehicle's capacity (`canEditVehicleCapacity`) is open to staff and to whoever edits vehicles.
  *
+ * The hr role (Yolima) has no transport section at all: she works only in human resources, which
+ * is a flag (`hasHumanResources`), not a section. Her home is the employees list (see `homePath`).
+ *
  * The public pre-operational form (/preoperacional) is outside every section.
  */
-export type Role = "admin" | "staff" | "assistant" | "superadmin" | "dispatcher" | "loader";
+export type Role = "admin" | "staff" | "assistant" | "superadmin" | "dispatcher" | "loader" | "hr";
 
 export type Section =
   | "today"
@@ -95,6 +98,7 @@ const ACCESS: Readonly<Record<Role, Readonly<Partial<Record<Section, Access>>>>>
     loads: "manage",
     orders: "read",
   },
+  hr: {},
 };
 
 const SECTION_PATHS: ReadonlyArray<readonly [Section, string]> = [
@@ -117,7 +121,8 @@ export function parseRole(value: unknown): Role {
     value === "assistant" ||
     value === "superadmin" ||
     value === "dispatcher" ||
-    value === "loader"
+    value === "loader" ||
+    value === "hr"
     ? value
     : "staff";
 }
@@ -287,8 +292,14 @@ export function canUseTurns(adminFlag: unknown, enturnFlag: unknown): boolean {
   return canAdminTurns(adminFlag) || canEnturn(enturnFlag);
 }
 
-/** The first section the role can see: where a redirect from a forbidden page lands. */
-export function homePath(role: Role): string {
+/** Where a user flagged for human resources lands when no transport section is open to the role. */
+export const HUMAN_RESOURCES_HOME = "/recursos-humanos/empleados";
+
+/**
+ * The first section the user can see: where a redirect from a forbidden page lands. `hasHumanResources`
+ * is the raw flag of the session user; it only matters for a role with no transport section (hr).
+ */
+export function homePath(role: Role, hasHumanResources?: unknown): string {
   if (canViewSection(role, "today")) return "/";
   if (canViewSection(role, "fleet")) return "/flota";
   // A commercial role lands on the section it works in, even when it can also read the other one.
@@ -296,8 +307,13 @@ export function homePath(role: Role): string {
   if (canManageSection(role, "loads")) return "/cargues";
   if (canViewSection(role, "deliveries")) return "/entregas";
   if (canViewSection(role, "loads")) return "/cargues";
-  return "/clientes";
+  if (canUseHumanResources(hasHumanResources)) return HUMAN_RESOURCES_HOME;
+  // A section page would redirect such a user back here and loop, so they get a page outside the guards.
+  return NO_ACCESS_PATH;
 }
+
+/** Where a signed-in user with no section and no flag lands: it sits outside the guarded (app) layout. */
+export const NO_ACCESS_PATH = "/sin-acceso";
 
 /** The roles of the commercial area (the dispatcher and the loader): they work under the logistics brand. */
 export function isCommercialRole(role: Role): boolean {

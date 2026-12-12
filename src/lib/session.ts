@@ -84,9 +84,10 @@ export async function getRequestRole() {
 
 /** For pages: sends a signed-out user to the login and a role that cannot see the section to its home. */
 export async function requireSectionAccess(section: Section) {
-  const role = await getRequestRole();
-  if (!role) redirect("/login");
-  if (!canViewSection(role, section)) redirect(homePath(role));
+  const session = await getRequestSession();
+  if (!session) redirect("/login");
+  const role = parseRole(session.user.role);
+  if (!canViewSection(role, section)) redirect(homePath(role, session.user.hasHumanResources));
   return role;
 }
 
@@ -105,7 +106,7 @@ export async function requirePettyCash() {
 export async function requirePettyCashAccess() {
   const session = await getRequestSession();
   if (!session) redirect("/login");
-  if (!canUsePettyCash(session.user.hasPettyCash)) redirect(homePath(parseRole(session.user.role)));
+  if (!canUsePettyCash(session.user.hasPettyCash)) redirect(homePath(parseRole(session.user.role), session.user.hasHumanResources));
   return session;
 }
 
@@ -124,7 +125,7 @@ export async function requireCoteroPayments() {
 export async function requireCoteroPaymentsAccess() {
   const session = await getRequestSession();
   if (!session) redirect("/login");
-  if (!canUseCoteroPayments(session.user.hasCoteroPayments)) redirect(homePath(parseRole(session.user.role)));
+  if (!canUseCoteroPayments(session.user.hasCoteroPayments)) redirect(homePath(parseRole(session.user.role), session.user.hasHumanResources));
   return session;
 }
 
@@ -143,7 +144,7 @@ export async function requireHumanResources() {
 export async function requireHumanResourcesAccess() {
   const session = await getRequestSession();
   if (!session) redirect("/login");
-  if (!canUseHumanResources(session.user.hasHumanResources)) redirect(homePath(parseRole(session.user.role)));
+  if (!canUseHumanResources(session.user.hasHumanResources)) redirect(homePath(parseRole(session.user.role), session.user.hasHumanResources));
   return session;
 }
 
@@ -165,7 +166,7 @@ export async function requireDailyCashAccess() {
   const session = await getRequestSession();
   if (!session) redirect("/login");
   const access = dailyCashAccess({ id: session.user.id, hasDailyCash: session.user.hasDailyCash, dailyCashMemberOf: session.user.dailyCashMemberOf });
-  if (!access) redirect(homePath(parseRole(session.user.role)));
+  if (!access) redirect(homePath(parseRole(session.user.role), session.user.hasHumanResources));
   return { ...access, userId: session.user.id };
 }
 
@@ -185,7 +186,7 @@ export async function requireTurns() {
 export async function requireTurnsAccess() {
   const session = await getRequestSession();
   if (!session) redirect("/login");
-  if (!canUseTurns(session.user.canAdminTurns, session.user.canEnturn)) redirect(homePath(parseRole(session.user.role)));
+  if (!canUseTurns(session.user.canAdminTurns, session.user.canEnturn)) redirect(homePath(parseRole(session.user.role), session.user.hasHumanResources));
   return session;
 }
 
@@ -204,6 +205,6 @@ export async function requireCompanyPoints() {
 export async function requireCompanyPointsAccess() {
   const session = await getRequestSession();
   if (!session) redirect("/login");
-  if (!canManageCompanyPoints(session.user.canAdminTurns, session.user.requiresCompanyPoint)) redirect(homePath(parseRole(session.user.role)));
+  if (!canManageCompanyPoints(session.user.canAdminTurns, session.user.requiresCompanyPoint)) redirect(homePath(parseRole(session.user.role), session.user.hasHumanResources));
   return session;
 }

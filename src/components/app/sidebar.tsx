@@ -5,6 +5,7 @@ import {
   Banknote,
   Calculator,
   HardHat,
+  IdCard,
   Hourglass,
   Building2,
   ClipboardCheck,
@@ -32,7 +33,7 @@ import { Garland, SidebarGarlandFrame } from "@/components/app/christmas-decor";
 import { SlideOver } from "@/components/app/slide-over";
 import { ThemePicker } from "@/components/app/theme-picker";
 import { authClient } from "@/lib/auth-client";
-import { canUseCoteroPayments, canUseDailyCash, canUsePettyCash, canViewSection, sectionOfPath, type Role } from "@/lib/permissions";
+import { canUseCoteroPayments, canUseDailyCash, canUseHumanResources, canUsePettyCash, canViewSection, sectionOfPath, type Role } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import type { ExpiredVehicleCounts } from "@/modules/dashboard/application/dashboard-queries";
 import { parseGroupParam, type OwnerGroup } from "@/modules/dashboard/domain/dashboard-metrics";
@@ -51,6 +52,8 @@ type NavItem = {
   requiresDailyCash?: boolean;
   /** Same for the enturnamientos flags (either one). */
   requiresTurns?: boolean;
+  /** Same for the human-resources flag. */
+  requiresHumanResources?: boolean;
 };
 
 const PETTY_CASH_PATH = "/caja";
@@ -58,6 +61,7 @@ const COTERO_PAYMENTS_PATH = "/pagos-coteros";
 // Not /caja-menor: next.config.ts permanently redirects that old path to the petty-cash /caja.
 const DAILY_CASH_PATH = "/caja-diaria";
 const TURNS_PATH = "/enturnamientos";
+const HUMAN_RESOURCES_PATH = "/recursos-humanos";
 
 /** A group only renders for a role that can open at least one of its entries. */
 type NavGroup = { label: string; items: ReadonlyArray<NavItem> };
@@ -82,6 +86,7 @@ const SECTIONS: ReadonlyArray<NavGroup> = [
       { href: PETTY_CASH_PATH, label: "Caja", icon: Banknote, requiresPettyCash: true },
       { href: COTERO_PAYMENTS_PATH, label: "Pagos a coteros", icon: HardHat, requiresCoteroPayments: true },
       { href: DAILY_CASH_PATH, label: "Caja menor", icon: Calculator, requiresDailyCash: true },
+      { href: HUMAN_RESOURCES_PATH, label: "Recursos humanos", icon: IdCard, requiresHumanResources: true },
     ],
   },
   {
@@ -100,18 +105,19 @@ const SECTIONS: ReadonlyArray<NavGroup> = [
 ];
 
 /** Roles whose locked entries are hidden instead of shown disabled with a lock. */
-const HIDES_LOCKED_ENTRIES: ReadonlySet<Role> = new Set<Role>(["staff", "assistant"]);
+const HIDES_LOCKED_ENTRIES: ReadonlySet<Role> = new Set<Role>(["staff", "assistant", "hr"]);
 
 /**
  * Whether the user can open at least one entry of the group. A group with no open entry is hidden
  * whole, so a role never sees a block of locked items from another domain.
  */
-function groupVisible(group: NavGroup, role: Role, hasPettyCash: boolean, hasCoteroPayments: boolean, hasDailyCash: boolean, hasTurns: boolean): boolean {
+function groupVisible(group: NavGroup, role: Role, hasPettyCash: boolean, hasCoteroPayments: boolean, hasDailyCash: boolean, hasTurns: boolean, hasHumanResources: boolean): boolean {
   return group.items.some((item) => {
     if (item.requiresPettyCash) return canUsePettyCash(hasPettyCash);
     if (item.requiresCoteroPayments) return canUseCoteroPayments(hasCoteroPayments);
     if (item.requiresDailyCash) return canUseDailyCash(hasDailyCash);
     if (item.requiresTurns) return hasTurns;
+    if (item.requiresHumanResources) return canUseHumanResources(hasHumanResources);
     const target = sectionOfPath(item.href);
     return target !== null && canViewSection(role, target);
   });
@@ -137,6 +143,7 @@ interface BodyProps {
   hasCoteroPayments: boolean;
   hasDailyCash: boolean;
   hasTurns: boolean;
+  hasHumanResources: boolean;
   grupo: OwnerGroup | null;
   /** Query string of the current page, kept when only the group changes. */
   currentQuery: string;
@@ -160,7 +167,7 @@ function groupHref(pathname: string, currentQuery: string, value: OwnerGroup | n
   return qs ? `${path}?${qs}` : path;
 }
 
-function SidebarBody({ pathname, role, hasPettyCash, hasCoteroPayments, hasDailyCash, hasTurns, grupo, currentQuery, userName, expiredVehicles, onNavigate }: BodyProps) {
+function SidebarBody({ pathname, role, hasPettyCash, hasCoteroPayments, hasDailyCash, hasTurns, hasHumanResources, grupo, currentQuery, userName, expiredVehicles, onNavigate }: BodyProps) {
   const [signingOut, setSigningOut] = useState(false);
 
   async function signOut() {
@@ -181,15 +188,15 @@ function SidebarBody({ pathname, role, hasPettyCash, hasCoteroPayments, hasDaily
   return (
     <>
       <nav aria-label="Principal" className="flex flex-col gap-1 p-3 md:gap-0.5 md:py-2">
-        {SECTIONS.filter((section) => groupVisible(section, role, hasPettyCash, hasCoteroPayments, hasDailyCash, hasTurns)).map((section) => (
+        {SECTIONS.filter((section) => groupVisible(section, role, hasPettyCash, hasCoteroPayments, hasDailyCash, hasTurns, hasHumanResources)).map((section) => (
           <div key={section.label} className="flex flex-col gap-1 not-first:mt-3 md:gap-0.5 md:not-first:mt-2">
             <span className="micro-label px-3 pt-1 pb-2 md:pb-1.5">{section.label}</span>
-            {section.items.filter((item) => (!item.requiresPettyCash || canUsePettyCash(hasPettyCash)) && (!item.requiresCoteroPayments || canUseCoteroPayments(hasCoteroPayments)) && (!item.requiresDailyCash || canUseDailyCash(hasDailyCash)) && (!item.requiresTurns || hasTurns)).map((item) => {
+            {section.items.filter((item) => (!item.requiresPettyCash || canUsePettyCash(hasPettyCash)) && (!item.requiresCoteroPayments || canUseCoteroPayments(hasCoteroPayments)) && (!item.requiresDailyCash || canUseDailyCash(hasDailyCash)) && (!item.requiresTurns || hasTurns) && (!item.requiresHumanResources || canUseHumanResources(hasHumanResources))).map((item) => {
               const target = sectionOfPath(item.href);
               const Icon = item.icon;
               // Inside a visible group, the entries the role cannot open stay in place, disabled.
               // Petty cash is not a role section: its entry only renders for users that have access.
-              if (!item.requiresPettyCash && !item.requiresCoteroPayments && !item.requiresDailyCash && !item.requiresTurns && (target == null || !canViewSection(role, target))) {
+              if (!item.requiresPettyCash && !item.requiresCoteroPayments && !item.requiresDailyCash && !item.requiresTurns && !item.requiresHumanResources && (target == null || !canViewSection(role, target))) {
                 // Staff (Leidy) and the assistant (Gabriella) do not see what they cannot open at all.
                 if (HIDES_LOCKED_ENTRIES.has(role)) return null;
                 return (
@@ -367,6 +374,7 @@ export function Sidebar({
   hasCoteroPayments,
   hasDailyCash,
   hasTurns,
+  hasHumanResources,
   expiredCounts,
 }: {
   userName: string;
@@ -375,6 +383,7 @@ export function Sidebar({
   hasCoteroPayments: boolean;
   hasDailyCash: boolean;
   hasTurns: boolean;
+  hasHumanResources: boolean;
   /** Only the roles that can open the alerts page get the counts. */
   expiredCounts: ExpiredVehicleCounts | null;
 }) {
@@ -392,6 +401,7 @@ export function Sidebar({
     hasCoteroPayments,
     hasDailyCash,
     hasTurns,
+    hasHumanResources,
     grupo,
     currentQuery,
     userName,

@@ -41,6 +41,7 @@ describe("parseRole", () => {
     expect(parseRole("superadmin")).toBe("superadmin");
     expect(parseRole("dispatcher")).toBe("dispatcher");
     expect(parseRole("loader")).toBe("loader");
+    expect(parseRole("hr")).toBe("hr");
   });
 
   it("falls back to the least privileged role", () => {
@@ -148,6 +149,19 @@ const MATRIX: Record<Role, Record<Section, "manage" | "read" | "locked">> = {
     loads: "manage",
     orders: "read",
   },
+  hr: {
+    today: "locked",
+    fleet: "locked",
+    drivers: "locked",
+    inspections: "locked",
+    logbook: "locked",
+    owners: "locked",
+    sales: "locked",
+    clients: "locked",
+    deliveries: "locked",
+    loads: "locked",
+    orders: "locked",
+  },
 };
 
 const ROLES = ["admin", "staff", "assistant", "superadmin", "dispatcher", "loader"] as const;
@@ -212,6 +226,26 @@ describe("homePath", () => {
     expect(homePath("superadmin")).toBe("/");
     expect(homePath("dispatcher")).toBe("/entregas");
     expect(homePath("loader")).toBe("/cargues");
+  });
+
+  it("lands an hr user with the human-resources flag on the employees list", () => {
+    expect(homePath("hr", true)).toBe("/recursos-humanos/empleados");
+  });
+
+  it("does not move a role that has a section of its own to human resources", () => {
+    expect(homePath("admin", true)).toBe("/");
+    expect(homePath("staff", true)).toBe("/flota");
+    expect(homePath("dispatcher", true)).toBe("/entregas");
+  });
+
+  it("sends a user with the flag but no section there, and ignores a flag that is not exactly true", () => {
+    expect(homePath("hr", "true")).not.toBe("/recursos-humanos/empleados");
+    expect(homePath("hr", undefined)).not.toBe("/recursos-humanos/empleados");
+  });
+
+  it("sends a user with nothing to open to the no-access page instead of a guarded section", () => {
+    expect(homePath("hr")).toBe("/sin-acceso");
+    expect(homePath("hr", false)).toBe("/sin-acceso");
   });
 });
 
@@ -332,6 +366,24 @@ describe("canUseDailyCash", () => {
     expect(canUseDailyCash(null)).toBe(false);
     expect(canUseDailyCash("true")).toBe(false);
     expect(canUseDailyCash(1)).toBe(false);
+  });
+});
+
+describe("hr role", () => {
+  it("has no access to any transport section", () => {
+    for (const section of SECTIONS) {
+      expect(canViewSection("hr", section)).toBe(false);
+      expect(canManageSection("hr", section)).toBe(false);
+    }
+  });
+
+  it("uses human resources only with the flag", () => {
+    expect(canUseHumanResources(true)).toBe(true);
+    expect(canUseHumanResources(false)).toBe(false);
+  });
+
+  it("is not a commercial role", () => {
+    expect(isCommercialRole("hr")).toBe(false);
   });
 });
 
