@@ -11,7 +11,9 @@ import { formatDisplayDate } from "@/modules/shared/domain/dates";
 import { contractAlerts, contractRenewalLabel, contractRenewalStatus, isFixedTerm } from "../domain/contract";
 import { ACCOUNT_TYPE_LABELS, CONTRACT_TYPE_LABELS, ID_TYPE_LABELS, TERMINATION_LABELS, type CompanyOption, type EmployeeRecord, type TerminationRecord } from "../domain/employee";
 import { AlertBadge, EmployeeStatusBadge } from "./employee-badges";
+import type { EmployeeNoveltiesView } from "../application/novelty-queries";
 import { EmployeeForm } from "./employee-form";
+import { EmployeeNovelties } from "./employee-novelties";
 import { TerminationForm } from "./termination-form";
 
 const EMPTY = "—";
@@ -45,11 +47,13 @@ export function EmployeeDetail({
   terminations,
   companies,
   today,
+  novelties,
 }: {
   employee: EmployeeRecord;
   terminations: readonly TerminationRecord[];
   companies: readonly CompanyOption[];
   today: string;
+  novelties: EmployeeNoveltiesView;
 }) {
   const [editing, setEditing] = useState(false);
   const [retiring, setRetiring] = useState(false);
@@ -151,6 +155,8 @@ export function EmployeeDetail({
           <p className="p-4 text-sm whitespace-pre-line">{e.notes}</p>
         </section>
       )}
+
+      <EmployeeNovelties view={novelties} />
 
       <section className="panel">
         <h2 className="plate-head micro-label">Retiros</h2>

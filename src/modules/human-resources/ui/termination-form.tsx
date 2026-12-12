@@ -7,27 +7,46 @@ import { Textarea } from "@/components/ui/textarea";
 import { registerTerminationAction } from "../application/hr-actions";
 import { TERMINATION_LABELS } from "../domain/employee";
 
-/** Registers the retirement of an employee: it also marks the employee as retired on that date. */
+/**
+ * Registers the retirement of an employee: it also marks the employee as retired on that date.
+ * With `employees` (and no `employeeId`) the form asks which of them leaves.
+ */
 export function TerminationForm({
   employeeId,
+  employees,
   today,
   onDone,
   onCancel,
 }: {
-  employeeId: string;
+  employeeId?: string;
+  employees?: ReadonlyArray<{ id: string; fullName: string; cedula: string }>;
   today: string;
   onDone: (message: string) => void;
   onCancel: () => void;
 }) {
   return (
     <ActionForm
-      action={(fd) => registerTerminationAction(employeeId, fd)}
+      action={(fd) => registerTerminationAction(employeeId ?? String(fd.get("employeeId") ?? ""), fd)}
       submitLabel="Registrar retiro"
       destructive
       onDone={onDone}
       onCancel={onCancel}
     >
       <p className="text-sm text-muted-foreground">El empleado se marca como retirado y conserva todo su historial.</p>
+      {!employeeId && (
+        <Field label="Empleado" htmlFor="termination-employee" required>
+          <NativeSelect id="termination-employee" name="employeeId" defaultValue="" required>
+            <option value="" disabled>
+              Elige un empleado
+            </option>
+            {(employees ?? []).map((e) => (
+              <option key={e.id} value={e.id}>
+                {e.fullName} — {e.cedula}
+              </option>
+            ))}
+          </NativeSelect>
+        </Field>
+      )}
       <Field label="Motivo de salida" htmlFor="termination-type" required>
         <NativeSelect id="termination-type" name="type" defaultValue="renuncia">
           {Object.entries(TERMINATION_LABELS).map(([value, label]) => (

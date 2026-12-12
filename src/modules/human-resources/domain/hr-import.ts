@@ -3,12 +3,19 @@
  * database) to insert rows of the `recursos_humanos` tables. Pure: reading files and writing to
  * the database belong to `scripts/import-hr-foundation.ts`.
  */
-import type { companies, employees, importBatches, terminations } from "@/db/hr-schema";
+import type { companies, employees, holidays, importBatches, incapacities, leaves, licenses, payrollPeriods, terminations, vacationEntitlements, vacations } from "@/db/hr-schema";
 
 export type CompanyInsert = typeof companies.$inferInsert;
 export type EmployeeInsert = typeof employees.$inferInsert;
 export type TerminationInsert = typeof terminations.$inferInsert;
 export type ImportBatchInsert = typeof importBatches.$inferInsert;
+export type IncapacityInsert = typeof incapacities.$inferInsert;
+export type LeaveInsert = typeof leaves.$inferInsert;
+export type LicenseInsert = typeof licenses.$inferInsert;
+export type VacationInsert = typeof vacations.$inferInsert;
+export type EntitlementInsert = typeof vacationEntitlements.$inferInsert;
+export type HolidayInsert = typeof holidays.$inferInsert;
+export type PayrollPeriodInsert = typeof payrollPeriods.$inferInsert;
 
 type SourceRow = Record<string, unknown>;
 
@@ -160,5 +167,113 @@ export function mapImportBatchRow(row: SourceRow): ImportBatchInsert {
     errors: errors as ImportBatchInsert["errors"],
     createdBy: null,
     createdAt: timestamp(row, "created_at"),
+  };
+}
+
+/** A `numeric` column, as the text node-postgres reads and writes it; a number or numeric text in the export, or the table default when absent. */
+function numericOr(row: SourceRow, column: string, fallback: string): string {
+  const value = row[column];
+  if (value === undefined || value === null) return fallback;
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  if (typeof value === "string" && /^-?\d+(\.\d+)?$/.test(value)) return value;
+  throw new Error(`Column ${column} is not a number: ${JSON.stringify(value)}`);
+}
+
+/** A required integer column. */
+function requiredInt(row: SourceRow, column: string): number {
+  const value = row[column];
+  if (typeof value !== "number" || !Number.isInteger(value)) throw new Error(`Column ${column} is not an integer: ${JSON.stringify(value)}`);
+  return value;
+}
+
+export function mapIncapacityRow(row: SourceRow): IncapacityInsert {
+  return {
+    id: required(row, "id"),
+    employeeId: required(row, "employee_id"),
+    type: textOr(row, "type", "general"),
+    startDate: requiredDate(row, "start_date"),
+    endDate: requiredDate(row, "end_date"),
+    // Still the path in the legacy bucket: `npm run db:import-hr-files` moves the file and rewrites it.
+    certificatePath: text(row, "certificate_path"),
+    notes: text(row, "notes"),
+    createdAt: timestamp(row, "created_at"),
+    updatedAt: timestamp(row, "updated_at"),
+  };
+}
+
+export function mapLeaveRow(row: SourceRow): LeaveInsert {
+  return {
+    id: required(row, "id"),
+    employeeId: required(row, "employee_id"),
+    type: textOr(row, "type", "sin_pago"),
+    startDate: requiredDate(row, "start_date"),
+    endDate: requiredDate(row, "end_date"),
+    days: numericOr(row, "days", "1"),
+    reason: textOr(row, "reason", ""),
+    notes: text(row, "notes"),
+    createdAt: timestamp(row, "created_at"),
+    updatedAt: timestamp(row, "updated_at"),
+  };
+}
+
+export function mapLicenseRow(row: SourceRow): LicenseInsert {
+  return {
+    id: required(row, "id"),
+    employeeId: required(row, "employee_id"),
+    type: textOr(row, "type", "maternidad"),
+    startDate: requiredDate(row, "start_date"),
+    endDate: requiredDate(row, "end_date"),
+    days: numericOr(row, "days", "1"),
+    reason: textOr(row, "reason", ""),
+    notes: text(row, "notes"),
+    createdAt: timestamp(row, "created_at"),
+    updatedAt: timestamp(row, "updated_at"),
+  };
+}
+
+export function mapVacationRow(row: SourceRow): VacationInsert {
+  return {
+    id: required(row, "id"),
+    employeeId: required(row, "employee_id"),
+    year: requiredInt(row, "year"),
+    startDate: requiredDate(row, "start_date"),
+    endDate: requiredDate(row, "end_date"),
+    days: numericOr(row, "days", "1"),
+    destination: text(row, "destination"),
+    notes: text(row, "notes"),
+    createdAt: timestamp(row, "created_at"),
+    updatedAt: timestamp(row, "updated_at"),
+  };
+}
+
+export function mapEntitlementRow(row: SourceRow): EntitlementInsert {
+  return {
+    id: required(row, "id"),
+    employeeId: required(row, "employee_id"),
+    year: requiredInt(row, "year"),
+    entitledDays: numericOr(row, "entitled_days", "15"),
+    createdAt: timestamp(row, "created_at"),
+  };
+}
+
+export function mapHolidayRow(row: SourceRow): HolidayInsert {
+  return {
+    date: requiredDate(row, "date"),
+    name: required(row, "name"),
+    year: requiredInt(row, "year"),
+    source: textOr(row, "source", "api"),
+    createdAt: timestamp(row, "created_at"),
+  };
+}
+
+export function mapPayrollPeriodRow(row: SourceRow): PayrollPeriodInsert {
+  return {
+    id: required(row, "id"),
+    employeeId: required(row, "employee_id"),
+    periodKey: required(row, "period_key"),
+    baseDays: numericOr(row, "base_days", "15"),
+    notes: text(row, "notes"),
+    createdAt: timestamp(row, "created_at"),
+    updatedAt: timestamp(row, "updated_at"),
   };
 }

@@ -1,4 +1,4 @@
-import { asc, desc, eq, getTableColumns, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, gte, inArray, lte } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { HumanResourcesPorts } from "../application/hr-commands";
 import type { CompanyOption, EmployeeRecord, ImportBatchRecord, TerminationRecord } from "../domain/employee";
@@ -43,6 +43,16 @@ export async function loadEmployee(id: string): Promise<EmployeeRecord | null> {
 
 export async function loadTerminations(employeeId: string): Promise<TerminationRecord[]> {
   const rows = await db.select().from(terminations).where(eq(terminations.employeeId, employeeId)).orderBy(desc(terminations.exitDate), desc(terminations.createdAt));
+  return rows.map((r) => ({ id: r.id, employeeId: r.employeeId, type: r.type as TerminationRecord["type"], exitDate: r.exitDate, reason: r.reason, settlementPaid: r.settlementPaid, notes: r.notes }));
+}
+
+/** Every employee's retirements, newest first; `range` keeps only the ones whose exit date falls inside it. */
+export async function loadAllTerminations(range?: { from: string; to: string }): Promise<TerminationRecord[]> {
+  const rows = await db
+    .select()
+    .from(terminations)
+    .where(range ? and(gte(terminations.exitDate, range.from), lte(terminations.exitDate, range.to)) : undefined)
+    .orderBy(desc(terminations.exitDate), desc(terminations.createdAt));
   return rows.map((r) => ({ id: r.id, employeeId: r.employeeId, type: r.type as TerminationRecord["type"], exitDate: r.exitDate, reason: r.reason, settlementPaid: r.settlementPaid, notes: r.notes }));
 }
 

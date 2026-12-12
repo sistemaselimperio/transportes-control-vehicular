@@ -15,10 +15,24 @@ import "../src/db/load-env";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { count } from "drizzle-orm";
-import { mapCompanyRow, mapEmployeeRow, mapImportBatchRow, mapTerminationRow } from "../src/modules/human-resources/domain/hr-import";
+import {
+  mapCompanyRow,
+  mapEmployeeRow,
+  mapEntitlementRow,
+  mapHolidayRow,
+  mapImportBatchRow,
+  mapIncapacityRow,
+  mapLeaveRow,
+  mapLicenseRow,
+  mapPayrollPeriodRow,
+  mapTerminationRow,
+  mapVacationRow,
+} from "../src/modules/human-resources/domain/hr-import";
 
 const DEFAULT_FOLDER = "C:/Users/Admin/Documents/Dev/backups-transportes/rrhh-2026-12-12/data";
 const USAGE = "Usage: npx tsx scripts/import-hr-foundation.ts [data-folder]";
+/** Rows per INSERT, well below the 65535 parameters of one statement. */
+const CHUNK = 500;
 
 async function readRows(folder: string, file: string): Promise<Record<string, unknown>[]> {
   const parsed: unknown = JSON.parse(await readFile(path.join(folder, file), "utf8"));
@@ -40,29 +54,61 @@ async function main() {
   const terminationRows = (await readRows(folder, "terminations.json")).map(mapTerminationRow);
   // Legacy authors were Supabase auth ids with no user here: the mapper leaves `createdBy` null.
   const batchRows = (await readRows(folder, "import_batches.json")).map(mapImportBatchRow);
+  const incapacityRows = (await readRows(folder, "incapacities.json")).map(mapIncapacityRow);
+  const leaveRows = (await readRows(folder, "leaves.json")).map(mapLeaveRow);
+  const licenseRows = (await readRows(folder, "licenses.json")).map(mapLicenseRow);
+  const vacationRows = (await readRows(folder, "vacations.json")).map(mapVacationRow);
+  const entitlementRows = (await readRows(folder, "vacation_entitlements.json")).map(mapEntitlementRow);
+  const holidayRows = (await readRows(folder, "holidays.json")).map(mapHolidayRow);
+  const payrollRows = (await readRows(folder, "payroll_periods.json")).map(mapPayrollPeriodRow);
 
   // Loaded here, not at the top, so `--help` and a wrong path never need the database.
   const { db, schema } = await import("../src/db");
 
   await db.transaction(async (tx) => {
-    // Parents first: employees reference companies and terminations reference employees.
-    if (companyRows.length > 0) await tx.insert(schema.companies).values(companyRows).onConflictDoNothing({ target: schema.companies.id });
-    if (employeeRows.length > 0) await tx.insert(schema.employees).values(employeeRows).onConflictDoNothing({ target: schema.employees.id });
-    if (terminationRows.length > 0) await tx.insert(schema.terminations).values(terminationRows).onConflictDoNothing({ target: schema.terminations.id });
-    if (batchRows.length > 0) await tx.insert(schema.importBatches).values(batchRows).onConflictDoNothing({ target: schema.importBatches.id });
+    // Parents first: employees reference companies, and every novelty and termination references employees.
+    // A bare ON CONFLICT DO NOTHING also skips rows that clash on a natural key (an entitlement of the same
+    // employee and year, a base-days override of the same quincena) that the app created since.
+    const insertAll = async <T>(rows: T[], insert: (chunk: T[]) => Promise<unknown>) => {
+      for (let i = 0; i < rows.length; i += CHUNK) await insert(rows.slice(i, i + CHUNK));
+    };
+    await insertAll(companyRows, (c) => tx.insert(schema.companies).values(c).onConflictDoNothing());
+    await insertAll(employeeRows, (c) => tx.insert(schema.employees).values(c).onConflictDoNothing());
+    await insertAll(terminationRows, (c) => tx.insert(schema.terminations).values(c).onConflictDoNothing());
+    await insertAll(batchRows, (c) => tx.insert(schema.importBatches).values(c).onConflictDoNothing());
+    await insertAll(incapacityRows, (c) => tx.insert(schema.incapacities).values(c).onConflictDoNothing());
+    await insertAll(leaveRows, (c) => tx.insert(schema.leaves).values(c).onConflictDoNothing());
+    await insertAll(licenseRows, (c) => tx.insert(schema.licenses).values(c).onConflictDoNothing());
+    await insertAll(vacationRows, (c) => tx.insert(schema.vacations).values(c).onConflictDoNothing());
+    await insertAll(entitlementRows, (c) => tx.insert(schema.vacationEntitlements).values(c).onConflictDoNothing());
+    await insertAll(holidayRows, (c) => tx.insert(schema.holidays).values(c).onConflictDoNothing());
+    await insertAll(payrollRows, (c) => tx.insert(schema.payrollPeriods).values(c).onConflictDoNothing());
   });
 
-  const [[companies], [employees], [terminations], [batches]] = await Promise.all([
-    db.select({ n: count() }).from(schema.companies),
-    db.select({ n: count() }).from(schema.employees),
-    db.select({ n: count() }).from(schema.terminations),
-    db.select({ n: count() }).from(schema.importBatches),
-  ]);
+  const tables = [
+    ["companies", schema.companies, companyRows.length],
+    ["employees", schema.employees, employeeRows.length],
+    ["terminations", schema.terminations, terminationRows.length],
+    ["import_batches", schema.importBatches, batchRows.length],
+    ["incapacities", schema.incapacities, incapacityRows.length],
+    ["leaves", schema.leaves, leaveRows.length],
+    ["licenses", schema.licenses, licenseRows.length],
+    ["vacations", schema.vacations, vacationRows.length],
+    ["vacation_entitlements", schema.vacationEntitlements, entitlementRows.length],
+    ["holidays", schema.holidays, holidayRows.length],
+    ["payroll_periods", schema.payrollPeriods, payrollRows.length],
+  ] as const;
   // The database may hold more than the source once the app is in use: the check is `database >= source`.
-  console.log(`companies: source ${companyRows.length}, database ${companies.n}`);
-  console.log(`employees: source ${employeeRows.length}, database ${employees.n}`);
-  console.log(`terminations: source ${terminationRows.length}, database ${terminations.n}`);
-  console.log(`import_batches: source ${batchRows.length}, database ${batches.n}`);
+  let short = 0;
+  for (const [name, table, source] of tables) {
+    const [{ n }] = await db.select({ n: count() }).from(table);
+    if (n < source) short++;
+    console.log(`${name}: source ${source}, database ${n}${n < source ? "  <-- FEWER than the source" : ""}`);
+  }
+  if (short > 0) {
+    console.error(`${short} table(s) hold fewer rows than the source.`);
+    process.exit(1);
+  }
   process.exit(0);
 }
 

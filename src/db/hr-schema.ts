@@ -3,7 +3,7 @@
  * Migrated from the legacy HR app; ids are kept as they were there. Same conventions as `schema.ts`:
  * calendar dates are `date` columns read as "YYYY-MM-DD" strings.
  */
-import { boolean, date, index, integer, jsonb, pgSchema, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { boolean, date, index, integer, jsonb, numeric, pgSchema, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { user } from "./schema";
 
 export const recursosHumanos = pgSchema("recursos_humanos");
@@ -106,3 +106,126 @@ export const importBatches = recursosHumanos.table("import_batches", {
   createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/**
+ * Employee novelties. They mirror the legacy tables: `numeric` day counts come back as strings from
+ * node-postgres (the app converts them to numbers), and `updated_at` is set by the app on every update.
+ */
+
+/** A medical incapacity (general illness or work accident), with an optional certificate file. */
+export const incapacities = recursosHumanos.table(
+  "incapacities",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    employeeId: uuid("employee_id")
+      .notNull()
+      .references(() => employees.id, { onDelete: "cascade" }),
+    /** "general" or "laboral". */
+    type: text().notNull().default("general"),
+    startDate: date("start_date", { mode: "string" }).notNull(),
+    endDate: date("end_date", { mode: "string" }).notNull(),
+    /** Object path of the certificate in the files bucket. */
+    certificatePath: text("certificate_path"),
+    notes: text(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("incapacities_employee_idx").on(t.employeeId)],
+);
+
+/** A leave: unpaid ("sin_pago") or discounted from the vacation balance ("vacaciones"). */
+export const leaves = recursosHumanos.table(
+  "leaves",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    employeeId: uuid("employee_id")
+      .notNull()
+      .references(() => employees.id, { onDelete: "cascade" }),
+    type: text().notNull().default("sin_pago"),
+    startDate: date("start_date", { mode: "string" }).notNull(),
+    endDate: date("end_date", { mode: "string" }).notNull(),
+    days: numeric({ precision: 5, scale: 1 }).notNull().default("1"),
+    reason: text().notNull().default(""),
+    notes: text(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("leaves_employee_idx").on(t.employeeId)],
+);
+
+/** A license: maternity, paternity, bereavement, domestic calamity (paid) or unpaid. */
+export const licenses = recursosHumanos.table("licenses", {
+  id: uuid().primaryKey().defaultRandom(),
+  employeeId: uuid("employee_id")
+    .notNull()
+    .references(() => employees.id, { onDelete: "cascade" }),
+  type: text().notNull().default("maternidad"),
+  startDate: date("start_date", { mode: "string" }).notNull(),
+  endDate: date("end_date", { mode: "string" }).notNull(),
+  days: numeric().notNull().default("1"),
+  reason: text().notNull().default(""),
+  notes: text(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** A vacation period actually taken. */
+export const vacations = recursosHumanos.table(
+  "vacations",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    employeeId: uuid("employee_id")
+      .notNull()
+      .references(() => employees.id, { onDelete: "cascade" }),
+    year: integer().notNull(),
+    startDate: date("start_date", { mode: "string" }).notNull(),
+    endDate: date("end_date", { mode: "string" }).notNull(),
+    days: numeric().notNull().default("1"),
+    destination: text(),
+    notes: text(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("vacations_employee_idx").on(t.employeeId)],
+);
+
+/** The stored vacation entitlement of one employee and year (the current year is computed, not read from here). */
+export const vacationEntitlements = recursosHumanos.table(
+  "vacation_entitlements",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    employeeId: uuid("employee_id")
+      .notNull()
+      .references(() => employees.id, { onDelete: "cascade" }),
+    year: integer().notNull(),
+    entitledDays: numeric("entitled_days", { precision: 5, scale: 1 }).notNull().default("15"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("vacation_entitlements_employee_id_year_unique").on(t.employeeId, t.year)],
+);
+
+/** Public holidays, keyed by day. They come from the Nager.Date API and are never invented offline. */
+export const holidays = recursosHumanos.table("holidays", {
+  date: date({ mode: "string" }).primaryKey(),
+  name: text().notNull(),
+  year: integer().notNull(),
+  source: text().notNull().default("api"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** A manual override of the base days of one quincena ("YYYY-MM-Q1" or "-Q2") of an employee. */
+export const payrollPeriods = recursosHumanos.table(
+  "payroll_periods",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    employeeId: uuid("employee_id")
+      .notNull()
+      .references(() => employees.id, { onDelete: "cascade" }),
+    periodKey: text("period_key").notNull(),
+    baseDays: numeric("base_days", { precision: 5, scale: 1 }).notNull().default("15"),
+    notes: text(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("payroll_periods_employee_id_period_key_unique").on(t.employeeId, t.periodKey)],
+);
