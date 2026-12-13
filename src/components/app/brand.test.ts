@@ -11,6 +11,14 @@ describe("brandFor", () => {
     });
   });
 
+  it("gives hr the group brand for personnel management", () => {
+    expect(brandFor("hr")).toEqual({
+      variant: "imperio",
+      name: "Grupo Imperio",
+      slogan: "Gestión de Personal",
+    });
+  });
+
   it.each<Role>(["admin", "staff", "assistant", "superadmin"])("keeps the fleet brand for %s", (role) => {
     expect(brandFor(role)).toEqual({
       variant: "imperio",

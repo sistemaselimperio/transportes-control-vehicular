@@ -9,9 +9,11 @@ export interface Brand {
 }
 
 const FLEET_BRAND: Brand = { variant: "imperio", name: "Transportes El Imperio", slogan: "Control de Flota" };
+const HR_BRAND: Brand = { variant: "imperio", name: "Grupo Imperio", slogan: "Gestión de Personal" };
 const LOGISTICS_BRAND: Brand = { variant: "logistics", name: "Logística Ganadera", slogan: "Del campo a tu destino" };
 
-/** The lockup the sidebar shows: the commercial area has its own brand, every other role the fleet one. */
+/** The lockup the sidebar shows: the commercial area and human resources have their own, every other role the fleet one. */
 export function brandFor(role: Role): Brand {
+  if (role === "hr") return HR_BRAND;
   return isCommercialRole(role) ? LOGISTICS_BRAND : FLEET_BRAND;
 }
