@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/button";
 import { formatDisplayDate } from "@/modules/shared/domain/dates";
 import type { ReportView } from "../application/report-queries";
 import { periodLabelLong } from "../domain/period-labels";
-import { HrSectionNav } from "./hr-section-nav";
 
 const PATH = "/recursos-humanos/reportes";
 const EXPORT = "/api/recursos-humanos/reportes/novedades";
@@ -20,7 +19,6 @@ export function ReportsView({ view }: { view: ReportView }) {
 
   return (
     <section className="space-y-5">
-      <HrSectionNav current="/recursos-humanos/reportes" />
       <PageHeader
         title="Reportes de nómina"
         description="Novedades y días trabajados por quincena, con una pestaña de Excel por empresa."

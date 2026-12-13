@@ -17,7 +17,6 @@ import type { EmployeeFilters, EmployeeListRow } from "../domain/employee-list";
 import { AlertBadge, EmployeeStatusBadge } from "./employee-badges";
 import { EmployeeForm } from "./employee-form";
 import { EmployeeImport } from "./employee-import";
-import { HrSectionNav } from "./hr-section-nav";
 
 const OPEN_LINK =
   "outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:rounded-2xl focus-visible:after:ring-3 focus-visible:after:ring-ring/50";
@@ -64,7 +63,6 @@ export function EmployeesView({
 
   return (
     <section className="space-y-5">
-      <HrSectionNav current="/recursos-humanos/empleados" />
       <PageHeader
         title="Empleados"
         description={filtered ? `${rows.length} de ${total} empleados según los filtros.` : `${total} empleados.`}

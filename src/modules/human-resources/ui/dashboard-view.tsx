@@ -8,7 +8,6 @@ import type { DashboardView as DashboardData } from "../application/dashboard-qu
 import { contractRenewalLabel } from "../domain/contract";
 import { INCAPACITY_LABELS, vacationStatus } from "../domain/novelty";
 import { DashboardCalendar } from "./dashboard-calendar";
-import { HrSectionNav } from "./hr-section-nav";
 
 const EMPLOYEES = "/recursos-humanos/empleados";
 
@@ -51,7 +50,6 @@ export function DashboardView({ view }: { view: DashboardData }) {
 
   return (
     <section className="space-y-5">
-      <HrSectionNav current="/recursos-humanos" />
       <PageHeader title="Principal" description="Estado general del personal y alertas que requieren tu atención." />
 
       <div className="grid gap-5 xl:grid-cols-[1fr_20rem]">

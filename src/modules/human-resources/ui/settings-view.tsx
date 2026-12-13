@@ -7,7 +7,6 @@ import { CONTRACT_ALERT_DAYS, EXIT_ALERT_DAYS } from "../domain/contract";
 import { MAX_VACATION_LEAVE_DAYS, VACATION_MIN_RESERVE } from "../domain/novelty";
 import { CompaniesPanel } from "./companies-panel";
 import { HolidaysPanel } from "./holidays-panel";
-import { HrSectionNav } from "./hr-section-nav";
 
 /** The automatic rules of the section, as the legacy settings page listed them (read only: they live in the code). */
 const RULES = [
@@ -25,7 +24,6 @@ export function SettingsView({ view }: { view: SettingsData }) {
 
   return (
     <section className="space-y-6">
-      <HrSectionNav current="/recursos-humanos/configuracion" />
       <PageHeader title="Configuración" description="Empresas, logos, festivos y reglas automáticas de recursos humanos." />
 
       <CompaniesPanel companies={view.companies} isleroLogo={view.isleroLogo} onDone={flash} />

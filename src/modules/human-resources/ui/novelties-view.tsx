@@ -25,7 +25,6 @@ import {
 } from "../domain/novelty";
 import { EmployeeForm } from "./employee-form";
 import { HolidaySyncNotice } from "./holiday-sync-notice";
-import { HrSectionNav } from "./hr-section-nav";
 import { IncapacityForm, LeaveForm, LicenseForm, VacationForm } from "./novelty-forms";
 import { NoveltyRowActions, type NoveltyContext } from "./novelty-row-actions";
 import { NoveltyTable, StatusPill, incapacityTone, licenseTone, vacationTone } from "./novelty-table";
@@ -96,7 +95,6 @@ export function NoveltiesView({ overview }: { overview: NoveltiesOverview }) {
 
   return (
     <section className="space-y-5">
-      <HrSectionNav current={PATH} />
       <PageHeader
         title="Novedades"
         description="Histórico completo de incapacidades, permisos, vacaciones, licencias, ingresos y retiros."

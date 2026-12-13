@@ -8,10 +8,14 @@ import {
   IdCard,
   Hourglass,
   Building2,
+  BarChart3,
+  CalendarClock,
   ClipboardCheck,
   ClipboardList,
   Container,
   Contact,
+  FileText,
+  LayoutDashboard,
   ListOrdered,
   Loader2,
   Lock,
@@ -20,6 +24,7 @@ import {
   NotebookText,
   PackageCheck,
   Receipt,
+  Settings,
   Truck,
   Users,
   type LucideIcon,
@@ -54,6 +59,8 @@ type NavItem = {
   requiresTurns?: boolean;
   /** Same for the human-resources flag. */
   requiresHumanResources?: boolean;
+  /** Active only on this exact path, not on the paths under it. */
+  exact?: boolean;
 };
 
 const PETTY_CASH_PATH = "/caja";
@@ -86,7 +93,17 @@ const SECTIONS: ReadonlyArray<NavGroup> = [
       { href: PETTY_CASH_PATH, label: "Caja", icon: Banknote, requiresPettyCash: true },
       { href: COTERO_PAYMENTS_PATH, label: "Pagos a coteros", icon: HardHat, requiresCoteroPayments: true },
       { href: DAILY_CASH_PATH, label: "Caja menor", icon: Calculator, requiresDailyCash: true },
-      { href: HUMAN_RESOURCES_PATH, label: "Recursos humanos", icon: IdCard, requiresHumanResources: true },
+    ],
+  },
+  {
+    label: "Recursos humanos",
+    items: [
+      { href: HUMAN_RESOURCES_PATH, label: "Principal", icon: LayoutDashboard, requiresHumanResources: true, exact: true },
+      { href: `${HUMAN_RESOURCES_PATH}/empleados`, label: "Empleados", icon: IdCard, requiresHumanResources: true },
+      { href: `${HUMAN_RESOURCES_PATH}/novedades`, label: "Novedades", icon: CalendarClock, requiresHumanResources: true },
+      { href: `${HUMAN_RESOURCES_PATH}/reportes`, label: "Reportes", icon: BarChart3, requiresHumanResources: true },
+      { href: `${HUMAN_RESOURCES_PATH}/documentos`, label: "Documentos", icon: FileText, requiresHumanResources: true },
+      { href: `${HUMAN_RESOURCES_PATH}/configuracion`, label: "Configuración", icon: Settings, requiresHumanResources: true },
     ],
   },
   {
@@ -215,7 +232,7 @@ function SidebarBody({ pathname, role, hasPettyCash, hasCoteroPayments, hasDaily
                   </div>
                 );
               }
-              const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+              const active = item.href === "/" || item.exact ? pathname === item.href : pathname.startsWith(item.href);
               return (
                 <Link
                   key={item.href}

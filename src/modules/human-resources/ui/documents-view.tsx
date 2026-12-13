@@ -11,7 +11,6 @@ import { DocumentGenerator } from "./document-generator";
 import { DocumentHistoryTab } from "./document-history-tab";
 import { DocumentSharedTab } from "./document-shared-tab";
 import { DocumentTemplatesTab } from "./document-templates-tab";
-import { HrSectionNav } from "./hr-section-nav";
 import { ShareLinkDialog } from "./share-link-dialog";
 import { useDocumentGenerator } from "./use-document-generator";
 
@@ -50,7 +49,6 @@ export function DocumentsView({ view }: { view: DocumentsData }) {
 
   return (
     <section className="space-y-6">
-      <HrSectionNav current="/recursos-humanos/documentos" />
       <PageHeader
         title="Documentos"
         description="Genera contratos, cartas, liquidaciones y otros documentos en PDF a partir de los datos del empleado."
