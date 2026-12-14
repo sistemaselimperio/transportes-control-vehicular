@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { getSigningPage } from "@/modules/human-resources/application/signing-queries";
-import { SigningPage, Unavailable } from "@/modules/human-resources/ui/signing-page";
+import { Expired, SigningPage, Unavailable } from "@/modules/human-resources/ui/signing-page";
 
 export const metadata: Metadata = {
   title: "Firmar documento · Grupo Imperio",
@@ -13,5 +13,6 @@ export default async function Page({ params }: { params: Promise<{ token: string
   const { token } = await params;
   const page = await getSigningPage(token);
   if (page.status === "ok") return <SigningPage token={token} view={page.view} />;
+  if (page.status === "expired") return <Expired />;
   return <Unavailable limited={page.status === "limited"} />;
 }

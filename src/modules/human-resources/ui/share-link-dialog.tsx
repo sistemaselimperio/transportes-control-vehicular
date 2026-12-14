@@ -16,6 +16,7 @@ export function ShareLinkDialog({ link, onClose, onCopy }: { link: ShareLink | n
       {link && (
         <div className="space-y-4">
           <Input readOnly value={link.url} onFocus={(e) => e.currentTarget.select()} aria-label="Link para firmar" className="h-10 md:h-9" />
+          <p className="text-xs text-muted-foreground">El enlace vence en 1 hora.</p>
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" className="h-11 gap-2 px-4 md:h-9" onClick={() => onCopy(link.url)}>
               <Copy aria-hidden /> Copiar link

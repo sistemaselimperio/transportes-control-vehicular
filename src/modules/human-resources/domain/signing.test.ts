@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_SIGNATURE_CHARS, buildSigningView, parseSignature, parseSigningToken } from "./signing";
+import { MAX_SIGNATURE_CHARS, SIGNING_LINK_TTL_MS, buildSigningView, isSigningLinkExpired, signingLinkExpiresAt, parseSignature, parseSigningToken } from "./signing";
 
 const TOKEN = "3f2504e0-4f89-41d3-9a0c-0305e82c3301";
 const PNG = `data:image/png;base64,${"iVBORw0KGgo".repeat(4)}`;
@@ -41,7 +41,7 @@ describe("parseSignature", () => {
 });
 
 describe("buildSigningView", () => {
-  const base = { employeeName: "Luis Pineda", signedAt: null, firma: null };
+  const base = { employeeName: "Luis Pineda", signedAt: null, firma: null, createdAt: new Date("2026-01-01T10:00:00Z") };
 
   it("returns null for a kind that cannot be signed", () => {
     expect(buildSigningView({ ...base, kind: "nomina", data: { input: {} } }, null)).toBeNull();
@@ -73,5 +73,23 @@ describe("buildSigningView", () => {
     expect(data.input.divCesantias).toBe(360);
     expect(data.input.tasaIntereses).toBe(0.12);
     expect(data.calc).toEqual({ total: 1 });
+  });
+});
+
+describe("isSigningLinkExpired", () => {
+  const created = new Date("2026-01-01T10:00:00Z");
+
+  it("lasts one hour", () => {
+    expect(SIGNING_LINK_TTL_MS).toBe(3_600_000);
+    expect(signingLinkExpiresAt(created).toISOString()).toBe("2026-01-01T11:00:00.000Z");
+  });
+
+  it("is open one millisecond before the hour and expired exactly at it", () => {
+    expect(isSigningLinkExpired(created, new Date("2026-01-01T10:59:59.999Z"))).toBe(false);
+    expect(isSigningLinkExpired(created, new Date("2026-01-01T11:00:00.000Z"))).toBe(true);
+  });
+
+  it("accepts an ISO string for the creation time", () => {
+    expect(isSigningLinkExpired("2026-01-01T10:00:00Z", new Date("2026-01-01T12:00:00Z"))).toBe(true);
   });
 });

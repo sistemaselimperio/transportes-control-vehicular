@@ -3,8 +3,9 @@
  * session user. The logos reach the browser as guarded URLs, never as storage paths.
  */
 import { requireHumanResources } from "@/lib/session";
-import { todayInBogota } from "@/modules/shared/domain/dates";
+import { formatTimeInBogota, todayInBogota } from "@/modules/shared/domain/dates";
 import type { DocumentCompany, DocumentEmployee } from "../domain/document-types";
+import { isSigningLinkExpired, signingLinkExpiresAt } from "../domain/signing";
 import { loadIsleroLogo } from "../infrastructure/settings-repository";
 import {
   isImageLogo,
@@ -43,6 +44,10 @@ export interface SharedDocumentView {
   data: Record<string, unknown>;
   signedAt: string | null;
   createdAt: string;
+  /** Computed on the server so the browser never compares clocks: the link is past its hour. */
+  expired: boolean;
+  /** Clock time ("HH:mm", Bogotá) at which the link stops working. */
+  expiresAtTime: string;
 }
 
 export interface DocumentsView {
@@ -68,13 +73,14 @@ export async function getDocumentsView(): Promise<DocumentsView> {
     loadGeneratedDocuments(),
     loadSharedDocuments(),
   ]);
+  const now = new Date();
   return {
     employees,
     companies: companies.map((c) => ({ ...c, logoPath: isImageLogo(c.logoPath) ? `/api/recursos-humanos/empresas/${c.id}/logo` : null })),
     isleroLogoUrl: isleroLogo && isImageLogo(isleroLogo.path) ? "/api/recursos-humanos/configuracion/logo-islero" : null,
     templates: templates.map((t) => ({ ...t, createdAt: day(t.createdAt) })),
     history: history.map((h) => ({ ...h, createdAt: day(h.createdAt) })),
-    shared: shared.map((s) => ({ id: s.id, token: s.token, kind: s.kind, employeeName: s.employeeName, data: s.data, signedAt: s.signedAt ? day(s.signedAt) : null, createdAt: day(s.createdAt) })),
+    shared: shared.map((s) => ({ id: s.id, token: s.token, kind: s.kind, employeeName: s.employeeName, data: s.data, signedAt: s.signedAt ? day(s.signedAt) : null, createdAt: day(s.createdAt), expired: isSigningLinkExpired(s.createdAt, now), expiresAtTime: formatTimeInBogota(signingLinkExpiresAt(s.createdAt)) })),
     today: todayInBogota(),
   };
 }

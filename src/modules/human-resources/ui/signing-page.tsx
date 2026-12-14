@@ -40,6 +40,8 @@ export function SigningPage({ token, view }: { token: string; view: SigningView 
         window.location.reload();
       } else if (result.reason === "rate_limited") {
         setError("Demasiados intentos. Espera unos minutos e inténtalo de nuevo.");
+      } else if (result.reason === "expired") {
+        setError("El enlace venció. Solicita uno nuevo a Recursos Humanos.");
       } else if (result.reason === "not_found") {
         setError("El enlace ya no está disponible.");
       } else {
@@ -120,13 +122,20 @@ export function SigningPage({ token, view }: { token: string; view: SigningView 
 
 /** Same words for a missing link, a bad token and a failed read: the page never says which. */
 export function Unavailable({ limited = false }: { limited?: boolean }) {
+  return <Notice title={limited ? "Demasiadas solicitudes" : "Enlace no disponible"} text={limited ? "Espera unos minutos e inténtalo de nuevo." : "Este enlace no existe o ya no está activo. Pide uno nuevo a quien te lo envió."} />;
+}
+
+/** A link past its hour: said apart from "not available" because the worker can act on it. */
+export function Expired() {
+  return <Notice title="Enlace vencido" text="Este enlace de firma venció (dura 1 hora). Solicita un nuevo enlace a Recursos Humanos." />;
+}
+
+function Notice({ title, text }: { title: string; text: string }) {
   return (
     <main className="flex min-h-screen items-center justify-center bg-background px-4">
       <div className="max-w-md text-center">
-        <h1 className="text-xl font-semibold">{limited ? "Demasiadas solicitudes" : "Enlace no disponible"}</h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          {limited ? "Espera unos minutos e inténtalo de nuevo." : "Este enlace no existe o ya no está activo. Pide uno nuevo a quien te lo envió."}
-        </p>
+        <h1 className="text-xl font-semibold">{title}</h1>
+        <p className="mt-2 text-sm text-muted-foreground">{text}</p>
       </div>
     </main>
   );

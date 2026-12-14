@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addMonths, daysBetween, formatDisplayDate, formatShortDate } from "./dates";
+import { addMonths, daysBetween, formatDisplayDate, formatShortDate, formatTimeInBogota } from "./dates";
 
 describe("daysBetween", () => {
   it("returns positive days when target is after origin", () => {
@@ -40,5 +40,12 @@ describe("formatShortDate", () => {
     expect(formatShortDate("2026-11-22")).toBe("22 nov");
     expect(formatShortDate("2026-01-05")).toBe("5 ene");
     expect(formatShortDate("2026-09-30")).toBe("30 sep");
+  });
+});
+
+describe("formatTimeInBogota", () => {
+  it("shows the 24-hour clock time in Colombia (UTC-5)", () => {
+    expect(formatTimeInBogota(new Date("2026-01-01T15:05:00Z"))).toBe("10:05");
+    expect(formatTimeInBogota(new Date("2026-01-01T05:00:00Z"))).toBe("00:00");
   });
 });

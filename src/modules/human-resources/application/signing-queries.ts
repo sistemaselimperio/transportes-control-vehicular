@@ -4,11 +4,11 @@
  */
 import { headers } from "next/headers";
 import { clientIp } from "@/lib/rate-limit";
-import { buildSigningView, parseSigningToken, type SigningView } from "../domain/signing";
+import { buildSigningView, isSigningLinkExpired, parseSigningToken, type SigningView } from "../domain/signing";
 import { findSigningRow, loadInlineLogo } from "../infrastructure/signing-repository";
 import { signingLoads } from "./signing-limits";
 
-export type SigningPage = { status: "ok"; view: SigningView } | { status: "unavailable" } | { status: "limited" };
+export type SigningPage = { status: "ok"; view: SigningView } | { status: "unavailable" } | { status: "expired" } | { status: "limited" };
 
 export async function getSigningPage(rawToken: string): Promise<SigningPage> {
   if (!signingLoads.hit(clientIp(await headers()))) return { status: "limited" };
@@ -17,6 +17,8 @@ export async function getSigningPage(rawToken: string): Promise<SigningPage> {
   try {
     const row = await findSigningRow(token);
     if (!row) return { status: "unavailable" };
+    // Past its hour a link can be neither viewed nor signed, signed or not.
+    if (isSigningLinkExpired(row.createdAt, new Date())) return { status: "expired" };
     const view = buildSigningView(row, await loadInlineLogo(row.logoPath));
     return view ? { status: "ok", view } : { status: "unavailable" };
   } catch (e) {

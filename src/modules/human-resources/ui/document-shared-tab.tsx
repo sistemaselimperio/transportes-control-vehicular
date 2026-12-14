@@ -70,6 +70,9 @@ export function DocumentSharedTab({
                 ) : (
                   <span className="rounded-md border px-2 py-0.5 text-xs font-normal">Pendiente</span>
                 )}
+                {!s.signedAt && (
+                  <span className="rounded-md border px-2 py-0.5 text-xs font-normal text-muted-foreground">{s.expired ? "Vencido" : `Vence ${s.expiresAtTime}`}</span>
+                )}
               </p>
               <p className="text-xs text-muted-foreground">Compartida: {formatDisplayDate(s.createdAt)}</p>
             </div>

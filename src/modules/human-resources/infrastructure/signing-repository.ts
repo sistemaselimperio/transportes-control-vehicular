@@ -1,10 +1,10 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, gt, isNull } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { supabaseFileStorage } from "@/modules/documents/infrastructure/supabase-file-storage";
 import { sniffFileKind } from "@/modules/shared/domain/file-kind";
 import type { SigningPorts } from "../application/signing-commands";
 import { logoExtension } from "../domain/company";
-import type { SigningRow } from "../domain/signing";
+import { isSigningLinkExpired, type SigningRow } from "../domain/signing";
 
 const { sharedLiquidations } = schema;
 
@@ -20,6 +20,7 @@ export async function findSigningRow(token: string): Promise<(SigningRow & { log
       data: sharedLiquidations.data,
       firma: sharedLiquidations.firma,
       signedAt: sharedLiquidations.signedAt,
+      createdAt: sharedLiquidations.createdAt,
       logoPath: sharedLiquidations.logoPath,
     })
     .from(sharedLiquidations)
@@ -48,17 +49,23 @@ export async function loadInlineLogo(path: string | null): Promise<string | null
 }
 
 export const signingRepository: SigningPorts = {
-  async signUnsigned(token, firma) {
-    // One statement: of two simultaneous signatures only the first one finds the row still unsigned.
+  async signUnsigned(token, firma, createdAfter) {
+    // One statement: of two simultaneous signatures only the first one finds the row still unsigned, and a link past its hour matches nothing.
     const rows = await db
       .update(sharedLiquidations)
       .set({ firma, signedAt: new Date() })
-      .where(and(eq(sharedLiquidations.token, token), isNull(sharedLiquidations.signedAt)))
+      .where(and(eq(sharedLiquidations.token, token), isNull(sharedLiquidations.signedAt), gt(sharedLiquidations.createdAt, createdAfter)))
       .returning({ id: sharedLiquidations.id });
     return rows.length > 0;
   },
-  async exists(token) {
-    const [row] = await db.select({ id: sharedLiquidations.id }).from(sharedLiquidations).where(eq(sharedLiquidations.token, token)).limit(1);
-    return Boolean(row);
+  async status(token) {
+    const [row] = await db
+      .select({ signedAt: sharedLiquidations.signedAt, createdAt: sharedLiquidations.createdAt })
+      .from(sharedLiquidations)
+      .where(eq(sharedLiquidations.token, token))
+      .limit(1);
+    if (!row) return "missing";
+    if (isSigningLinkExpired(row.createdAt, new Date())) return "expired";
+    return row.signedAt ? "signed" : "open";
   },
 };

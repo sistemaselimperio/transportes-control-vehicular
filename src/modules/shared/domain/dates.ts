@@ -43,6 +43,11 @@ export function todayInBogota(now: Date = new Date()): IsoDate {
   }).format(now);
 }
 
+/** Clock time in the Colombian timezone, 24 hours: "14:05". */
+export function formatTimeInBogota(date: Date): string {
+  return new Intl.DateTimeFormat("en-GB", { timeZone: "America/Bogota", hour: "2-digit", minute: "2-digit", hour12: false }).format(date);
+}
+
 /** Operator-facing format: dd/mm/yyyy. */
 export function formatDisplayDate(iso: IsoDate | null): string {
   if (!iso) return "";

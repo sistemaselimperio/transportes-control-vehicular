@@ -12,6 +12,19 @@ const BASE64_BODY = /^[A-Za-z0-9+/]+={0,2}$/;
 /** Size of the whole data URL, as the legacy app capped it. */
 export const MAX_SIGNATURE_CHARS = 500_000;
 
+/** A signing link works for one hour after it is created; the expiry is derived from `createdAt`, never stored. */
+export const SIGNING_LINK_TTL_MS = 60 * 60 * 1000;
+
+/** The instant a link stops working. */
+export function signingLinkExpiresAt(createdAt: Date | string): Date {
+  return new Date(new Date(createdAt).getTime() + SIGNING_LINK_TTL_MS);
+}
+
+/** Whether a link created at `createdAt` can no longer be viewed or signed at `now`. */
+export function isSigningLinkExpired(createdAt: Date | string, now: Date): boolean {
+  return now.getTime() >= signingLinkExpiresAt(createdAt).getTime();
+}
+
 /** The token of a link (a UUID, lowercased), or null for anything else. */
 export function parseSigningToken(input: unknown): string | null {
   return typeof input === "string" && UUID.test(input) ? input.toLowerCase() : null;
@@ -30,6 +43,7 @@ export interface SigningRow {
   data: Record<string, unknown>;
   firma: string | null;
   signedAt: Date | string | null;
+  createdAt: Date | string;
 }
 
 /** What reaches the browser: the document and whether it is signed, nothing else about the link. */
