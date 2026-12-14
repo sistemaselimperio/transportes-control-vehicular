@@ -12,11 +12,10 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { cn } from "@/lib/utils";
 import { formatDisplayDate } from "@/modules/shared/domain/dates";
 import { contractAlerts, isFixedTerm } from "../domain/contract";
-import { CONTRACT_TYPE_LABELS, type CompanyOption, type ImportBatchRecord } from "../domain/employee";
+import { CONTRACT_TYPE_LABELS, type CompanyOption } from "../domain/employee";
 import type { EmployeeFilters, EmployeeListRow } from "../domain/employee-list";
 import { AlertBadge, EmployeeStatusBadge } from "./employee-badges";
 import { EmployeeForm } from "./employee-form";
-import { EmployeeImport } from "./employee-import";
 
 const OPEN_LINK =
   "outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:rounded-2xl focus-visible:after:ring-3 focus-visible:after:ring-ring/50";
@@ -47,14 +46,12 @@ export function EmployeesView({
   companies,
   filters,
   today,
-  batches,
 }: {
   rows: readonly EmployeeListRow[];
   total: number;
   companies: readonly CompanyOption[];
   filters: EmployeeFilters;
   today: string;
-  batches: readonly ImportBatchRecord[];
 }) {
   const [creating, setCreating] = useState(false);
   const { message, flash } = useFlashMessage();
@@ -76,10 +73,9 @@ export function EmployeesView({
               <Download aria-hidden />
               Exportar base
             </a>
-            <EmployeeImport batches={batches} onDone={flash} />
             <Button className="h-11 px-4 md:h-10" onClick={() => setCreating(true)}>
               <Plus aria-hidden />
-              Nuevo empleado
+              Nuevo
             </Button>
           </>
         }
