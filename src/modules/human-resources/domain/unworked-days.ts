@@ -1,18 +1,11 @@
 /** Carta de autorización de descuento por días no laborados. */
 
 import { todayISO } from "./document-dates";
-import type { DocumentEmployee } from "./document-types";
+import type { DocumentCompany, DocumentEmployee } from "./document-types";
+import { LEGACY_LETTER_CITY, employerData, letterDateLine } from "./employer-data";
 import type { Carta, CartaSegmento } from "./letter";
 
 export const DNL_ASUNTO = "ASUNTO: AUTORIZACIÓN DESCUENTO POR DIAS NO LABORADOS";
-const DNL_CIUDAD = "Chiquinquirá";
-
-/* Datos del empleador tal cual aparecen en el formato; editables en el formulario. */
-const DNL_EMPLEADOR = {
-  empleador: "FABIAN LEONARDO PAEZ LANCHEROS",
-  empleadorNit: "74.439.231",
-  empresaNombre: "Comercializadora El Imperio",
-};
 
 export const DNL_MESES = [
   "enero",
@@ -39,6 +32,10 @@ export interface DiasNoLaboradosInput {
   empleador: string;
   empleadorNit: string;
   empresaNombre: string;
+  /** Absent in letters shared before the address was stored. */
+  direccion?: string;
+  /** City of the date line and of the recipient; absent in letters shared before it was stored (old city). */
+  ciudad?: string;
   nombre: string;
   cedula: string;
   /** Lugar de expedición de la cédula. */
@@ -72,13 +69,17 @@ export function quincenaDe(iso: string): { quincena: Quincena | ""; mes: string 
   return { quincena: p.d <= 15 ? "primera" : "segunda", mes: String(p.m) };
 }
 
-export function diasNoLaboradosDefaults(employee: DocumentEmployee): DiasNoLaboradosInput {
+/** The employer fields come from the company of the employee; they stay editable in the form. */
+export function diasNoLaboradosDefaults(
+  employee: DocumentEmployee,
+  company?: DocumentCompany | null,
+): DiasNoLaboradosInput {
   const fecha = todayISO();
   const q = quincenaDe(fecha);
   return {
     fecha,
     empresaId: employee.companyId,
-    ...DNL_EMPLEADOR,
+    ...employerData(company),
     nombre: employee.fullName,
     cedula: employee.cedula,
     cedulaLugar: "",
@@ -98,10 +99,10 @@ export function validateDiasNoLaborados(i: DiasNoLaboradosInput): string | null 
   return null;
 }
 
-/** "Chiquinquirá, 2 de octubre de 2026" */
-function fechaLinea(iso: string): string {
+/** "Tunja, 2 de octubre de 2026"; without a city, just the date. */
+function fechaLinea(iso: string, ciudad: string | undefined): string {
   const p = partes(iso);
-  return `${DNL_CIUDAD}, ${p ? `${p.d} de ${mesNombre(p.m)} de ${p.y}` : "_______________________"}`;
+  return letterDateLine(ciudad, p ? `${p.d} de ${mesNombre(p.m)} de ${p.y}` : "_______________________");
 }
 
 /* "del 5 al 6 de octubre de 2026"; con ambos meses (y años) si el periodo los cruza. */
@@ -138,12 +139,13 @@ export function diasNoLaboradosCuerpo(i: DiasNoLaboradosInput): CartaSegmento[] 
 
 export function diasNoLaboradosCarta(i: DiasNoLaboradosInput): Carta {
   return {
-    fechaLinea: fechaLinea(i.fecha),
+    fechaLinea: fechaLinea(i.fecha, i.ciudad),
     destinatario: [
       { text: "Señores" },
       { text: i.empleador, bold: true },
       { text: i.empresaNombre },
-      { text: DNL_CIUDAD },
+      { text: i.direccion ?? "" },
+      { text: i.ciudad ?? LEGACY_LETTER_CITY },
     ].filter((l) => l.text.trim()),
     asunto: DNL_ASUNTO,
     saludo: "Cordial saludo",

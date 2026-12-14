@@ -14,12 +14,19 @@ const isRealDate = (v: string) => {
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === v;
 };
 
+/** Optional text of the employer data: trimmed, blank = null. */
+const employerField = textField.refine((v) => v === null || v.length <= 200, "Puede tener hasta 200 caracteres.");
+
 export const companySchema = z.object({
   name: trimmed.refine((v) => v !== "", "El nombre de la empresa es obligatorio.").refine((v) => v.length <= 120, "El nombre puede tener hasta 120 caracteres."),
   nit: textField
     .transform((v) => (v === null ? null : normalizeNit(v)))
     .refine((v) => v === null || /^[\d.\-\s]{5,20}$/.test(v), "El NIT debe tener solo números, puntos y guion (ej: 900.123.456-7).")
     .refine((v) => v === null || nitKey(v).length >= 5, "El NIT debe tener al menos 5 dígitos."),
+  /** Employer data the letters print (see `domain/employer-data.ts`). */
+  legalRepresentative: employerField,
+  address: employerField,
+  city: employerField,
 });
 
 export type CompanyValues = z.infer<typeof companySchema>;

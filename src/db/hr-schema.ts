@@ -16,6 +16,10 @@ export const companies = recursosHumanos.table("companies", {
   /** Object path of the company logo in storage (files move in a later step). */
   logoPath: text("logo_path"),
   logoName: text("logo_name"),
+  /** Employer data the letters of the special documents print (addressee, address, city of the date line). */
+  legalRepresentative: text("legal_representative"),
+  address: text(),
+  city: text(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

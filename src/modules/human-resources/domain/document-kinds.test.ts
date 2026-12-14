@@ -3,8 +3,8 @@ import type { DocumentCompany, DocumentEmployee } from "./document-types";
 import { SIGNABLE_KINDS, SPECIAL_DOCUMENT_SPECS, findSignableSpec, findSpecialSpec, shareData, specLogoPath } from "./document-kinds";
 
 const companies: DocumentCompany[] = [
-  { id: "c-tra", name: "Transportes El Imperio SAS", nit: null, logoPath: "logos/tra.png" },
-  { id: "c-fab", name: "Fabian Páez", nit: null, logoPath: "logos/fab.png" },
+  { id: "c-tra", name: "Transportes El Imperio SAS", nit: null, logoPath: "logos/tra.png", legalRepresentative: null, address: null, city: null },
+  { id: "c-fab", name: "Fabian Páez", nit: "74439231-1", logoPath: "logos/fab.png", legalRepresentative: "FABIAN PAEZ", address: "CRA. 12 Nº 10-03", city: "Chiquinquirá" },
 ];
 const employee = {
   id: "e1", fullName: "Luis Pineda", cedula: "1", companyId: "c-fab", position: "Conductor", hireDate: "2026-01-01", exitDate: "2026-02-01",
@@ -57,6 +57,19 @@ describe("signable documents", () => {
   });
 });
 
+describe("employer data of the letters", () => {
+  it.each(["descuento_vacaciones", "dias_no_laborados"])("%s defaults from the company of the employee", (kind) => {
+    const spec = findSignableSpec(kind)!;
+    expect(spec.defaults({ employee, company: companies[1], companies })).toMatchObject({
+      empleador: "FABIAN PAEZ",
+      empleadorNit: "74439231-1",
+      empresaNombre: "Fabian Páez",
+      direccion: "CRA. 12 Nº 10-03",
+      ciudad: "Chiquinquirá",
+    });
+  });
+});
+
 describe("shareData", () => {
   it("keeps the calculation sent with a liquidation", () => {
     const spec = findSignableSpec("liquidacion")!;
@@ -81,8 +94,13 @@ describe("specLogoPath", () => {
     const spec = findSignableSpec("liquidacion")!;
     const input = spec.defaults({ employee, company: companies[1], companies });
     expect(specLogoPath("liquidacion", input, ctx)).toBe("logos/fab.png");
-    expect(specLogoPath("liquidacion", { ...input, dependenciaKey: "eds" }, ctx)).toBe("logos/islero.png");
-    expect(specLogoPath("liquidacion", { ...input, dependenciaKey: "ninguna" }, ctx)).toBeNull();
+    expect(specLogoPath("liquidacion", { ...input, empresaId: "c-tra" }, ctx)).toBe("logos/tra.png");
+    expect(specLogoPath("liquidacion", { ...input, empresaId: null }, ctx)).toBeNull();
+  });
+  it("keeps the logo of a liquidation shared with an old dependency key", () => {
+    const input = { empresaId: null, dependenciaKey: "eds" };
+    expect(specLogoPath("liquidacion", input, ctx)).toBe("logos/islero.png");
+    expect(specLogoPath("liquidacion", { empresaId: null, dependenciaKey: "transportes" }, ctx)).toBe("logos/tra.png");
   });
   it("takes the logo of the company chosen in the form for the other documents", () => {
     const spec = findSignableSpec("dotacion")!;

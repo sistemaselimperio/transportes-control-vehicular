@@ -36,6 +36,15 @@ function CompanyForm({ company, onDone, onCancel }: { company?: Company; onDone:
       <Field label="NIT" htmlFor="company-nit" hint="Ej: 900.123.456-7. Sin NIT, los documentos de la empresa saldrán con «—».">
         <Input id="company-nit" name="nit" defaultValue={company?.nit ?? ""} inputMode="numeric" placeholder="900.123.456-7" className="h-10 md:h-9" />
       </Field>
+      <Field label="Representante legal" htmlFor="company-legal-representative" hint="Aparece como destinatario en las cartas de descuento.">
+        <Input id="company-legal-representative" name="legalRepresentative" defaultValue={company?.legalRepresentative ?? ""} maxLength={200} className="h-10 md:h-9" />
+      </Field>
+      <Field label="Dirección" htmlFor="company-address">
+        <Input id="company-address" name="address" defaultValue={company?.address ?? ""} maxLength={200} className="h-10 md:h-9" />
+      </Field>
+      <Field label="Ciudad" htmlFor="company-city" hint="Va antes de la fecha en las cartas de descuento.">
+        <Input id="company-city" name="city" defaultValue={company?.city ?? ""} maxLength={200} className="h-10 md:h-9" />
+      </Field>
     </ActionForm>
   );
 }
@@ -56,6 +65,10 @@ function CompanyCard({ company, onDone }: { company: Company; onDone: (message: 
           <p className="text-sm text-muted-foreground">
             NIT: {company.nit ?? "—"} · {company.active} activos · {company.retired} retirados
           </p>
+          {company.legalRepresentative && <p className="text-sm text-muted-foreground">Representante legal: {company.legalRepresentative}</p>}
+          {(company.address || company.city) && (
+            <p className="text-sm text-muted-foreground">{[company.address, company.city].filter(Boolean).join(" · ")}</p>
+          )}
           {!company.nit && <p className="text-xs text-warn-foreground">Sin NIT, los documentos de esta empresa saldrán con «—» en el NIT.</p>}
         </div>
         <div className="flex gap-1">
@@ -108,7 +121,7 @@ export function CompaniesPanel({ companies, isleroLogo, onDone }: { companies: r
           <h2 id="companies-title" className="text-lg font-semibold">
             Empresas del grupo
           </h2>
-          <p className="text-sm text-muted-foreground">Nombre, NIT y logo se usan en los documentos generados.</p>
+          <p className="text-sm text-muted-foreground">Nombre, NIT, logo y datos del empleador se usan en los documentos generados.</p>
         </div>
         <Button type="button" className="h-11 px-4 md:h-10" onClick={() => setCreating(true)}>
           <Plus aria-hidden />

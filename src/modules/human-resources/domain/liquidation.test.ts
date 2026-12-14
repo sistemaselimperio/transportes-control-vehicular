@@ -1,30 +1,32 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DocumentCompany, DocumentEmployee } from "./document-types";
 import {
-  DEPENDENCIAS,
   calcLiquidacion,
   constanciaLine,
-  dependenciaCompany,
-  dependenciaLogoPath,
-  dependenciaNombre,
   fmtCiudadFecha,
   fmtCOP,
   fmtFechaLarga,
   fmtTasa,
   isLiquidacion,
+  legacyDependenciaCompany,
+  legacyEmpresaId,
   liquidacionDefaults,
+  liquidacionLogoPath,
   liquidacionText,
   pazYSalvoLine,
+  selectDependencia,
   validateLiquidacion,
 } from "./liquidation";
 
+const noEmployer = { legalRepresentative: null, address: null, city: null };
+
 const companies: DocumentCompany[] = [
-  { id: "c-pla", name: "Plantuladora El Imperio", nit: null, logoPath: "logos/pla.png" },
-  { id: "c-tra", name: "Transportes El Imperio SAS", nit: null, logoPath: "logos/tra.png" },
-  { id: "c-com", name: "Comercializadora El Imperio 1 SAS", nit: null, logoPath: null },
-  { id: "c-fab", name: "Fabian Páez", nit: null, logoPath: "logos/fab.png" },
-  { id: "c-san", name: "Sandra Páez", nit: null, logoPath: "logos/san.png" },
-  { id: "c-val", name: "VALENTINA PAEZ PAEZ", nit: null, logoPath: null },
+  { id: "c-pla", name: "Plantuladora El Imperio", nit: null, logoPath: "logos/pla.png", ...noEmployer },
+  { id: "c-tra", name: "Transportes El Imperio SAS", nit: null, logoPath: "logos/tra.png", ...noEmployer },
+  { id: "c-com", name: "Comercializadora El Imperio 1 SAS", nit: null, logoPath: null, ...noEmployer },
+  { id: "c-fab", name: "Fabian Páez", nit: null, logoPath: "logos/fab.png", ...noEmployer },
+  { id: "c-san", name: "Sandra Páez", nit: null, logoPath: "logos/san.png", ...noEmployer },
+  { id: "c-val", name: "VALENTINA PAEZ PAEZ", nit: null, logoPath: null, ...noEmployer },
 ];
 
 const employee: DocumentEmployee = {
@@ -54,7 +56,7 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("calcLiquidacion", () => {
-  const base = { ...liquidacionDefaults(employee, companies[1], companies), salario: 1_423_500, auxilio: 200_000 };
+  const base = { ...liquidacionDefaults(employee, companies[1]), salario: 1_423_500, auxilio: 200_000 };
 
   it("pays a full year: cesantías and prima on salary + auxilio, vacations on salary over 720", () => {
     const full = { ...base, diasCesantias: 360, diasIntereses: 360, diasPrima: 360, diasVacaciones: 360 };
@@ -97,7 +99,7 @@ describe("calcLiquidacion", () => {
 describe("liquidacionDefaults", () => {
   // Quirk kept on purpose: prima and cesantías default to the total service days.
   it("starts every concept with the total service days, hire date to exit date inclusive", () => {
-    const d = liquidacionDefaults(employee, companies[1], companies);
+    const d = liquidacionDefaults(employee, companies[1]);
     expect(d.fechaIngreso).toBe("2026-01-01");
     expect(d.fechaHasta).toBe("2026-03-01");
     expect(d.diasServicio).toBe(60);
@@ -117,63 +119,89 @@ describe("liquidacionDefaults", () => {
   });
 
   it("defaults the city, the date and the personal data", () => {
-    const d = liquidacionDefaults(employee, companies[1], companies);
+    const d = liquidacionDefaults(employee, companies[1]);
     expect(d.ciudad).toBe("Chiquinquirá");
     expect(liquidacionDefaults({ ...employee, municipality: "Tunja" }, undefined).ciudad).toBe("Tunja");
     expect(d.fecha).toBe("2026-12-12");
     expect([d.nombre, d.cedula, d.cargo]).toEqual(["Luis Fernando Pineda Moreno", "1053348102", "Conductor"]);
   });
 
-  it("picks the dependency from the company name, with the company name in the document", () => {
-    const d = liquidacionDefaults(employee, companies[1], companies);
-    expect(d.dependenciaKey).toBe("transportes");
+  it("preselects the company of the employee, with its name in the document", () => {
+    const d = liquidacionDefaults(employee, companies[1]);
+    expect(d.empresaId).toBe("c-tra");
     expect(d.dependencia).toBe("Transportes El Imperio SAS");
-    expect(liquidacionDefaults(employee, companies[3], companies).dependenciaKey).toBe("fabian");
-    expect(liquidacionDefaults(employee, companies[5], companies).dependenciaKey).toBe("ninguna");
-    expect(liquidacionDefaults(employee, undefined, companies).dependenciaKey).toBe("ninguna");
+    expect(d.dependenciaKey).toBeUndefined();
   });
 
-  it("sends isleros to the service station dependency", () => {
-    expect(liquidacionDefaults({ ...employee, position: "Islero" }, companies[1], companies).dependenciaKey).toBe("eds");
-    expect(liquidacionDefaults({ ...employee, position: "Auxiliar", workLocation: "EDS Isleros" }, undefined).dependenciaKey).toBe("eds");
+  it("uses no company when the employee has none, whatever its position", () => {
+    for (const e of [employee, { ...employee, position: "Islero" }]) {
+      const d = liquidacionDefaults(e, undefined);
+      expect(d.empresaId).toBeNull();
+      expect(d.dependencia).toBe("");
+    }
   });
 });
 
-// Quirk kept on purpose: the company of a dependency is found by a regex on its name.
-describe("dependenciaCompany", () => {
-  it("matches the company by name", () => {
-    expect(dependenciaCompany("transportes", companies)?.id).toBe("c-tra");
-    expect(dependenciaCompany("fabian", companies)?.id).toBe("c-fab");
-    expect(dependenciaCompany("sandra", companies)?.id).toBe("c-san");
-    expect(dependenciaCompany("comercializadora", companies)?.id).toBe("c-com");
-    expect(dependenciaCompany("plantuladora", companies)?.id).toBe("c-pla");
+describe("selectDependencia", () => {
+  const input = liquidacionDefaults(employee, companies[1]);
+
+  it("takes the id and the name from the chosen company", () => {
+    const next = selectDependencia(input, "c-fab", companies);
+    expect(next.empresaId).toBe("c-fab");
+    expect(next.dependencia).toBe("Fabian Páez");
   });
-  it("matches Fabián with or without the accent, ignoring case", () => {
-    expect(dependenciaCompany("fabian", [{ name: "FABIÁN LEONARDO" }])?.name).toBe("FABIÁN LEONARDO");
+  it("clears both with 'Sin empresa' and drops a legacy key", () => {
+    const next = selectDependencia({ ...input, dependenciaKey: "fabian" }, null, companies);
+    expect(next.empresaId).toBeNull();
+    expect(next.dependencia).toBe("");
+    expect(next.dependenciaKey).toBeUndefined();
   });
-  it("has no company for the dependencies without one", () => {
-    expect(dependenciaCompany("ninguna", companies)).toBeUndefined();
-    expect(dependenciaCompany("eds", companies)).toBeUndefined();
-    expect(dependenciaCompany("transportes", [])).toBeUndefined();
-  });
-  it("lists the dependencies in the selector order", () => {
-    expect(DEPENDENCIAS.map((d) => d.key)).toEqual(["ninguna", "transportes", "fabian", "sandra", "comercializadora", "plantuladora", "eds"]);
+  it("keeps everything else of the input", () => {
+    expect(selectDependencia({ ...input, salario: 5 }, "c-san", companies).salario).toBe(5);
   });
 });
 
-describe("dependenciaNombre / dependenciaLogoPath", () => {
-  it("names the document with the company, or with the label when there is no company", () => {
-    expect(dependenciaNombre("transportes", companies)).toBe("Transportes El Imperio SAS");
-    expect(dependenciaNombre("transportes", [])).toBe("Transportes");
-    expect(dependenciaNombre("eds", companies)).toBe("Estación de servicio");
-    expect(dependenciaNombre("ninguna", companies)).toBe("");
+describe("liquidacionLogoPath", () => {
+  it("takes the logo of the selected company", () => {
+    expect(liquidacionLogoPath({ empresaId: "c-tra" }, companies, "logos/islero.png")).toBe("logos/tra.png");
+    expect(liquidacionLogoPath({ empresaId: "c-com" }, companies, "logos/islero.png")).toBeNull();
   });
-  it("takes the logo from the dependency: islero logo for the station, none for 'Sin empresa'", () => {
-    expect(dependenciaLogoPath("transportes", companies, "logos/islero.png")).toBe("logos/tra.png");
-    expect(dependenciaLogoPath("eds", companies, "logos/islero.png")).toBe("logos/islero.png");
-    expect(dependenciaLogoPath("eds", companies, undefined)).toBeNull();
-    expect(dependenciaLogoPath("ninguna", companies, "logos/islero.png")).toBeNull();
-    expect(dependenciaLogoPath("comercializadora", companies, null)).toBeNull();
+  it("has no logo without a company, or when the company is gone", () => {
+    expect(liquidacionLogoPath({ empresaId: null }, companies, "logos/islero.png")).toBeNull();
+    expect(liquidacionLogoPath({ empresaId: "c-gone" }, companies, "logos/islero.png")).toBeNull();
+  });
+});
+
+// Documents shared before the selector existed keep their logo through the old keys.
+describe("legacy dependency keys", () => {
+  it("find the company by the old name match", () => {
+    expect(legacyDependenciaCompany("transportes", companies)?.id).toBe("c-tra");
+    expect(legacyDependenciaCompany("fabian", companies)?.id).toBe("c-fab");
+    expect(legacyDependenciaCompany("sandra", companies)?.id).toBe("c-san");
+    expect(legacyDependenciaCompany("comercializadora", companies)?.id).toBe("c-com");
+    expect(legacyDependenciaCompany("plantuladora", companies)?.id).toBe("c-pla");
+    expect(legacyDependenciaCompany("fabian", [{ ...companies[3]!, name: "FABIÁN LEONARDO" }])?.name).toBe("FABIÁN LEONARDO");
+  });
+  it("have no company for 'ninguna', the station, unknown keys or an empty list", () => {
+    expect(legacyDependenciaCompany("ninguna", companies)).toBeUndefined();
+    expect(legacyDependenciaCompany("eds", companies)).toBeUndefined();
+    expect(legacyDependenciaCompany("otra", companies)).toBeUndefined();
+    expect(legacyDependenciaCompany("transportes", [])).toBeUndefined();
+  });
+  it("keep the logo of an old document: company logo, islero logo for the station, none otherwise", () => {
+    const old = { empresaId: null };
+    expect(liquidacionLogoPath({ ...old, dependenciaKey: "transportes" }, companies, "logos/islero.png")).toBe("logos/tra.png");
+    expect(liquidacionLogoPath({ ...old, dependenciaKey: "eds" }, companies, "logos/islero.png")).toBe("logos/islero.png");
+    expect(liquidacionLogoPath({ ...old, dependenciaKey: "eds" }, companies, undefined)).toBeNull();
+    expect(liquidacionLogoPath({ ...old, dependenciaKey: "ninguna" }, companies, "logos/islero.png")).toBeNull();
+  });
+  it("lose to the selected company", () => {
+    expect(liquidacionLogoPath({ empresaId: "c-fab", dependenciaKey: "transportes" }, companies, null)).toBe("logos/fab.png");
+  });
+  it("resolve to a company id so an old document can be edited with the selector", () => {
+    expect(legacyEmpresaId({ empresaId: null, dependenciaKey: "sandra" }, companies)).toBe("c-san");
+    expect(legacyEmpresaId({ empresaId: "c-tra", dependenciaKey: "sandra" }, companies)).toBe("c-tra");
+    expect(legacyEmpresaId({ empresaId: null, dependenciaKey: "eds" }, companies)).toBeNull();
   });
 });
 
@@ -212,7 +240,7 @@ describe("formats", () => {
 
 describe("liquidacionText", () => {
   const input = {
-    ...liquidacionDefaults(employee, companies[1], companies),
+    ...liquidacionDefaults(employee, companies[1]),
     fecha: "2026-03-02",
     salario: 1_423_500,
     auxilio: 200_000,

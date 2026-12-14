@@ -6,8 +6,8 @@ import type { LiquidacionInput } from "../domain/liquidation";
 import { createDocumentCommands, type DocumentPorts, type GeneratedDocumentValues, type SharedDocumentRow, type TemplateRecord } from "./document-commands";
 
 const COMPANIES: DocumentCompany[] = [
-  { id: "7d6b28d9-5e3b-4640-ba37-8da21a421604", name: "Transportes El Imperio SAS", nit: null, logoPath: "logos/tra.png" },
-  { id: "2e60ce88-cc72-4152-be34-73f04a46d57b", name: "Fabian Páez", nit: null, logoPath: null },
+  { id: "7d6b28d9-5e3b-4640-ba37-8da21a421604", name: "Transportes El Imperio SAS", nit: null, logoPath: "logos/tra.png", legalRepresentative: null, address: null, city: null },
+  { id: "2e60ce88-cc72-4152-be34-73f04a46d57b", name: "Fabian Páez", nit: null, logoPath: null, legalRepresentative: null, address: null, city: null },
 ];
 
 interface World {
@@ -69,7 +69,7 @@ function setup() {
 
 const liquidation = (patch: Partial<LiquidacionInput> = {}): LiquidacionInput => ({
   ciudad: "Chiquinquirá", fecha: "2026-03-02", nombre: "Luis Pineda", cedula: "1053348102", cargo: "Conductor",
-  dependenciaKey: "transportes", dependencia: "Transportes El Imperio SAS", fechaIngreso: "2026-01-01", fechaHasta: "2026-03-01",
+  empresaId: "7d6b28d9-5e3b-4640-ba37-8da21a421604", dependencia: "Transportes El Imperio SAS", fechaIngreso: "2026-01-01", fechaHasta: "2026-03-01",
   diasServicio: 60, salario: 1_000_000, auxilio: 200_000, diasCesantias: 60, diasIntereses: 60, diasPrima: 60, diasVacaciones: 60,
   divCesantias: 360, divIntereses: 360, divPrima: 360, divVacaciones: 720, tasaIntereses: 0.12, valorCesantias: null, observaciones: "", ...patch,
 });
@@ -136,9 +136,16 @@ describe("shareDocument", () => {
     expect(Object.keys(row.data)).toEqual(["input", "calc"]);
     expect(Object.keys(row.data)).not.toContain("__kind");
   });
-  it("uses the islero logo for the service station dependency", async () => {
+  it("uses the logo of the company chosen for the liquidation, none without company", async () => {
     const { commands, world } = setup();
-    const { id } = await commands.shareDocument("u", { employeeId: "e1", kind: "liquidacion", input: liquidation({ dependenciaKey: "eds" }) });
+    const withCompany = await commands.shareDocument("u", { employeeId: "e1", kind: "liquidacion", input: liquidation({ empresaId: "2e60ce88-cc72-4152-be34-73f04a46d57b" }) });
+    expect(world.shared.get(withCompany.id)?.logoPath).toBeNull();
+    const without = await commands.shareDocument("u", { employeeId: "e1", kind: "liquidacion", input: liquidation({ empresaId: null }) });
+    expect(world.shared.get(without.id)?.logoPath).toBeNull();
+  });
+  it("keeps the islero logo of a liquidation that still carries the old service station key", async () => {
+    const { commands, world } = setup();
+    const { id } = await commands.shareDocument("u", { employeeId: "e1", kind: "liquidacion", input: liquidation({ empresaId: null, dependenciaKey: "eds" }) });
     expect(world.shared.get(id)?.logoPath).toBe("logos/islero.png");
   });
   it("stores a dotación with the logo of the chosen company", async () => {
@@ -164,7 +171,7 @@ describe("updateSharedLiquidation", () => {
   it("rewrites an unsigned liquidation: name, data and logo", async () => {
     const { commands, world } = setup();
     const { id } = await commands.shareDocument("u", { employeeId: "e1", kind: "liquidacion", input: liquidation() });
-    await commands.updateSharedLiquidation(id, liquidation({ nombre: " Luis F. Pineda ", salario: 2_000_000, dependenciaKey: "fabian" }));
+    await commands.updateSharedLiquidation(id, liquidation({ nombre: " Luis F. Pineda ", salario: 2_000_000, empresaId: null, dependenciaKey: "fabian" }));
     const row = world.shared.get(id)!;
     expect(row.employeeName).toBe("Luis F. Pineda");
     expect((row.data.input as LiquidacionInput).salario).toBe(2_000_000);

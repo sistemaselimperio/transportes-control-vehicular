@@ -1,7 +1,8 @@
 /** Carta de autorización de descuento de días de vacaciones. */
 
 import { todayISO } from "./document-dates";
-import type { DocumentEmployee } from "./document-types";
+import type { DocumentCompany, DocumentEmployee } from "./document-types";
+import { employerData, letterDateLine } from "./employer-data";
 import type { Carta } from "./letter";
 
 export const DV_ASUNTO = "ASUNTO: AUTORIZACIÓN DESCUENTO DIAS DE VACACIONES";
@@ -10,14 +11,6 @@ export const DV_AGRADECIMIENTO = "Gracias por su colaboración";
 export const DV_DESPEDIDA = "Atentamente,";
 /** Final del párrafo, en negrita en el formato. */
 export const DV_CIERRE = "VACACIONES.";
-
-/* Datos del empleador tal cual aparecen en el formato; editables en el formulario. */
-const DV_EMPLEADOR = {
-  empleador: "FABIAN LEONARDO PAEZ LANCHEROS",
-  empleadorNit: "74439231-1",
-  empresaNombre: "Comercializadora El Imperio",
-  direccion: "CRA. 12 Nº 10-03",
-};
 
 const MESES = [
   "enero",
@@ -43,6 +36,8 @@ export interface DescuentoVacacionesInput {
   empleadorNit: string;
   empresaNombre: string;
   direccion: string;
+  /** City of the date line; absent in letters shared before it was stored (they print the old city). */
+  ciudad?: string;
   nombre: string;
   cedula: string;
   /** Lugar de expedición de la cédula. */
@@ -64,10 +59,14 @@ export function isDescuentoVacaciones(t: {
   );
 }
 
-export function descuentoVacacionesDefaults(employee: DocumentEmployee): DescuentoVacacionesInput {
+/** The employer fields come from the company of the employee; they stay editable in the form. */
+export function descuentoVacacionesDefaults(
+  employee: DocumentEmployee,
+  company?: DocumentCompany | null,
+): DescuentoVacacionesInput {
   return {
     fecha: todayISO(),
-    ...DV_EMPLEADOR,
+    ...employerData(company),
     empresaId: employee.companyId,
     nombre: employee.fullName,
     cedula: employee.cedula,
@@ -94,10 +93,10 @@ function partes(iso: string): { d: number; mes: string; y: string } | null {
   return { d: Number(d), mes: MESES[Number(m) - 1] ?? "", y };
 }
 
-/** "Chiquinquirá, 2 de octubre de 2026" */
-export function dvFechaCarta(iso: string): string {
+/** "Tunja, 2 de octubre de 2026"; without a city, just the date. */
+export function dvFechaCarta(iso: string, ciudad: string | undefined): string {
   const p = partes(iso);
-  return `Chiquinquirá, ${p ? `${p.d} de ${p.mes} de ${p.y}` : "___________________"}`;
+  return letterDateLine(ciudad, p ? `${p.d} de ${p.mes} de ${p.y}` : "___________________");
 }
 
 /* "del 13 de octubre al 15 de octubre de 2026"; con ambos años si el periodo cruza de año. */
@@ -130,7 +129,7 @@ export function dvDestinatario(i: DescuentoVacacionesInput): string[] {
 
 export function descuentoVacacionesText(i: DescuentoVacacionesInput): string {
   return [
-    dvFechaCarta(i.fecha),
+    dvFechaCarta(i.fecha, i.ciudad),
     "",
     ...dvDestinatario(i),
     "",
@@ -154,7 +153,7 @@ export function dvCarta(i: DescuentoVacacionesInput): Carta {
   const cuerpo = descuentoVacacionesCuerpo(i);
   const [senores, empleador, ...resto] = dvDestinatario(i);
   return {
-    fechaLinea: dvFechaCarta(i.fecha),
+    fechaLinea: dvFechaCarta(i.fecha, i.ciudad),
     destinatario: [
       { text: senores ?? "" },
       ...(empleador ? [{ text: empleador, bold: true }] : []),

@@ -5,7 +5,7 @@ import type { SignableKind } from "../domain/document-kinds";
 import type { DescuentoVacacionesInput } from "../domain/vacation-discount";
 import type { DiasNoLaboradosInput } from "../domain/unworked-days";
 import { DOTACION_ITEMS, type DotacionInput } from "../domain/equipment-delivery";
-import { DEPENDENCIAS, type LiquidacionInput } from "../domain/liquidation";
+import type { LiquidacionInput } from "../domain/liquidation";
 
 const trimmed = z
   .string()
@@ -49,7 +49,9 @@ const liquidationInputSchema = z.object({
   nombre: text,
   cedula: text,
   cargo: text,
-  dependenciaKey: z.enum(DEPENDENCIAS.map((d) => d.key) as [LiquidacionInput["dependenciaKey"], ...LiquidacionInput["dependenciaKey"][]]),
+  empresaId: z.uuid().nullable(),
+  // Only on liquidations shared before the company was chosen by id.
+  dependenciaKey: z.string().max(40).optional(),
   dependencia: text,
   fechaIngreso: isoOrEmpty,
   fechaHasta: isoOrEmpty,
@@ -88,6 +90,7 @@ const descuentoVacacionesInputSchema = z.object({
   empleadorNit: text,
   empresaNombre: text,
   direccion: text,
+  ciudad: text.optional(),
   nombre: text,
   cedula: text,
   cedulaLugar: text,
@@ -102,6 +105,8 @@ const diasNoLaboradosInputSchema = z.object({
   empleador: text,
   empleadorNit: text,
   empresaNombre: text,
+  direccion: text.optional(),
+  ciudad: text.optional(),
   nombre: text,
   cedula: text,
   cedulaLugar: text,

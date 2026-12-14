@@ -29,6 +29,10 @@ export interface DocumentCompany {
   nit: string | null;
   /** Where the logo lives: an object path on the server, a guarded URL (or null) on the screen. */
   logoPath: string | null;
+  /** Employer data the letters print. */
+  legalRepresentative: string | null;
+  address: string | null;
+  city: string | null;
 }
 
 /** What the template pickers need to know about a template. */

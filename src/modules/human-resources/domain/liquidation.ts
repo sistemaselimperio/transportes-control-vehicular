@@ -3,46 +3,58 @@
 import { MONTHS_LONG, calendarDaysInclusive, parseDate, todayISO } from "./document-dates";
 import type { DocumentCompany, DocumentEmployee } from "./document-types";
 
-/** Dependencias de la liquidación y la empresa de la que toman el logo. */
-export const DEPENDENCIAS = [
-  { key: "ninguna", label: "Sin empresa" },
-  { key: "transportes", label: "Transportes", match: /transportes/i },
-  { key: "fabian", label: "Fabian Leonardo Páez", match: /fabi[aá]n/i },
-  { key: "sandra", label: "Sandra Marcela Páez Porras", match: /sandra/i },
-  { key: "comercializadora", label: "Comercializadora El Imperio", match: /comercializadora/i },
-  { key: "plantuladora", label: "Plantuladora", match: /plantuladora/i },
-  { key: "eds", label: "Estación de servicio" },
-] as const satisfies readonly { key: string; label: string; match?: RegExp }[];
+/**
+ * Old dependency keys, kept only to read documents shared before the company was chosen by id: they stored the key
+ * and the name, and the logo is found by the same name match the old selector used.
+ */
+const LEGACY_DEPENDENCIA_MATCH: Record<string, RegExp> = {
+  transportes: /transportes/i,
+  fabian: /fabi[aá]n/i,
+  sandra: /sandra/i,
+  comercializadora: /comercializadora/i,
+  plantuladora: /plantuladora/i,
+};
 
-export type DependenciaKey = (typeof DEPENDENCIAS)[number]["key"];
-
-/** Empresa asociada a la dependencia (solo las que tienen empresa propia). */
-export function dependenciaCompany<C extends { name: string }>(
-  key: DependenciaKey,
+/** The company an old dependency key pointed to; undefined for "ninguna", the service station or an unknown key. */
+export function legacyDependenciaCompany<C extends { name: string }>(
+  key: string | undefined,
   companies: readonly C[],
 ): C | undefined {
-  const dep = DEPENDENCIAS.find((d) => d.key === key);
-  const match = dep && "match" in dep ? dep.match : undefined;
+  const match = key ? LEGACY_DEPENDENCIA_MATCH[key] : undefined;
   return match ? companies.find((c) => match.test(c.name)) : undefined;
 }
 
-/** Nombre que sale en el documento: razón social de la empresa, o la etiqueta. */
-export function dependenciaNombre(key: DependenciaKey, companies: readonly DocumentCompany[]): string {
-  if (key === "ninguna") return "";
-  return (
-    dependenciaCompany(key, companies)?.name ?? DEPENDENCIAS.find((d) => d.key === key)?.label ?? ""
-  );
+type DependenciaRef = Pick<LiquidacionInput, "empresaId" | "dependenciaKey">;
+
+/** The company id of a liquidation: the selected one, or the one an old dependency key pointed to. */
+export function legacyEmpresaId(i: DependenciaRef, companies: readonly DocumentCompany[]): string | null {
+  return i.empresaId ?? legacyDependenciaCompany(i.dependenciaKey, companies)?.id ?? null;
 }
 
-/** Ruta del logo según la dependencia: islero para EDS, ninguno para "Sin empresa". */
-export function dependenciaLogoPath(
-  key: DependenciaKey,
+/** Selecting a company in the form: its id and name go to the document; an old dependency key is dropped. */
+export function selectDependencia(
+  input: LiquidacionInput,
+  empresaId: string | null,
+  companies: readonly DocumentCompany[],
+): LiquidacionInput {
+  const company = companies.find((c) => c.id === empresaId);
+  const { dependenciaKey: _legacy, ...rest } = input;
+  void _legacy;
+  return { ...rest, empresaId: company?.id ?? null, dependencia: company?.name ?? "" };
+}
+
+/**
+ * Logo of the liquidation: the selected company's. A document shared with an old dependency key keeps the logo
+ * that key had (the islero logo for the service station).
+ */
+export function liquidacionLogoPath(
+  i: DependenciaRef,
   companies: readonly DocumentCompany[],
   isleroLogoPath: string | null | undefined,
 ): string | null {
-  if (key === "ninguna") return null;
-  if (key === "eds") return isleroLogoPath ?? null;
-  return dependenciaCompany(key, companies)?.logoPath ?? null;
+  if (i.empresaId) return companies.find((c) => c.id === i.empresaId)?.logoPath ?? null;
+  if (i.dependenciaKey === "eds") return isleroLogoPath ?? null;
+  return legacyDependenciaCompany(i.dependenciaKey, companies)?.logoPath ?? null;
 }
 
 export interface LiquidacionInput {
@@ -52,8 +64,10 @@ export interface LiquidacionInput {
   nombre: string;
   cedula: string;
   cargo: string;
-  /** Dependencia elegida en la lista (define el logo). */
-  dependenciaKey: DependenciaKey;
+  /** Empresa elegida (define el logo); null = sin empresa. */
+  empresaId: string | null;
+  /** Solo en liquidaciones compartidas antes de elegir la empresa por id: la clave de dependencia de entonces. */
+  dependenciaKey?: string;
   /** Nombre de la dependencia tal como sale en el documento. */
   dependencia: string;
   /** ISO */
@@ -144,27 +158,19 @@ export function validateLiquidacion(i: LiquidacionInput): string | null {
 export function liquidacionDefaults(
   employee: DocumentEmployee,
   company: DocumentCompany | undefined | null,
-  companies: readonly DocumentCompany[] = [],
 ): LiquidacionInput {
   const hoy = todayISO();
   const fechaHasta = employee.exitDate || hoy;
   const fechaIngreso = employee.hireDate || "";
   const diasServicio = fechaIngreso ? calendarDaysInclusive(fechaIngreso, fechaHasta) : 0;
-  const isIslero = `${employee.position ?? ""} ${employee.workLocation ?? ""}`
-    .toLowerCase()
-    .includes("isler");
-  const dependenciaKey: DependenciaKey = isIslero
-    ? "eds"
-    : (DEPENDENCIAS.find((d) => "match" in d && company && d.match.test(company.name))?.key ??
-      "ninguna");
   return {
     ciudad: employee.municipality || "Chiquinquirá",
     fecha: hoy,
     nombre: employee.fullName,
     cedula: employee.cedula,
     cargo: employee.position,
-    dependenciaKey,
-    dependencia: company?.name ?? dependenciaNombre(dependenciaKey, companies),
+    empresaId: company?.id ?? null,
+    dependencia: company?.name ?? "",
     fechaIngreso,
     fechaHasta,
     diasServicio,

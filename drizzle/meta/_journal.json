@@ -484,6 +484,13 @@
       "when": 1797792014000,
       "tag": "0068_hr_documents",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1797792015000,
+      "tag": "0069_hr_company_employer_data",
+      "breakpoints": true
     }
   ]
 }

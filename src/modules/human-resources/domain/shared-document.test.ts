@@ -44,7 +44,7 @@ describe("liquidationInputFromShared", () => {
     expect(input).toMatchObject({
       nombre: "Ana",
       salario: 1_000_000,
-      dependenciaKey: "ninguna",
+      empresaId: null,
       divCesantias: 360,
       divIntereses: 360,
       divPrima: 360,
@@ -58,7 +58,16 @@ describe("liquidationInputFromShared", () => {
     const input = liquidationInputFromShared({ input: { dependenciaKey: "eds", tasaIntereses: 0.1, valorCesantias: 5, divPrima: 365 } });
     expect(input).toMatchObject({ dependenciaKey: "eds", tasaIntereses: 0.1, valorCesantias: 5, divPrima: 365, divVacaciones: 720 });
   });
+  it("keeps the old dependency key and the stored name of a link shared before companies were selected by id", () => {
+    const input = liquidationInputFromShared({ input: { dependenciaKey: "fabian", dependencia: "Fabian Páez" } });
+    expect(input).toMatchObject({ empresaId: null, dependenciaKey: "fabian", dependencia: "Fabian Páez" });
+  });
+  it("keeps the company id of a link shared with the selector", () => {
+    const input = liquidationInputFromShared({ input: { empresaId: "c-tra", dependencia: "Transportes" } });
+    expect(input.empresaId).toBe("c-tra");
+    expect(input.dependenciaKey).toBeUndefined();
+  });
   it("tolerates data without input", () => {
-    expect(liquidationInputFromShared({}).dependenciaKey).toBe("ninguna");
+    expect(liquidationInputFromShared({}).empresaId).toBeNull();
   });
 });

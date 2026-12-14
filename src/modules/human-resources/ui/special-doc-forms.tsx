@@ -7,7 +7,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { MONTHS_LONG, calendarDaysInclusive } from "../domain/document-dates";
 import type { DocumentCompany } from "../domain/document-types";
 import { DOTACION_SECCIONES, dotacionFilas, type DotacionInput } from "../domain/equipment-delivery";
-import { DEPENDENCIAS, calcLiquidacion, dependenciaNombre, fmtCOP, type DependenciaKey, type LiquidacionInput } from "../domain/liquidation";
+import { EMPLOYER_DATA_NOTICE, employerDataMissing } from "../domain/employer-data";
+import { calcLiquidacion, fmtCOP, selectDependencia, type LiquidacionInput } from "../domain/liquidation";
 import type { NominaInput } from "../domain/payroll-slip";
 import { DNL_MESES, quincenaDe, type DiasNoLaboradosInput, type Quincena } from "../domain/unworked-days";
 import type { DescuentoVacacionesInput } from "../domain/vacation-discount";
@@ -75,17 +76,11 @@ export function LiquidacionForm({ value, onChange, companies }: FormProps<Liquid
         <Label htmlFor="liq-dep-key" className="text-xs">
           Dependencia
         </Label>
-        <NativeSelect
-          id="liq-dep-key"
-          value={value.dependenciaKey}
-          onChange={(e) => {
-            const key = e.target.value as DependenciaKey;
-            onChange({ ...value, dependenciaKey: key, dependencia: dependenciaNombre(key, companies) });
-          }}
-        >
-          {DEPENDENCIAS.map((d) => (
-            <option key={d.key} value={d.key}>
-              {d.label}
+        <NativeSelect id="liq-dep-key" value={value.empresaId ?? ""} onChange={(e) => onChange(selectDependencia(value, e.target.value || null, companies))}>
+          <option value="">Sin empresa</option>
+          {companies.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
             </option>
           ))}
         </NativeSelect>
@@ -249,13 +244,23 @@ export function DotacionForm({ value, onChange, companies }: FormProps<DotacionI
   );
 }
 
+/** Shown in the letters' forms when the company of the employee lacks employer data (nothing is blocked). */
+function EmployerDataNotice() {
+  return (
+    <p role="status" className="rounded-lg bg-warn p-2 text-xs text-warn-foreground">
+      {EMPLOYER_DATA_NOTICE}
+    </p>
+  );
+}
+
 /* ------------------------------------------------ descuento de vacaciones */
 
-type DvTextKey = Exclude<keyof DescuentoVacacionesInput, "empresaId">;
+type DvTextKey = Exclude<keyof DescuentoVacacionesInput, "empresaId" | "ciudad">;
 
 export function DescuentoVacacionesForm({ value, onChange, companies }: FormProps<DescuentoVacacionesInput>) {
   const set = <K extends keyof DescuentoVacacionesInput>(key: K, v: DescuentoVacacionesInput[K]) => onChange({ ...value, [key]: v });
   const field = (key: DvTextKey, label: string, type = "text") => <TextField id={`dv-${key}`} label={label} type={type} value={value[key]} onChange={(v) => set(key, v)} />;
+  const ciudad = <TextField id="dv-ciudad" label="Ciudad" value={value.ciudad ?? ""} onChange={(v) => set("ciudad", v)} />;
 
   return (
     <div className="space-y-3">
@@ -264,12 +269,16 @@ export function DescuentoVacacionesForm({ value, onChange, companies }: FormProp
       {field("fecha", "Fecha", "date")}
 
       <FormSection>Empleador (destinatario)</FormSection>
+      {employerDataMissing(value) && <EmployerDataNotice />}
       {field("empleador", "Señores")}
       <div className="grid grid-cols-2 gap-3">
         {field("empleadorNit", "NIT")}
         {field("empresaNombre", "Empresa")}
       </div>
-      {field("direccion", "Dirección")}
+      <div className="grid grid-cols-2 gap-3">
+        {field("direccion", "Dirección")}
+        {ciudad}
+      </div>
 
       <FormSection>Trabajador</FormSection>
       {field("nombre", "Nombre")}
@@ -290,7 +299,7 @@ export function DescuentoVacacionesForm({ value, onChange, companies }: FormProp
 
 /* ----------------------------------------------------- días no laborados */
 
-type DnlTextKey = Exclude<keyof DiasNoLaboradosInput, "empresaId" | "quincena" | "quincenaMes">;
+type DnlTextKey = Exclude<keyof DiasNoLaboradosInput, "empresaId" | "quincena" | "quincenaMes" | "direccion" | "ciudad">;
 
 export function DiasNoLaboradosForm({ value, onChange, companies }: FormProps<DiasNoLaboradosInput>) {
   const set = <K extends keyof DiasNoLaboradosInput>(key: K, v: DiasNoLaboradosInput[K]) => onChange({ ...value, [key]: v });
@@ -304,6 +313,7 @@ export function DiasNoLaboradosForm({ value, onChange, companies }: FormProps<Di
   const field = (key: DnlTextKey, label: string, type = "text") => (
     <TextField id={`dnl-${key}`} label={label} type={type} value={value[key]} onChange={(v) => (key === "desde" ? setDesde(v) : set(key, v))} />
   );
+  const optional = (key: "direccion" | "ciudad", label: string) => <TextField id={`dnl-${key}`} label={label} value={value[key] ?? ""} onChange={(v) => set(key, v)} />;
 
   return (
     <div className="space-y-3">
@@ -312,10 +322,15 @@ export function DiasNoLaboradosForm({ value, onChange, companies }: FormProps<Di
       {field("fecha", "Fecha", "date")}
 
       <FormSection>Empleador (destinatario)</FormSection>
+      {employerDataMissing(value) && <EmployerDataNotice />}
       {field("empleador", "Señores")}
       <div className="grid grid-cols-2 gap-3">
         {field("empleadorNit", "NIT")}
         {field("empresaNombre", "Empresa")}
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        {optional("direccion", "Dirección")}
+        {optional("ciudad", "Ciudad")}
       </div>
 
       <FormSection>Trabajador</FormSection>

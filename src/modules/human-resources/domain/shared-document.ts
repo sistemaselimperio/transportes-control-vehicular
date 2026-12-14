@@ -31,11 +31,15 @@ export function isEditableShared(row: { kind: string; signedAt: Date | string | 
   return row.kind === "liquidacion" && !row.signedAt;
 }
 
-/** The liquidation input of a stored link; links shared before some fields existed get their defaults. */
+/**
+ * The liquidation input of a stored link; links shared before some fields existed get their defaults. A link shared
+ * before companies were selected by id keeps its `dependenciaKey` and its stored `dependencia` name, which is what
+ * `liquidacionLogoPath` still reads to find its logo.
+ */
 export function liquidationInputFromShared(data: Record<string, unknown>): LiquidacionInput {
   const stored = (data.input ?? {}) as Partial<LiquidacionInput>;
   return {
-    dependenciaKey: "ninguna",
+    empresaId: null,
     divCesantias: 360,
     divIntereses: 360,
     divPrima: 360,

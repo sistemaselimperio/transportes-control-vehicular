@@ -13,6 +13,9 @@ export interface CompanyOverview {
   name: string;
   nit: string | null;
   logoName: string | null;
+  legalRepresentative: string | null;
+  address: string | null;
+  city: string | null;
   hasLogo: boolean;
   /** A PDF logo cannot be shown as an image: the screen draws a placeholder (the storage path never reaches the browser). */
   logoIsPdf: boolean;
@@ -29,7 +32,7 @@ export async function loadCompanyOverviews(): Promise<CompanyOverview[]> {
     const mine = counts.filter((c) => c.companyId === r.id);
     const active = mine.filter((c) => c.status === "activo").reduce((sum, c) => sum + c.n, 0);
     const retired = mine.filter((c) => c.status !== "activo").reduce((sum, c) => sum + c.n, 0);
-    return { id: r.id, name: r.name, nit: r.nit, logoName: r.logoName, hasLogo: r.logoPath !== null, logoIsPdf: r.logoPath !== null && logoExtension(r.logoPath) === "pdf", active, retired };
+    return { id: r.id, name: r.name, nit: r.nit, logoName: r.logoName, legalRepresentative: r.legalRepresentative, address: r.address, city: r.city, hasLogo: r.logoPath !== null, logoIsPdf: r.logoPath !== null && logoExtension(r.logoPath) === "pdf", active, retired };
   });
 }
 

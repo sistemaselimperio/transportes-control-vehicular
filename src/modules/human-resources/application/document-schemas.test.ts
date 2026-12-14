@@ -8,7 +8,7 @@ const liquidation: LiquidacionInput = {
   nombre: "Luis Pineda",
   cedula: "1053348102",
   cargo: "Conductor",
-  dependenciaKey: "transportes",
+  empresaId: "7d6b28d9-5e3b-4640-ba37-8da21a421604",
   dependencia: "Transportes El Imperio SAS",
   fechaIngreso: "2026-01-01",
   fechaHasta: "2026-03-01",
@@ -79,17 +79,30 @@ describe("parseShareInput", () => {
   });
   it("rejects a liquidation with a wrong shape", () => {
     expect(() => parseShareInput("liquidacion", { ...liquidation, salario: "mucho" })).toThrow();
-    expect(() => parseShareInput("liquidacion", { ...liquidation, dependenciaKey: "otra" })).toThrow();
+    expect(() => parseShareInput("liquidacion", { ...liquidation, empresaId: "no-es-uuid" })).toThrow();
+    expect(() => parseShareInput("liquidacion", { ...liquidation, empresaId: undefined })).toThrow();
     expect(() => parseShareInput("liquidacion", { ...liquidation, salario: Number.POSITIVE_INFINITY })).toThrow();
     expect(() => parseShareInput("liquidacion", {})).toThrow();
+  });
+  it("accepts a liquidation without company, and an old one that still carries its dependency key", () => {
+    expect(parseShareInput("liquidacion", { ...liquidation, empresaId: null }).empresaId).toBeNull();
+    const old = parseShareInput("liquidacion", { ...liquidation, empresaId: null, dependenciaKey: "fabian" });
+    expect(old).toMatchObject({ empresaId: null, dependenciaKey: "fabian" });
   });
   it("accepts the other signable documents and drops unknown fields", () => {
     const dotacion = { fecha: "2026-04-30", nombre: "Ana", cedula: "1", cargo: "X", proceso: "", empresaId: null, entregados: ["dotacion:overol"] };
     expect(parseShareInput("dotacion", { ...dotacion, extra: "x" })).toEqual(dotacion);
-    const dv = { fecha: "2026-10-22", empresaId: null, empleador: "A", empleadorNit: "1", empresaNombre: "B", direccion: "C", nombre: "Ana", cedula: "1", cedulaLugar: "", desde: "2026-10-13", hasta: "2026-10-15", dias: "3" };
+    const dv = { fecha: "2026-10-22", empresaId: null, empleador: "A", empleadorNit: "1", empresaNombre: "B", direccion: "C", ciudad: "D", nombre: "Ana", cedula: "1", cedulaLugar: "", desde: "2026-10-13", hasta: "2026-10-15", dias: "3" };
     expect(parseShareInput("descuento_vacaciones", dv)).toEqual(dv);
-    const dnl = { fecha: "2026-10-22", empresaId: null, empleador: "A", empleadorNit: "1", empresaNombre: "B", nombre: "Ana", cedula: "1", cedulaLugar: "", desde: "2026-10-05", hasta: "2026-10-06", quincena: "primera", quincenaMes: "10" };
+    const dnl = { fecha: "2026-10-22", empresaId: null, empleador: "A", empleadorNit: "1", empresaNombre: "B", direccion: "C", ciudad: "D", nombre: "Ana", cedula: "1", cedulaLugar: "", desde: "2026-10-05", hasta: "2026-10-06", quincena: "primera", quincenaMes: "10" };
     expect(parseShareInput("dias_no_laborados", dnl)).toEqual(dnl);
+  });
+  it("still accepts the letters shared before the employer address and city were stored", () => {
+    const base = { fecha: "2026-10-22", empresaId: null, empleador: "A", empleadorNit: "1", empresaNombre: "B", nombre: "Ana", cedula: "1", cedulaLugar: "", desde: "2026-10-05", hasta: "2026-10-06" };
+    const dnl = { ...base, quincena: "primera", quincenaMes: "10" };
+    expect(parseShareInput("dias_no_laborados", dnl)).toEqual(dnl);
+    const dv = { ...base, direccion: "C", dias: "3" };
+    expect(parseShareInput("descuento_vacaciones", dv)).toEqual(dv);
   });
   it("rejects a dotación with an item that is not in the format", () => {
     expect(() => parseShareInput("dotacion", { fecha: "", nombre: "A", cedula: "1", cargo: "", proceso: "", empresaId: null, entregados: ["inventado"] })).toThrow();

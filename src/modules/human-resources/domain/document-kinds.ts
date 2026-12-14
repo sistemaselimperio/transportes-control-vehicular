@@ -16,7 +16,7 @@ import { diasNoLaboradosDefaults, diasNoLaboradosText, isDiasNoLaborados, valida
 import { dotacionDefaults, dotacionLogoPath, dotacionText, isDotacion, validateDotacion, type DotacionInput } from "./equipment-delivery";
 import {
   calcLiquidacion,
-  dependenciaLogoPath,
+  liquidacionLogoPath,
   isLiquidacion,
   liquidacionDefaults,
   liquidacionText,
@@ -56,10 +56,10 @@ const liquidacion: DocumentSpec<LiquidacionInput> = {
   key: "liquidacion",
   label: "liquidación",
   matches: isLiquidacion,
-  defaults: ({ employee, company, companies }) => liquidacionDefaults(employee, company, companies),
+  defaults: ({ employee, company }) => liquidacionDefaults(employee, company),
   validate: validateLiquidacion,
   toText: (i) => liquidacionText(i, calcLiquidacion(i)),
-  logoPath: (i, { companies, isleroLogoPath }) => dependenciaLogoPath(i.dependenciaKey, companies, isleroLogoPath),
+  logoPath: (i, { companies, isleroLogoPath }) => liquidacionLogoPath(i, companies, isleroLogoPath),
   pack: (i) => ({ input: i, calc: calcLiquidacion(i) }),
 };
 
@@ -87,7 +87,7 @@ const descuentoVacaciones: DocumentSpec<DescuentoVacacionesInput> = {
   key: "descuento_vacaciones",
   label: "autorización de descuento de vacaciones",
   matches: isDescuentoVacaciones,
-  defaults: ({ employee }) => descuentoVacacionesDefaults(employee),
+  defaults: ({ employee, company }) => descuentoVacacionesDefaults(employee, company),
   validate: validateDescuentoVacaciones,
   toText: descuentoVacacionesText,
   logoPath: (i, { companies }) => dotacionLogoPath(i.empresaId, companies),
@@ -98,7 +98,7 @@ const diasNoLaborados: DocumentSpec<DiasNoLaboradosInput> = {
   key: "dias_no_laborados",
   label: "autorización de descuento por días no laborados",
   matches: isDiasNoLaborados,
-  defaults: ({ employee }) => diasNoLaboradosDefaults(employee),
+  defaults: ({ employee, company }) => diasNoLaboradosDefaults(employee, company),
   validate: validateDiasNoLaborados,
   toText: diasNoLaboradosText,
   logoPath: (i, { companies }) => dotacionLogoPath(i.empresaId, companies),

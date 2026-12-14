@@ -6,17 +6,21 @@ import { Button } from "@/components/ui/button";
 import { updateSharedLiquidationAction } from "../application/document-actions";
 import type { SharedDocumentView } from "../application/document-queries";
 import type { DocumentCompany } from "../domain/document-types";
-import { calcLiquidacion, dependenciaLogoPath, type LiquidacionInput } from "../domain/liquidation";
+import { calcLiquidacion, legacyEmpresaId, liquidacionLogoPath, type LiquidacionInput } from "../domain/liquidation";
 import { liquidationInputFromShared } from "../domain/shared-document";
 import { LiquidacionPreview } from "./liquidation-preview";
 import { LiquidacionForm } from "./special-doc-forms";
 
 function EditorBody({ shared, companies, isleroLogoUrl, onClose, onDone }: { shared: SharedDocumentView; companies: readonly DocumentCompany[]; isleroLogoUrl: string | null; onClose: () => void; onDone: (message: string) => void }) {
-  const [input, setInput] = useState<LiquidacionInput>(() => liquidationInputFromShared(shared.data));
+  const [input, setInput] = useState<LiquidacionInput>(() => {
+    // A link shared before companies were chosen by id opens with the company its old key pointed to.
+    const stored = liquidationInputFromShared(shared.data);
+    return { ...stored, empresaId: legacyEmpresaId(stored, companies) };
+  });
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const calc = calcLiquidacion(input);
-  const logo = dependenciaLogoPath(input.dependenciaKey, companies, isleroLogoUrl);
+  const logo = liquidacionLogoPath(input, companies, isleroLogoUrl);
 
   const save = () => {
     setError(null);

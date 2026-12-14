@@ -10,6 +10,8 @@ const NOW = new Date(1_790_000_000_000);
 
 const company = (id: string, patch: Partial<CompanyDetail> = {}): CompanyDetail => ({ id, name: `Empresa ${id}`, nit: null, logoPath: null, logoName: null, ...patch });
 
+const employer = { legalRepresentative: null, address: null, city: null };
+
 interface World {
   companies: Map<string, CompanyDetail>;
   employeesOf: Map<string, number>;
@@ -73,37 +75,49 @@ function setup(patch: Partial<World> = {}, options: { failSetLogo?: boolean; fai
 describe("createCompany", () => {
   it("creates a company", async () => {
     const { world, commands } = setup();
-    const { id } = await commands.createCompany({ name: "Nueva SAS", nit: "900123456-1" });
+    const { id } = await commands.createCompany({ name: "Nueva SAS", nit: "900123456-1", ...employer });
     expect(world.companies.get(id)).toMatchObject({ name: "Nueva SAS", nit: "900123456-1" });
   });
 
   it("refuses an NIT another company already has, however it is punctuated", async () => {
     const { commands } = setup({ companies: new Map([["a", company("a", { nit: "900.123.456-1" })]]) });
-    await expect(commands.createCompany({ name: "Otra", nit: "900123456-1" })).rejects.toThrow(HumanResourcesError);
+    await expect(commands.createCompany({ name: "Otra", nit: "900123456-1", ...employer })).rejects.toThrow(HumanResourcesError);
+  });
+
+  it("saves the employer data of the company", async () => {
+    const { world, commands } = setup();
+    const { id } = await commands.createCompany({ name: "Nueva SAS", nit: null, legalRepresentative: "ANA RUIZ", address: "CRA. 5 Nº 6-07", city: "Tunja" });
+    expect(world.companies.get(id)).toMatchObject({ legalRepresentative: "ANA RUIZ", address: "CRA. 5 Nº 6-07", city: "Tunja" });
   });
 
   it("allows several companies without NIT", async () => {
     const { commands } = setup({ companies: new Map([["a", company("a")]]) });
-    await expect(commands.createCompany({ name: "Otra", nit: null })).resolves.toBeDefined();
+    await expect(commands.createCompany({ name: "Otra", nit: null, ...employer })).resolves.toBeDefined();
   });
 });
 
 describe("updateCompany", () => {
   it("updates name and NIT", async () => {
     const { world, commands } = setup({ companies: new Map([["a", company("a")]]) });
-    await commands.updateCompany("a", { name: "Renombrada", nit: "800111222-3" });
+    await commands.updateCompany("a", { name: "Renombrada", nit: "800111222-3", ...employer });
     expect(world.companies.get("a")).toMatchObject({ name: "Renombrada", nit: "800111222-3" });
+  });
+
+  it("changes the employer data", async () => {
+    const { world, commands } = setup({ companies: new Map([["a", company("a")]]) });
+    await commands.updateCompany("a", { name: "A", nit: null, legalRepresentative: "ANA RUIZ", address: null, city: "Tunja" });
+    expect(world.companies.get("a")).toMatchObject({ legalRepresentative: "ANA RUIZ", address: null, city: "Tunja" });
   });
 
   it("lets a company keep its own NIT but not take another's", async () => {
     const { commands } = setup({ companies: new Map([["a", company("a", { nit: "900123456-1" })], ["b", company("b", { nit: "800111222-3" })]]) });
-    await expect(commands.updateCompany("a", { name: "A", nit: "900123456-1" })).resolves.toBeUndefined();
-    await expect(commands.updateCompany("a", { name: "A", nit: "800.111.222-3" })).rejects.toThrow(/NIT/);
+    await expect(commands.updateCompany("a", { name: "A", nit: "900123456-1", ...employer })).resolves.toBeUndefined();
+    await expect(commands.updateCompany("a", { name: "A", nit: "800.111.222-3", ...employer })).rejects.toThrow(/NIT/);
   });
 
   it("says when the company is gone", async () => {
     const { commands } = setup();
-    await expect(commands.updateCompany("zzz", { name: "A", nit: null })).rejects.toThrow(/ya no existe/);
+    await expect(commands.updateCompany("zzz", { name: "A", nit: null, ...employer })).rejects.toThrow(/ya no existe/);
   });
 });
 

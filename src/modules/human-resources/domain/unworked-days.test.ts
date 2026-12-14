@@ -10,7 +10,7 @@ import {
   quincenaDe,
   validateDiasNoLaborados,
 } from "./unworked-days";
-import type { DocumentEmployee } from "./document-types";
+import type { DocumentCompany, DocumentEmployee } from "./document-types";
 
 const employee = {
   fullName: "Luis Fernando Pineda Moreno",
@@ -19,8 +19,18 @@ const employee = {
   companyId: "empresa-1",
 } as DocumentEmployee;
 
+const company: DocumentCompany = {
+  id: "empresa-1",
+  name: "Comercializadora Andina SAS",
+  nit: "900123456-1",
+  logoPath: null,
+  legalRepresentative: "ANA MARIA RUIZ",
+  address: "CRA. 5 Nº 6-07",
+  city: "Tunja",
+};
+
 const filled = () => ({
-  ...diasNoLaboradosDefaults(employee),
+  ...diasNoLaboradosDefaults(employee, company),
   fecha: "2026-10-22",
   cedulaLugar: "Chiquinquirá",
   desde: "2026-10-05",
@@ -50,18 +60,25 @@ describe("quincenaDe", () => {
 });
 
 describe("diasNoLaboradosDefaults", () => {
-  it("prefills employee data and the employer of the format", () => {
-    const d = diasNoLaboradosDefaults(employee);
+  it("prefills employee data and the employer from the company of the employee", () => {
+    const d = diasNoLaboradosDefaults(employee, company);
     expect(d.nombre).toBe(employee.fullName);
     expect(d.cedula).toBe(employee.cedula);
     expect(d.empresaId).toBe("empresa-1");
-    expect(d.empleador).toBe("FABIAN LEONARDO PAEZ LANCHEROS");
-    expect(d.empleadorNit).toBe("74.439.231");
-    expect(d.empresaNombre).toBe("Comercializadora El Imperio");
+    expect(d.empleador).toBe("ANA MARIA RUIZ");
+    expect(d.empleadorNit).toBe("900123456-1");
+    expect(d.empresaNombre).toBe("Comercializadora Andina SAS");
+    expect(d.direccion).toBe("CRA. 5 Nº 6-07");
+    expect(d.ciudad).toBe("Tunja");
     expect(d.desde).toBe("");
     expect(d.hasta).toBe("");
     expect(d.fecha).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(quincenaDe(d.fecha)).toEqual({ quincena: d.quincena, mes: d.quincenaMes });
+  });
+
+  it("leaves the employer empty, without hardcoded values, when there is no company", () => {
+    const d = diasNoLaboradosDefaults({ ...employee, companyId: null });
+    expect(d).toMatchObject({ empresaId: null, empleador: "", empleadorNit: "", empresaNombre: "", direccion: "", ciudad: "" });
   });
 });
 
@@ -84,7 +101,7 @@ describe("validateDiasNoLaborados", () => {
 describe("diasNoLaboradosCuerpo", () => {
   it("fills the paragraph of the format with NO in bold", () => {
     const segs = diasNoLaboradosCuerpo(filled());
-    expect(plain(segs)).toBe("Yo LUIS FERNANDO PINEDA MORENO identificado con cedula número 1053348102 de Chiquinquirá autoriza al empleador FABIAN LEONARDO PAEZ LANCHEROS con NIT. 74.439.231, descontar, el día NO laborado que es del 5 al 6 de octubre de 2026 correspondiente a la primera quincena del mes de octubre.");
+    expect(plain(segs)).toBe("Yo LUIS FERNANDO PINEDA MORENO identificado con cedula número 1053348102 de Chiquinquirá autoriza al empleador ANA MARIA RUIZ con NIT. 900123456-1, descontar, el día NO laborado que es del 5 al 6 de octubre de 2026 correspondiente a la primera quincena del mes de octubre.");
     expect(segs.filter((s) => s.bold).map((s) => s.text)).toEqual(["NO"]);
   });
 
@@ -110,13 +127,29 @@ describe("diasNoLaboradosCarta", () => {
     const c = diasNoLaboradosCarta(filled());
     expect(c.destinatario).toEqual([
       { text: "Señores" },
-      { text: "FABIAN LEONARDO PAEZ LANCHEROS", bold: true },
-      { text: "Comercializadora El Imperio" },
-      { text: "Chiquinquirá" },
+      { text: "ANA MARIA RUIZ", bold: true },
+      { text: "Comercializadora Andina SAS" },
+      { text: "CRA. 5 Nº 6-07" },
+      { text: "Tunja" },
     ]);
-    expect(c.fechaLinea).toBe("Chiquinquirá, 22 de octubre de 2026");
+    expect(c.fechaLinea).toBe("Tunja, 22 de octubre de 2026");
     expect(c.asunto).toBe(DNL_ASUNTO);
     expect(c.despedida).toBe("Atentamente");
+  });
+
+  it("does not print empty address or city lines and drops the comma without a city", () => {
+    const c = diasNoLaboradosCarta({ ...filled(), direccion: "", ciudad: "" });
+    expect(c.destinatario.map((l) => l.text)).toEqual(["Señores", "ANA MARIA RUIZ", "Comercializadora Andina SAS"]);
+    expect(c.fechaLinea).toBe("22 de octubre de 2026");
+  });
+
+  it("renders a letter shared before the employer data existed exactly as it was", () => {
+    const { ciudad: _ciudad, direccion: _direccion, ...legacy } = filled();
+    void _ciudad;
+    void _direccion;
+    const c = diasNoLaboradosCarta(legacy);
+    expect(c.destinatario.map((l) => l.text)).toEqual(["Señores", "ANA MARIA RUIZ", "Comercializadora Andina SAS", "Chiquinquirá"]);
+    expect(c.fechaLinea).toBe("Chiquinquirá, 22 de octubre de 2026");
   });
 });
 
@@ -124,7 +157,7 @@ describe("diasNoLaboradosText", () => {
   it("contains the date, recipient, subject, body and signature", () => {
     const text = diasNoLaboradosText(filled());
     for (const part of [
-      "Chiquinquirá, 22 de octubre de 2026",
+      "Tunja, 22 de octubre de 2026",
       "Señores",
       DNL_ASUNTO,
       "el día NO laborado que es del 5 al 6 de octubre de 2026",

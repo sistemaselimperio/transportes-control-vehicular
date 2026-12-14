@@ -64,7 +64,8 @@ export async function loadDocumentEmployees(): Promise<DocumentEmployee[]> {
 
 /** The companies with the storage path of their logo (never sent to the browser as is). */
 export async function loadCompanyLogoSources(): Promise<DocumentCompany[]> {
-  return db.select({ id: companies.id, name: companies.name, nit: companies.nit, logoPath: companies.logoPath }).from(companies).orderBy(asc(companies.name));
+  return db
+    .select({ id: companies.id, name: companies.name, nit: companies.nit, logoPath: companies.logoPath, legalRepresentative: companies.legalRepresentative, address: companies.address, city: companies.city }).from(companies).orderBy(asc(companies.name));
 }
 
 async function loadIsleroLogoPath(): Promise<string | null> {
