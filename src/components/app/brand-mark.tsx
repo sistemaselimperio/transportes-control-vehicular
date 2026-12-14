@@ -3,15 +3,18 @@ import type { BrandVariant } from "@/components/app/brand";
 import { cn } from "@/lib/utils";
 import logoImperio from "../../../public/logo-imperio.webp";
 import logoLogistics from "../../../public/logo-logistica.webp";
+import logoHr from "../../../public/logo-rrhh.png";
 
 const LOGOS = {
   imperio: { src: logoImperio, alt: "Transportes El Imperio", className: "" },
   // A square illustration, not a cut-out mark: rounded so its corners do not look clipped.
   logistics: { src: logoLogistics, alt: "Logística Ganadera", className: "rounded-xl" },
+  hr: { src: logoHr, alt: "Grupo Imperio Recursos Humanos", className: "" },
 } as const;
 
 /**
- * The brand logo: Transportes El Imperio by default, Logística Ganadera for the commercial area.
+ * The brand logo: Transportes El Imperio by default, Logística Ganadera for the commercial area,
+ * Grupo Imperio Recursos Humanos for the hr role.
  * Size it by height; the width follows. Pass `decorative` when the name is already written next to it.
  */
 export function BrandMark({

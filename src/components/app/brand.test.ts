@@ -13,7 +13,7 @@ describe("brandFor", () => {
 
   it("gives hr the group brand for personnel management", () => {
     expect(brandFor("hr")).toEqual({
-      variant: "imperio",
+      variant: "hr",
       name: "Grupo Imperio",
       slogan: "Gestión de Personal",
     });
