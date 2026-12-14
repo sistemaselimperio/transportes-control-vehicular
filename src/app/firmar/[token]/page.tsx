@@ -3,7 +3,7 @@ import { getSigningPage } from "@/modules/human-resources/application/signing-qu
 import { SigningPage, Unavailable } from "@/modules/human-resources/ui/signing-page";
 
 export const metadata: Metadata = {
-  title: "Firmar documento · Transportes El Imperio",
+  title: "Firmar documento · Grupo Imperio",
   // Open to whoever holds the link, but never meant to be found through a search engine.
   robots: { index: false, follow: false },
 };
