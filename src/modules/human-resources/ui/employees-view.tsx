@@ -1,77 +1,51 @@
 "use client";
 
-import { Download, Plus, Search } from "lucide-react";
+import { Download, Plus } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { FlashMessage, useFlashMessage } from "@/components/app/flash-message";
 import { PageHeader } from "@/components/app/page-header";
 import { SlideOver } from "@/components/app/slide-over";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
 import { cn } from "@/lib/utils";
+import { titleCase } from "@/modules/shared/domain/title-case";
 import { formatDisplayDate } from "@/modules/shared/domain/dates";
-import { contractAlerts, isFixedTerm } from "../domain/contract";
-import { CONTRACT_TYPE_LABELS, type CompanyOption } from "../domain/employee";
-import type { EmployeeFilters, EmployeeListRow } from "../domain/employee-list";
+import { contractAlerts } from "../domain/contract";
+import type { CompanyOption } from "../domain/employee";
+import { contractSummary, employeeFiltersQuery, type EmployeeFilters, type EmployeeListRow } from "../domain/employee-list";
 import { AlertBadge, EmployeeStatusBadge } from "./employee-badges";
+import { EmployeeFilterBar } from "./employee-filter-bar";
 import { EmployeeForm } from "./employee-form";
 
-const OPEN_LINK =
-  "outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:rounded-2xl focus-visible:after:ring-3 focus-visible:after:ring-ring/50";
+/** Columns that give way on narrower screens, so a desktop never needs the sideways scroll. */
+const COLUMN_HIDE: Record<string, string> = { Cédula: "max-[1365px]:hidden", Ingreso: "max-[1399px]:hidden", Estado: "max-[1535px]:hidden" };
+
+const OPEN_LINK = "outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:rounded-2xl focus-visible:after:ring-3 focus-visible:after:ring-ring/50";
 
 const LIST_PATH = "/recursos-humanos/empleados";
 const EXPORT_PATH = "/api/recursos-humanos/empleados/exportar";
 
-/** The query string of the filters, in the names the list and the export route both read. */
-function filterQuery(filters: EmployeeFilters): string {
-  const params = new URLSearchParams({ tipo: "seleccion" });
-  if (filters.search) params.set("q", filters.search);
-  if (filters.companyId) params.set("empresa", filters.companyId);
-  if (filters.status !== "todos") params.set("estado", filters.status);
-  if (filters.onlyAlerts) params.set("alertas", "1");
-  return params.toString();
-}
+const CHIP = "inline-flex items-center rounded-md bg-muted px-1.5 py-1 text-[11px] leading-none font-semibold whitespace-nowrap";
 
-/** Contract type, with the end date for a fixed term. */
-function contractText(row: EmployeeListRow): string {
-  const label = CONTRACT_TYPE_LABELS[row.contractType] ?? row.contractType;
-  return isFixedTerm(row) && row.contractEndDate ? `${label} · hasta ${formatDisplayDate(row.contractEndDate)}` : label;
-}
-
-/** Employees list: search, company and status filters, contract alerts and the entry points to create and import. */
-export function EmployeesView({
-  rows,
-  total,
-  companies,
-  filters,
-  today,
-}: {
-  rows: readonly EmployeeListRow[];
-  total: number;
-  companies: readonly CompanyOption[];
-  filters: EmployeeFilters;
-  today: string;
-}) {
+/** Employees list: auto-applied filters, one-line rows with contract alerts, the export of what is listed and the entry point to create. */
+export function EmployeesView({ rows, companies, filters, today }: { rows: readonly EmployeeListRow[]; companies: readonly CompanyOption[]; filters: EmployeeFilters; today: string }) {
+  const router = useRouter();
   const [creating, setCreating] = useState(false);
   const { message, flash } = useFlashMessage();
+  /** With Activos or Retirados every row has the same status, so the column would only repeat it. */
   const companyName = new Map(companies.map((c) => [c.id, c.name]));
-  const filtered = rows.length !== total;
 
   return (
     <section className="space-y-5">
       <PageHeader
         title="Empleados"
-        description={filtered ? `${rows.length} de ${total} empleados según los filtros.` : `${total} empleados.`}
+        description={`${rows.length} ${rows.length === 1 ? "empleado" : "empleados"}`}
         actions={
           <>
-            <a href={`${EXPORT_PATH}?${filterQuery(filters)}`} download className={buttonVariants({ variant: "outline", className: "h-11 gap-2 px-4 md:h-10" })}>
+            <a href={`${EXPORT_PATH}?${employeeFiltersQuery(filters)}`} download className={buttonVariants({ variant: "outline", className: "h-11 gap-2 px-4 md:h-10" })}>
               <Download aria-hidden />
-              {filtered || filters.search ? "Exportar selección" : "Exportar"}
-            </a>
-            <a href={EXPORT_PATH} download className={buttonVariants({ variant: "outline", className: "h-11 gap-2 px-4 md:h-10" })}>
-              <Download aria-hidden />
-              Exportar base
+              Exportar
             </a>
             <Button className="h-11 px-4 md:h-10" onClick={() => setCreating(true)}>
               <Plus aria-hidden />
@@ -81,73 +55,33 @@ export function EmployeesView({
         }
       />
 
-      {/* A plain GET form: the filters live in the URL, so a list can be shared and reloaded. */}
-      <form method="get" action={LIST_PATH} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_1fr_1fr_auto_auto]" role="search">
-        <label className="relative block">
-          <span className="sr-only">Buscar por nombre o cédula</span>
-          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-          <Input name="q" type="search" defaultValue={filters.search} placeholder="Buscar por nombre o cédula" className="h-11 pl-9 md:h-10" />
-        </label>
-        <label className="block">
-          <span className="sr-only">Empresa</span>
-          <NativeSelect name="empresa" defaultValue={filters.companyId} className="h-11 md:h-10">
-            <option value="">Todas las empresas</option>
-            {companies.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </NativeSelect>
-        </label>
-        <label className="block">
-          <span className="sr-only">Estado</span>
-          <NativeSelect name="estado" defaultValue={filters.status} className="h-11 md:h-10">
-            <option value="todos">Todos los estados</option>
-            <option value="activo">Activos</option>
-            <option value="retirado">Retirados</option>
-          </NativeSelect>
-        </label>
-        <label className="flex h-11 items-center gap-2 text-sm md:h-10">
-          <input type="checkbox" name="alertas" value="1" defaultChecked={filters.onlyAlerts} className="size-4 accent-primary" />
-          Solo con alertas
-        </label>
-        <div className="flex gap-2">
-          <Button type="submit" variant="secondary" className="h-11 px-4 md:h-10">
-            Filtrar
-          </Button>
-          {(filters.search || filters.companyId || filters.status !== "todos" || filters.onlyAlerts) && (
-            <Link href={LIST_PATH} className={buttonVariants({ variant: "ghost", className: "h-11 px-4 md:h-10" })}>
-              Limpiar
-            </Link>
-          )}
-        </div>
-      </form>
+      <EmployeeFilterBar companies={companies} filters={filters} />
 
       {rows.length === 0 ? (
         <div className="panel p-6 text-center md:p-10">
-          <h2 className="text-lg font-semibold">{total === 0 ? "Aún no hay empleados" : "Ningún empleado cumple los filtros"}</h2>
-          <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
-            {total === 0 ? "Crea el primero o importa el listado desde un Excel." : "Prueba con otra búsqueda o limpia los filtros."}
-          </p>
+          <h2 className="text-lg font-semibold">Ningún empleado cumple los filtros</h2>
+          <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">Prueba con otra búsqueda o limpia los filtros.</p>
         </div>
       ) : (
         <>
-          <ul className="grid gap-3 md:hidden">
+          <ul className="grid gap-2 md:hidden">
             {rows.map((r) => (
-              <li key={r.id} className={cn("relative space-y-2 rounded-2xl border bg-card p-4 shadow-soft", r.status === "retirado" && "opacity-75")}>
-                <div className="flex items-start justify-between gap-2">
-                  <Link href={`${LIST_PATH}/${r.id}`} className={cn("min-w-0 text-base font-semibold", OPEN_LINK)}>
-                    {r.fullName}
-                  </Link>
-                  <EmployeeStatusBadge status={r.status} />
+              <li key={r.id} className={cn("relative space-y-1.5 rounded-2xl border bg-card px-3 py-3 shadow-soft", r.status === "retirado" && "opacity-75")}>
+                <div className="flex items-start gap-2">
+                  <div className="min-w-0 flex-1">
+                    <Link href={`${LIST_PATH}/${r.id}`} className={cn("block truncate text-sm font-medium uppercase", OPEN_LINK)}>
+                      {r.fullName}
+                    </Link>
+                    <p className="truncate text-xs text-muted-foreground">{r.position ? titleCase(r.position) : "Sin cargo"}</p>
+                  </div>
+                  <span className="shrink-0">
+                    <EmployeeStatusBadge status={r.status} />
+                  </span>
                 </div>
-                <p className="text-sm text-muted-foreground">
-                  <span className="num">{r.cedula}</span> · {r.position ?? "Sin cargo"}
-                </p>
-                <p className="text-sm text-muted-foreground">
-                  {(r.companyId && companyName.get(r.companyId)) || "Sin empresa"} · {contractText(r)}
-                </p>
-                <div className="flex flex-wrap gap-1.5 empty:hidden">
+                <div className="flex flex-wrap gap-1.5">
+                  <span className={cn(CHIP, "num")}>{r.cedula}</span>
+                  <span className={CHIP}>{(r.companyId && companyName.get(r.companyId)) || "Sin empresa"}</span>
+                  <span className={cn(CHIP, "num")}>{contractSummary(r)}</span>
                   {contractAlerts(r, today).map((a) => (
                     <AlertBadge key={a.kind} alert={a} />
                   ))}
@@ -156,36 +90,41 @@ export function EmployeesView({
             ))}
           </ul>
 
-          <div className="panel hidden overflow-x-auto md:block">
-            <table className="w-full min-w-[56rem] text-sm">
+          {/* Like the fleet table: the wrapper scrolls both ways, the header sticks to the top and the name to the left. */}
+          <div className="panel hidden max-h-[calc(100dvh-15rem)] overflow-auto p-0 md:block">
+            <table className="w-full min-w-max border-separate border-spacing-0 text-sm">
               <caption className="sr-only">Empleados</caption>
               <thead>
-                <tr className="border-b bg-muted/60 text-left">
-                  {["Nombre", "Cédula", "Empresa", "Cargo", "Ingreso", "Contrato", "Estado", "Alertas"].map((h) => (
-                    <th key={h} scope="col" className="micro-label px-4 py-3 font-medium">
+                <tr className="text-left">
+                  {["Nombre", "Cédula", "Empresa", "Cargo", "Ingreso", "Contrato", "Estado", "Alertas"].map((h, i) => (
+                    <th key={h} scope="col" className={cn("micro-label sticky top-0 border-b bg-muted px-3 py-3 font-medium whitespace-nowrap", i === 0 ? "left-0 z-20 border-r" : "z-10", COLUMN_HIDE[h])}>
                       {h}
                     </th>
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y">
+              <tbody className="[&_td]:border-b">
                 {rows.map((r) => (
-                  <tr key={r.id} className={cn("relative hover:bg-muted/50", r.status === "retirado" && "text-muted-foreground")}>
-                    <td className="px-4 py-3.5">
-                      <Link href={`${LIST_PATH}/${r.id}`} className={cn("font-medium text-foreground hover:underline", OPEN_LINK)}>
+                  <tr key={r.id} onClick={() => router.push(`${LIST_PATH}/${r.id}`)} className={cn("group cursor-pointer hover:bg-muted/50", r.status === "retirado" && "text-muted-foreground")}>
+                    <td className="sticky left-0 z-[5] border-r bg-card px-3 py-3 group-hover:bg-muted">
+                      <Link href={`${LIST_PATH}/${r.id}`} className="block font-medium whitespace-nowrap text-foreground uppercase hover:underline">
                         {r.fullName}
                       </Link>
                     </td>
-                    <td className="num px-4 py-3.5">{r.cedula}</td>
-                    <td className="px-4 py-3.5">{(r.companyId && companyName.get(r.companyId)) || "—"}</td>
-                    <td className="px-4 py-3.5">{r.position ?? "—"}</td>
-                    <td className="num px-4 py-3.5">{r.hireDate ? formatDisplayDate(r.hireDate) : "—"}</td>
-                    <td className="px-4 py-3.5">{contractText(r)}</td>
-                    <td className="px-4 py-3.5">
+                    <td className={cn("num px-3 py-3 whitespace-nowrap", COLUMN_HIDE.Cédula)}>{r.cedula}</td>
+                    <td className="max-w-32 truncate px-3 py-3 whitespace-nowrap" title={(r.companyId && companyName.get(r.companyId)) || undefined}>
+                      {(r.companyId && companyName.get(r.companyId)) || "—"}
+                    </td>
+                    <td className="max-w-40 truncate px-3 py-3 whitespace-nowrap text-muted-foreground" title={r.position ? titleCase(r.position) : undefined}>
+                      {r.position ? titleCase(r.position) : "—"}
+                    </td>
+                    <td className={cn("num px-3 py-3 whitespace-nowrap", COLUMN_HIDE.Ingreso)}>{r.hireDate ? formatDisplayDate(r.hireDate) : "—"}</td>
+                    <td className="num px-3 py-3 whitespace-nowrap">{contractSummary(r)}</td>
+                    <td className={cn("px-3 py-3", COLUMN_HIDE.Estado)}>
                       <EmployeeStatusBadge status={r.status} />
                     </td>
-                    <td className="px-4 py-3.5">
-                      <div className="flex flex-wrap gap-1.5">
+                    <td className="px-3 py-3">
+                      <div className="flex gap-1.5">
                         {contractAlerts(r, today).map((a) => (
                           <AlertBadge key={a.kind} alert={a} />
                         ))}

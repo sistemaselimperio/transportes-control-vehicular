@@ -6,7 +6,7 @@
 import { requireHumanResources } from "@/lib/session";
 import { todayInBogota } from "@/modules/shared/domain/dates";
 import type { CompanyOption } from "../domain/employee";
-import { baseSheet, employeeSheet, selectionSheet } from "../domain/employee-export";
+import { employeeSheet, selectionSheet } from "../domain/employee-export";
 import { filterEmployees, type EmployeeFilters } from "../domain/employee-list";
 import { buildPayrollReport, type PayrollReport } from "../domain/payroll-report";
 import { periodBounds } from "../domain/payroll";
@@ -15,7 +15,6 @@ import { reportPeriodOptions } from "../domain/report-params";
 import type { SheetSpec } from "../domain/sheet-blocks";
 import { loadAllTerminations, loadCompanies, loadEmployee, loadEmployeeList } from "../infrastructure/hr-repository";
 import { loadHolidays, loadIncapacities, loadLeaves, loadLicenses, loadPayrollOverridesOfPeriod, loadVacations } from "../infrastructure/novelty-repository";
-import { loadExportRows } from "../infrastructure/report-repository";
 import { getEmployeeNovelties } from "./novelty-queries";
 
 export interface ReportView {
@@ -62,13 +61,6 @@ export async function getPayrollReport(params: ReportParams): Promise<ReportView
 /** The sheets of the Excel report of a quincena. */
 export async function getPayrollReportSheets(params: ReportParams): Promise<SheetSpec[]> {
   return (await getPayrollReport(params)).report.sheets;
-}
-
-/** "Exportar datos a Excel": every employee. */
-export async function getEmployeeBaseSheets(): Promise<SheetSpec[]> {
-  await requireHumanResources();
-  const [rows, companies] = await Promise.all([loadExportRows(), loadCompanies()]);
-  return baseSheet(rows, companies);
 }
 
 /** "Exportar" of the employee list: the employees the filters leave. */

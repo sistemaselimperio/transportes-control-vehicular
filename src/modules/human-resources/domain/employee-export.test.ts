@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EmployeeRecord } from "./employee";
-import { baseSheet, employeeFileName, employeeSheet, selectionSheet, type ExportRow } from "./employee-export";
+import { employeeFileName, employeeSheet, selectionSheet, type ExportRow } from "./employee-export";
 
 const companies = [{ id: "c1", name: "Imperio" }];
 
@@ -18,20 +18,6 @@ const row = (patch: Partial<ExportRow> = {}): ExportRow => ({
   workLocation: "Bodega",
   workSchedule: "L-S",
   ...patch,
-});
-
-describe("baseSheet", () => {
-  it("writes the whole base of employees", () => {
-    const [sheet] = baseSheet([row(), row({ cedula: "9", companyId: null, contractType: "indefinido", contractEndDate: null, exitDate: "2026-01-02", status: "retirado", phone: null, workLocation: null, workSchedule: null })], companies);
-    expect(sheet.name).toBe("Empleados");
-    const [block] = sheet.blocks;
-    expect(block.title).toBe("BASE DE EMPLEADOS — GRUPO EL IMPERIO");
-    expect(block.header).toEqual(["Cédula", "Nombre", "Empresa", "Cargo", "Ingreso", "Fin contrato", "Salida", "Celular", "Lugar de trabajo", "Horario", "Estado"]);
-    expect(block.rows).toEqual([
-      ["123", "Ana Pérez", "Imperio", "Operaria", "01/mar/2025", "01/sep/2026", "", "3001112233", "Bodega", "L-S", "Activo"],
-      ["9", "Ana Pérez", "", "Operaria", "01/mar/2025", "Indefinido", "02/ene/2026", "", "", "", "Retirado"],
-    ]);
-  });
 });
 
 describe("selectionSheet", () => {

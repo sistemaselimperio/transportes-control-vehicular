@@ -10,5 +10,5 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   await requireHumanResourcesAccess();
   const filters = parseEmployeeFilters(await searchParams);
   const list = await getEmployeeList(filters);
-  return <EmployeesView rows={list.rows} total={list.total} companies={list.companies} filters={filters} today={list.today} />;
+  return <EmployeesView rows={list.rows} companies={list.companies} filters={filters} today={list.today} />;
 }

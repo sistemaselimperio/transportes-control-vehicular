@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filterEmployees, parseEmployeeFilters, type EmployeeListRow } from "./employee-list";
+import { contractSummary, employeeFiltersQuery, filterEmployees, parseEmployeeFilters, type EmployeeListRow } from "./employee-list";
 
 const row = (patch: Partial<EmployeeListRow>): EmployeeListRow => ({
   id: "1",
@@ -54,15 +54,43 @@ describe("parseEmployeeFilters", () => {
       status: "retirado",
       onlyAlerts: true,
     });
-    expect(parseEmployeeFilters({ estado: "otro", alertas: "x" })).toEqual({ search: "", companyId: "", status: "todos", onlyAlerts: false });
+    expect(parseEmployeeFilters({ estado: "otro", alertas: "x" })).toEqual({ search: "", companyId: "", status: "activo", onlyAlerts: false });
   });
 
-  it("shows everyone by default, as the legacy app did", () => {
-    expect(parseEmployeeFilters({}).status).toBe("todos");
+  it("shows only the active employees by default", () => {
+    expect(parseEmployeeFilters({}).status).toBe("activo");
     expect(parseEmployeeFilters({ estado: "activo" }).status).toBe("activo");
+    expect(parseEmployeeFilters({ estado: "todos" }).status).toBe("todos");
   });
 
   it("takes the first value of a repeated parameter", () => {
     expect(parseEmployeeFilters({ q: ["ana", "luis"] }).search).toBe("ana");
+  });
+});
+
+describe("employeeFiltersQuery", () => {
+  it("is empty for the default filters", () => {
+    expect(employeeFiltersQuery({ search: "", companyId: "", status: "activo", onlyAlerts: false })).toBe("");
+  });
+
+  it("writes only what differs from the default, and parses back", () => {
+    const filters = { search: "ana", companyId: "c1", status: "todos", onlyAlerts: true } as const;
+    const query = employeeFiltersQuery(filters);
+    expect(query).toBe("q=ana&empresa=c1&estado=todos&alertas=1");
+    expect(parseEmployeeFilters(Object.fromEntries(new URLSearchParams(query)))).toEqual(filters);
+  });
+});
+
+describe("contractSummary", () => {
+  it("shows only the end date of a fixed term", () => {
+    expect(contractSummary(row({ contractType: "fijo", contractEndDate: "2026-12-30" }))).toBe("30/12/2026");
+  });
+
+  it("says Fijo for a fixed term without an end date", () => {
+    expect(contractSummary(row({ contractType: "fijo", contractEndDate: null }))).toBe("Fijo");
+  });
+
+  it("reads Indefinido otherwise", () => {
+    expect(contractSummary(row({}))).toBe("Indefinido");
   });
 });

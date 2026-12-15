@@ -60,12 +60,21 @@ export function contractAlerts(e: ContractFields & { status: string; exitDate: I
   return alerts;
 }
 
-function inDays(days: number): string {
+function inDays(days: number, unit = "días"): string {
   if (days === 0) return "hoy";
   if (days === 1) return "mañana";
-  return `en ${days} días`;
+  return `en ${days} ${unit}`;
 }
 
 export function contractAlertLabel(alert: ContractAlert): string {
   return alert.kind === "contract-ending" ? `Contrato vence ${inDays(alert.days)}` : `Sale ${inDays(alert.days)}`;
+}
+
+/** The alert in few words, for a one-line table cell. */
+/** Fits a table cell: a contract ending reads just "25 d" / "Mañana" / "Hoy" (its icon says what it is); an exit says "Sale". */
+export function contractAlertShortLabel(alert: ContractAlert): string {
+  if (alert.kind === "exit-scheduled") return alert.days === 0 ? "Sale hoy" : `Sale ${alert.days === 1 ? "mañana" : `${alert.days} d`}`;
+  if (alert.days === 0) return "Hoy";
+  if (alert.days === 1) return "Mañana";
+  return `${alert.days} d`;
 }

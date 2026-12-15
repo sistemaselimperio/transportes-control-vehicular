@@ -28,34 +28,6 @@ const companyOf = (row: { companyId: string | null }, companies: Companies) => (
 const contractTypeOf = (row: { contractType: string; contractEndDate: string | null }) => row.contractType || (row.contractEndDate ? "fijo" : "indefinido");
 const fixedTerm = (row: { contractType: string; contractEndDate: string | null }) => isFixedTerm({ contractType: contractTypeOf(row), contractEndDate: row.contractEndDate });
 
-/** "Exportar datos a Excel": every employee, with the contact and work data. */
-export function baseSheet(rows: readonly ExportRow[], companies: Companies): SheetSpec[] {
-  return [
-    {
-      name: "Empleados",
-      blocks: [
-        {
-          title: "BASE DE EMPLEADOS — GRUPO EL IMPERIO",
-          header: ["Cédula", "Nombre", "Empresa", "Cargo", "Ingreso", "Fin contrato", "Salida", "Celular", "Lugar de trabajo", "Horario", "Estado"],
-          rows: rows.map((e) => [
-            e.cedula,
-            e.fullName,
-            companyOf(e, companies),
-            e.position ?? "",
-            fmtDate(e.hireDate),
-            fixedTerm(e) ? fmtDate(e.contractEndDate) : "Indefinido",
-            e.exitDate ? fmtDate(e.exitDate) : "",
-            e.phone ?? "",
-            e.workLocation ?? "",
-            e.workSchedule ?? "",
-            status(e.status),
-          ]),
-        },
-      ],
-    },
-  ];
-}
-
 /** "Exportar" of the list: the employees the current filters leave. */
 export function selectionSheet(rows: readonly ExportRow[], companies: Companies): SheetSpec[] {
   return [

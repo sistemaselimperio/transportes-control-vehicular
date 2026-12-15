@@ -1,12 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  addDays,
-  contractAlertLabel,
-  contractAlerts,
-  contractRenewalLabel,
-  contractRenewalStatus,
-  isFixedTerm,
-} from "./contract";
+import { addDays, contractAlertLabel, contractAlertShortLabel, contractAlerts, contractRenewalLabel, contractRenewalStatus, isFixedTerm } from "./contract";
 
 describe("isFixedTerm", () => {
   it("is true only for a fixed-term contract with an end date", () => {
@@ -94,5 +87,15 @@ describe("contractAlertLabel", () => {
     expect(contractAlertLabel({ kind: "contract-ending", days: 0 })).toBe("Contrato vence hoy");
     expect(contractAlertLabel({ kind: "exit-scheduled", days: 8 })).toBe("Sale en 8 días");
     expect(contractAlertLabel({ kind: "exit-scheduled", days: 0 })).toBe("Sale hoy");
+  });
+});
+
+describe("contractAlertShortLabel", () => {
+  it("fits a table cell on one line", () => {
+    expect(contractAlertShortLabel({ kind: "contract-ending", days: 19 })).toBe("19 d");
+    expect(contractAlertShortLabel({ kind: "contract-ending", days: 1 })).toBe("Mañana");
+    expect(contractAlertShortLabel({ kind: "contract-ending", days: 0 })).toBe("Hoy");
+    expect(contractAlertShortLabel({ kind: "exit-scheduled", days: 8 })).toBe("Sale 8 d");
+    expect(contractAlertShortLabel({ kind: "exit-scheduled", days: 0 })).toBe("Sale hoy");
   });
 });
