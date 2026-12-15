@@ -48,3 +48,36 @@ export function StatusPill({ tone, children }: { tone: Tone; children: ReactNode
 export const incapacityTone = (status: string): Tone => (status === "Activa" ? "ok" : status === "Programada" ? "warn" : "muted");
 export const licenseTone = (status: string): Tone => (status === "Activa" ? "ok" : status === "Próxima" ? "warn" : "muted");
 export const vacationTone = (status: string): Tone => (status === "En curso" ? "info" : status === "Programada" ? "warn" : "muted");
+
+/** The frame of a one-line-row list: rows divided inside one panel on desktop, separate cards on phones. */
+export function RecordList({ caption, empty, isEmpty, children }: { caption: string; empty: string; isEmpty: boolean; children: ReactNode }) {
+  if (isEmpty) return <div className="panel p-6 text-center text-sm text-muted-foreground">{empty}</div>;
+  return (
+    <ul aria-label={caption} className="grid gap-2 md:block md:divide-y md:overflow-hidden md:rounded-2xl md:border md:bg-card">
+      {children}
+    </ul>
+  );
+}
+
+/**
+ * One record on one line (a compact card on phones), in the style of the Principal and Empleados lists:
+ * uppercase title, status chip, dates, days, a truncated detail (full text on hover) and the row actions.
+ */
+export function RecordRow({ title, status, dates, days, detail, extra, actions, muted }: { title: string; status?: ReactNode; dates?: ReactNode; days?: number | null; detail?: string | null; extra?: ReactNode; actions?: ReactNode; muted?: boolean }) {
+  return (
+    <li className={cn("flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm max-md:rounded-2xl max-md:border max-md:bg-card max-md:p-3 max-md:shadow-soft md:px-4 md:py-2", muted && "text-muted-foreground")}>
+      <span className="min-w-0 truncate font-medium uppercase max-md:flex-1 md:w-56 md:shrink-0" title={title}>
+        {title}
+      </span>
+      <span className={cn("shrink-0 md:w-24", !status && "max-md:hidden")}>{status}</span>
+      <span aria-hidden className="hidden h-0 basis-full max-md:block" />
+      {dates && <span className="num whitespace-nowrap md:w-44 md:shrink-0">{dates}</span>}
+      {days !== undefined && days !== null && <span className="num shrink-0 rounded-md border px-1.5 py-0.5 text-xs md:w-12 md:text-center">{days} d</span>}
+      <span className={cn("min-w-0 truncate text-muted-foreground max-md:basis-full md:flex-1", !detail && "max-md:hidden")} title={detail ?? undefined}>
+        {detail}
+      </span>
+      {extra}
+      {actions && <div className="max-md:w-full md:ml-auto">{actions}</div>}
+    </li>
+  );
+}

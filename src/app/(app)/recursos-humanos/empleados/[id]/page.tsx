@@ -4,6 +4,7 @@ import { requireHumanResourcesAccess } from "@/lib/session";
 import { getEmployeeDetail } from "@/modules/human-resources/application/hr-queries";
 import { idSchema } from "@/modules/human-resources/application/hr-schemas";
 import { getEmployeeNovelties } from "@/modules/human-resources/application/novelty-queries";
+import { parseEmployeeTab } from "@/modules/human-resources/domain/employee-detail-tabs";
 import { parseNoveltyYear } from "@/modules/human-resources/domain/novelty-filters";
 import { EmployeeDetail } from "@/modules/human-resources/ui/employee-detail";
 
@@ -15,7 +16,8 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   if (!idSchema.safeParse(id).success) notFound();
   const detail = await getEmployeeDetail(id);
   if (!detail) notFound();
-  const novelties = await getEmployeeNovelties(id, parseNoveltyYear((await searchParams).anio, detail.today));
+  const query = await searchParams;
+  const novelties = await getEmployeeNovelties(id, parseNoveltyYear(query.anio, detail.today));
   if (!novelties) notFound();
-  return <EmployeeDetail employee={detail.employee} terminations={detail.terminations} companies={detail.companies} today={detail.today} novelties={novelties} />;
+  return <EmployeeDetail employee={detail.employee} terminations={detail.terminations} companies={detail.companies} today={detail.today} novelties={novelties} initialTab={parseEmployeeTab(query.tab)} />;
 }
