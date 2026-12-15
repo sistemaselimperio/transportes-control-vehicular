@@ -273,6 +273,28 @@ body:has([data-theme="orange"]) {
 }
 
 @layer components {
+  /* A <details> that opens and closes with a smooth height and fade (browsers without ::details-content just toggle). */
+  .smooth-details {
+    interpolate-size: allow-keywords;
+  }
+  .smooth-details::details-content {
+    block-size: 0;
+    opacity: 0;
+    overflow: hidden;
+    transition:
+      block-size 300ms ease,
+      opacity 300ms ease,
+      content-visibility 300ms allow-discrete;
+  }
+  .smooth-details[open]::details-content {
+    block-size: auto;
+    opacity: 1;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .smooth-details::details-content {
+      transition: none;
+    }
+  }
   .page-title {
     @apply text-2xl font-semibold tracking-tight text-foreground sm:text-[1.75rem];
     letter-spacing: -0.02em;
