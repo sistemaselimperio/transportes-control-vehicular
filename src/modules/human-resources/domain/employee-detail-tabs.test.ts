@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EMPLOYEE_TABS, EMPTY_FIELD, fieldValue, oneLine, parseEmployeeTab, sortNewestFirst } from "./employee-detail-tabs";
+import { EMPLOYEE_TABS, EMPTY_FIELD, fieldValue, initialsOf, oneLine, parseEmployeeTab, sortNewestFirst } from "./employee-detail-tabs";
 
 describe("parseEmployeeTab", () => {
   it("reads a known tab of the query string", () => {
@@ -54,5 +54,16 @@ describe("oneLine", () => {
   it("gives a dash when there is nothing", () => {
     expect(oneLine(null)).toBe(EMPTY_FIELD);
     expect(oneLine(" \n ")).toBe(EMPTY_FIELD);
+  });
+});
+
+describe("initialsOf", () => {
+  it("takes the first letter of the first two words, uppercase", () => {
+    expect(initialsOf("maría josé pérez")).toBe("MJ");
+    expect(initialsOf("  Ana  ")).toBe("A");
+  });
+
+  it("falls back to a question mark for a blank name", () => {
+    expect(initialsOf("")).toBe("?");
   });
 });

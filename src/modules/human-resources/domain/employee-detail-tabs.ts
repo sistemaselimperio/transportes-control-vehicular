@@ -36,3 +36,10 @@ export function oneLine(value: string | null | undefined): string {
 export function sortNewestFirst<T>(rows: readonly T[], date: (row: T) => string): T[] {
   return [...rows].sort((a, b) => date(b).localeCompare(date(a)));
 }
+
+/** Up to two initials for an avatar: the first letter of the first two words, or "?" for a blank name. */
+export function initialsOf(name: string): string {
+  const letters = name.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((word) => word[0].toUpperCase());
+  return letters.length ? letters.join("") : "?";
+}
+

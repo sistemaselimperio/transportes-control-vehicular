@@ -4,16 +4,17 @@ import { ArrowLeft, DoorOpen, FileDown, Pencil } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 import { FlashMessage, useFlashMessage } from "@/components/app/flash-message";
-import { PageHeader } from "@/components/app/page-header";
+import { SantaHat } from "@/components/app/christmas-decor";
 import { SlideOver } from "@/components/app/slide-over";
 import { TabBar } from "@/components/app/tab-bar";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { ActionMenu, type ActionMenuItem } from "@/modules/petty-cash/ui/action-menu";
 import { formatDisplayDate } from "@/modules/shared/domain/dates";
+import { titleCase } from "@/modules/shared/domain/title-case";
 import { contractAlerts, contractRenewalLabel, contractRenewalStatus, isFixedTerm } from "../domain/contract";
 import { ACCOUNT_TYPE_LABELS, CONTRACT_TYPE_LABELS, ID_TYPE_LABELS, TERMINATION_LABELS, type CompanyOption, type EmployeeRecord, type TerminationRecord } from "../domain/employee";
-import { EMPLOYEE_TABS, EMPLOYEE_TAB_LABELS, fieldValue, sortNewestFirst, type EmployeeTab } from "../domain/employee-detail-tabs";
+import { EMPLOYEE_TABS, EMPLOYEE_TAB_LABELS, fieldValue, initialsOf, sortNewestFirst, type EmployeeTab } from "../domain/employee-detail-tabs";
 import { AlertBadge, EmployeeStatusBadge } from "./employee-badges";
 import type { EmployeeNoveltiesView } from "../application/novelty-queries";
 import { EmployeeForm } from "./employee-form";
@@ -119,23 +120,38 @@ export function EmployeeDetail({
         Empleados
       </Link>
 
-      <PageHeader
-        title={e.fullName}
-        description={`${e.position ?? "Sin cargo"} · ${company ?? "Sin empresa"}`}
-        actions={
-          <>
-            <EmployeeStatusBadge status={e.status} />
-            {alerts.map((a) => (
-              <AlertBadge key={a.kind} alert={a} />
-            ))}
-            <Button className="h-11 px-4 md:h-10" onClick={() => setEditing(true)}>
+      <header className="panel">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-3 p-4 sm:p-5">
+          <span
+            aria-hidden
+            className="relative flex size-12 shrink-0 items-center justify-center rounded-full bg-primary text-base font-bold tracking-tight text-primary-foreground sm:size-14 sm:text-lg"
+          >
+            <SantaHat className="absolute -top-3 -left-2 w-8 -rotate-[14deg]" />
+            {initialsOf(e.fullName)}
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              <h1 className="text-xl font-semibold tracking-tight text-foreground uppercase sm:text-2xl">{e.fullName}</h1>
+              <span className="flex flex-wrap items-center gap-1.5">
+                <EmployeeStatusBadge status={e.status} />
+                {alerts.map((a) => (
+                  <AlertBadge key={a.kind} alert={a} />
+                ))}
+              </span>
+            </div>
+            <p className="page-desc">
+              {e.position ? titleCase(e.position) : "Sin cargo"} · {company ?? "Sin empresa"}
+            </p>
+          </div>
+          <div className="flex items-center gap-2 max-sm:w-full">
+            <Button className="h-11 px-4 max-sm:flex-1 md:h-10" onClick={() => setEditing(true)}>
               <Pencil aria-hidden />
               Editar
             </Button>
             <ActionMenu label="Más acciones" items={menu} />
-          </>
-        }
-      />
+          </div>
+        </div>
+      </header>
 
       <TabBar
         label="Secciones del empleado"
