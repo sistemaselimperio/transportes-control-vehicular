@@ -3,6 +3,7 @@
 import { Menu } from "@base-ui/react/menu";
 import { MoreVertical } from "lucide-react";
 import type { ComponentType } from "react";
+import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 export interface ActionMenuItem {
@@ -12,18 +13,32 @@ export interface ActionMenuItem {
   destructive?: boolean;
 }
 
-/** Kebab menu for the secondary actions of a card or screen (base-ui Menu: focus, arrows and Esc built in). */
-export function ActionMenu({ label, items, className }: { label: string; items: readonly ActionMenuItem[]; className?: string }) {
+/**
+ * Menu for the secondary actions of a card or screen (base-ui Menu: focus, arrows and Esc built in).
+ * A kebab icon by default; with `button` it is a labelled primary button (e.g. "Nueva novedad").
+ */
+export function ActionMenu({ label, items, className, button }: { label: string; items: readonly ActionMenuItem[]; className?: string; button?: { text: string; icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }> } }) {
   return (
     <Menu.Root>
       <Menu.Trigger
-        aria-label={label}
-        className={cn(
+        aria-label={button ? undefined : label}
+        className={
+          button
+            ? cn(buttonVariants(), "h-11 cursor-pointer gap-2 px-4 md:h-10", className)
+            : cn(
           "flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground outline-none transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 data-popup-open:bg-muted data-popup-open:text-foreground md:size-9",
           className,
-        )}
+              )
+        }
       >
-        <MoreVertical className="size-5 md:size-4" aria-hidden />
+        {button ? (
+          <>
+            <button.icon aria-hidden />
+            {button.text}
+          </>
+        ) : (
+          <MoreVertical className="size-5 md:size-4" aria-hidden />
+        )}
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Positioner align="end" sideOffset={6} className="z-[70] print:hidden">

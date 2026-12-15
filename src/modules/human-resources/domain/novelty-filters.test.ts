@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { monthBounds, parseNoveltyFilters, parseNoveltyYear, shiftMonth } from "./novelty-filters";
+import { monthBounds, monthLabel, noveltyFiltersQuery, parseNoveltyFilters, parseNoveltyYear, shiftMonth } from "./novelty-filters";
 
 const TODAY = "2026-12-12";
 
@@ -54,5 +54,33 @@ describe("shiftMonth", () => {
     expect(shiftMonth("2026-12", 1)).toBe("2027-01");
     expect(shiftMonth("2026-01", -1)).toBe("2025-12");
     expect(shiftMonth("2026-08", 0)).toBe("2026-08");
+  });
+});
+
+describe("monthLabel", () => {
+  it("writes the month in Spanish with its year", () => {
+    expect(monthLabel("2026-12")).toBe("Diciembre 2026");
+    expect(monthLabel("2027-01")).toBe("Enero 2027");
+    expect(monthLabel("2026-08")).toBe("Agosto 2026");
+  });
+});
+
+describe("noveltyFiltersQuery", () => {
+  it("always carries the month, and leaves blank filters out", () => {
+    expect(noveltyFiltersQuery({ month: "2026-12", search: "", companyId: "" })).toBe("mes=2026-12");
+  });
+
+  it("writes every month as 'todos' so it is not mistaken for the default", () => {
+    expect(noveltyFiltersQuery({ month: null, search: "", companyId: "" })).toBe("mes=todos");
+  });
+
+  it("carries search and company", () => {
+    expect(noveltyFiltersQuery({ month: "2026-08", search: "ana pérez", companyId: "c1" })).toBe("mes=2026-08&q=ana+p%C3%A9rez&empresa=c1");
+  });
+
+  it("round-trips through the parser", () => {
+    const filters = { month: null, search: "ana", companyId: "c1" };
+    const params = Object.fromEntries(new URLSearchParams(noveltyFiltersQuery(filters)));
+    expect(parseNoveltyFilters(params, TODAY)).toEqual(filters);
   });
 });

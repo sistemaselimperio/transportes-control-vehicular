@@ -1,7 +1,7 @@
 "use client";
 
 import { Pencil, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { SlideOver } from "@/components/app/slide-over";
 import { Button } from "@/components/ui/button";
 import { ConfirmDeleteDialog } from "@/modules/petty-cash/ui/confirm-delete-dialog";
@@ -32,7 +32,7 @@ export interface NoveltyContext {
 }
 
 /** Editar / Eliminar of one novelty row, each in its own panel. */
-export function NoveltyRowActions({ target, summary, context, onDone }: { target: NoveltyTarget; summary: string; context: NoveltyContext; onDone: (message: string) => void }) {
+export function NoveltyRowActions({ target, summary, context, onDone, compact = false, leading }: { target: NoveltyTarget; summary: string; context: NoveltyContext; onDone: (message: string) => void; /** Icon-only buttons (the label stays for screen readers and as a tooltip), for one-line rows. */ compact?: boolean; /** Extra controls before Editar, e.g. a link to the attachment. */ leading?: ReactNode }) {
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const done = (message: string) => {
@@ -55,14 +55,15 @@ export function NoveltyRowActions({ target, summary, context, onDone }: { target
   };
 
   return (
-    <div className="flex justify-end gap-1">
-      <Button type="button" variant="outline" size="sm" className="h-9 gap-1 px-3 md:h-8" onClick={() => setEditing(true)}>
+    <div className="flex items-center justify-end gap-1">
+      {leading}
+      <Button type="button" variant="outline" size="sm" title="Editar" className={compact ? "size-9 p-0 md:size-8" : "h-9 gap-1 px-3 md:h-8"} onClick={() => setEditing(true)}>
         <Pencil className="size-3.5" aria-hidden />
-        Editar
+        <span className={compact ? "sr-only" : undefined}>Editar</span>
       </Button>
-      <Button type="button" variant="ghost" size="sm" className="h-9 gap-1 px-3 text-destructive md:h-8" onClick={() => setDeleting(true)}>
+      <Button type="button" variant="ghost" size="sm" title="Eliminar" className={compact ? "size-9 p-0 text-destructive md:size-8" : "h-9 gap-1 px-3 text-destructive md:h-8"} onClick={() => setDeleting(true)}>
         <Trash2 className="size-3.5" aria-hidden />
-        Eliminar
+        <span className={compact ? "sr-only" : undefined}>Eliminar</span>
       </Button>
 
       <SlideOver open={editing} onOpenChange={setEditing} title={EDIT_TITLES[target.kind]} description={summary}>

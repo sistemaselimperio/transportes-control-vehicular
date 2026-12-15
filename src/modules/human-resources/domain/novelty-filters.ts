@@ -1,3 +1,5 @@
+import { MONTHS_LONG } from "./document-dates";
+
 /** The filters of the novelties screens, read from the query string (so a view can be shared and reloaded). */
 
 type RawParams = Record<string, string | string[] | undefined>;
@@ -48,4 +50,19 @@ export function shiftMonth(month: string, delta: number): string {
   const [y, m] = month.split("-").map(Number);
   const d = new Date(Date.UTC(y, m - 1 + delta, 1));
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+/** "2026-12" as "Diciembre 2026". */
+export function monthLabel(month: string): string {
+  const [y, m] = month.split("-").map(Number);
+  return `${MONTHS_LONG[m - 1] ?? ""} ${y}`;
+}
+
+/** The query string of a view: the month is always written ("todos" for every month), blank filters are left out. */
+export function noveltyFiltersQuery(filters: NoveltyFilters): string {
+  const params = new URLSearchParams();
+  params.set("mes", filters.month ?? "todos");
+  if (filters.search) params.set("q", filters.search);
+  if (filters.companyId) params.set("empresa", filters.companyId);
+  return params.toString();
 }
