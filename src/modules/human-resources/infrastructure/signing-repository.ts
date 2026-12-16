@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull } from "drizzle-orm";
+import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { supabaseFileStorage } from "@/modules/documents/infrastructure/supabase-file-storage";
 import { sniffFileKind } from "@/modules/shared/domain/file-kind";
@@ -21,6 +21,7 @@ export async function findSigningRow(token: string): Promise<(SigningRow & { log
       firma: sharedLiquidations.firma,
       signedAt: sharedLiquidations.signedAt,
       createdAt: sharedLiquidations.createdAt,
+      linkRenewedAt: sharedLiquidations.linkRenewedAt,
       logoPath: sharedLiquidations.logoPath,
     })
     .from(sharedLiquidations)
@@ -50,22 +51,22 @@ export async function loadInlineLogo(path: string | null): Promise<string | null
 
 export const signingRepository: SigningPorts = {
   async signUnsigned(token, firma, createdAfter) {
-    // One statement: of two simultaneous signatures only the first one finds the row still unsigned, and a link past its hour matches nothing.
+    // One statement: of two simultaneous signatures only the first one finds the row still unsigned, and a link past its hour (counted from its last renewal) matches nothing.
     const rows = await db
       .update(sharedLiquidations)
       .set({ firma, signedAt: new Date() })
-      .where(and(eq(sharedLiquidations.token, token), isNull(sharedLiquidations.signedAt), gt(sharedLiquidations.createdAt, createdAfter)))
+      .where(and(eq(sharedLiquidations.token, token), isNull(sharedLiquidations.signedAt), gt(sql`coalesce(${sharedLiquidations.linkRenewedAt}, ${sharedLiquidations.createdAt})`, createdAfter)))
       .returning({ id: sharedLiquidations.id });
     return rows.length > 0;
   },
   async status(token) {
     const [row] = await db
-      .select({ signedAt: sharedLiquidations.signedAt, createdAt: sharedLiquidations.createdAt })
+      .select({ signedAt: sharedLiquidations.signedAt, createdAt: sharedLiquidations.createdAt, linkRenewedAt: sharedLiquidations.linkRenewedAt })
       .from(sharedLiquidations)
       .where(eq(sharedLiquidations.token, token))
       .limit(1);
     if (!row) return "missing";
-    if (isSigningLinkExpired(row.createdAt, new Date())) return "expired";
+    if (isSigningLinkExpired(row.createdAt, new Date(), row.linkRenewedAt)) return "expired";
     return row.signedAt ? "signed" : "open";
   },
 };

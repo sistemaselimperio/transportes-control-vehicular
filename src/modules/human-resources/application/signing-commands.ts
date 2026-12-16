@@ -5,7 +5,7 @@
 import { SIGNING_LINK_TTL_MS, parseSignature, parseSigningToken } from "../domain/signing";
 
 export interface SigningPorts {
-  /** Stores the signature only while the link is unsigned and created after `createdAfter`; false when no row changed. */
+  /** Stores the signature only while the link is unsigned and was created or last renewed after `createdAfter`; false when no row changed. */
   signUnsigned(token: string, firma: string, createdAfter: Date): Promise<boolean>;
   /** Why a link did not take a signature: it is gone, already signed, past its hour, or still open. */
   status(token: string): Promise<SigningLinkStatus>;

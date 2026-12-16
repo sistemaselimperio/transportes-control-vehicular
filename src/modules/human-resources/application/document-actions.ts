@@ -61,9 +61,10 @@ export async function deleteTemplateAction(id: string): Promise<ActionResult> {
 /* -------------------------------- the history -------------------------------- */
 
 /** Saves the text of a generated document. The history is informational: the screen ignores a failure. */
-export async function saveGeneratedDocumentAction(input: { templateId: string; employeeId: string; content: string }): Promise<ActionResult> {
+export async function saveGeneratedDocumentAction(input: { templateId: string; employeeId: string; content: string; kind?: string | null; data?: { input?: unknown; logoRef: string | null } | null }): Promise<ActionResult> {
   return run(async () => {
-    await commands.saveGeneratedDocument(generatedDocumentSchema.parse(input));
+    const { data, ...rest } = generatedDocumentSchema.parse(input);
+    await commands.saveGeneratedDocument({ ...rest, data: data ?? null });
     return "Documento guardado en el historial.";
   });
 }
@@ -96,6 +97,14 @@ export async function updateSharedLiquidationAction(id: string, input: unknown):
   return run(async () => {
     await commands.updateSharedLiquidation(idSchema.parse(id), input);
     return "Liquidación actualizada. El link sigue siendo el mismo.";
+  });
+}
+
+/** Another hour for an expired, unsigned link; the token (and so the link already sent) stays the same. */
+export async function renewSharedDocumentAction(id: string): Promise<ActionResult> {
+  return run(async () => {
+    await commands.renewSharedDocument(idSchema.parse(id));
+    return "Link renovado por 1 hora.";
   });
 }
 

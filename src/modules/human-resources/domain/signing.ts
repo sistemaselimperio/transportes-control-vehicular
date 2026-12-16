@@ -12,17 +12,22 @@ const BASE64_BODY = /^[A-Za-z0-9+/]+={0,2}$/;
 /** Size of the whole data URL, as the legacy app capped it. */
 export const MAX_SIGNATURE_CHARS = 500_000;
 
-/** A signing link works for one hour after it is created; the expiry is derived from `createdAt`, never stored. */
+/** A signing link works for one hour after it is created or last renewed; the expiry is derived from the timestamps, never stored. */
 export const SIGNING_LINK_TTL_MS = 60 * 60 * 1000;
 
-/** The instant a link stops working. */
-export function signingLinkExpiresAt(createdAt: Date | string): Date {
-  return new Date(new Date(createdAt).getTime() + SIGNING_LINK_TTL_MS);
+/** The instant a link stops working: one hour after its last renewal, or after its creation when it was never renewed. */
+export function signingLinkExpiresAt(createdAt: Date | string, renewedAt?: Date | string | null): Date {
+  return new Date(new Date(renewedAt ?? createdAt).getTime() + SIGNING_LINK_TTL_MS);
 }
 
-/** Whether a link created at `createdAt` can no longer be viewed or signed at `now`. */
-export function isSigningLinkExpired(createdAt: Date | string, now: Date): boolean {
-  return now.getTime() >= signingLinkExpiresAt(createdAt).getTime();
+/** Whether a link can no longer be viewed or signed at `now`. */
+export function isSigningLinkExpired(createdAt: Date | string, now: Date, renewedAt?: Date | string | null): boolean {
+  return now.getTime() >= signingLinkExpiresAt(createdAt, renewedAt).getTime();
+}
+
+/** An unsigned link past its hour can be renewed (same token, another hour); a signed or still valid one cannot. */
+export function canRenewSigningLink(link: { signedAt: Date | string | null; createdAt: Date | string; linkRenewedAt: Date | string | null }, now: Date): boolean {
+  return link.signedAt === null && isSigningLinkExpired(link.createdAt, now, link.linkRenewedAt);
 }
 
 /** The token of a link (a UUID, lowercased), or null for anything else. */
@@ -44,6 +49,8 @@ export interface SigningRow {
   firma: string | null;
   signedAt: Date | string | null;
   createdAt: Date | string;
+  /** Set when an expired link was renewed. */
+  linkRenewedAt?: Date | string | null;
 }
 
 /** What reaches the browser: the document and whether it is signed, nothing else about the link. */

@@ -59,6 +59,45 @@ export function pdfFileName(title: string): string {
   return `${slug(title)}_${stamp}.pdf`;
 }
 
+/** What to do with a finished PDF: save it to the downloads folder or open the browser print dialog. */
+export type PdfOutput = "download" | "print";
+
+/**
+ * Opens the print dialog of the browser for a PDF: the blob is loaded in an off-screen iframe and printed from
+ * there, so nothing is downloaded. When the browser cannot print from the frame the PDF opens in a new tab.
+ */
+export function printPdfBlob(blob: Blob): void {
+  const url = URL.createObjectURL(blob);
+  const frame = document.createElement("iframe");
+  frame.setAttribute("aria-hidden", "true");
+  frame.tabIndex = -1;
+  frame.style.cssText = "position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0;pointer-events:none";
+  const release = () => {
+    frame.remove();
+    URL.revokeObjectURL(url);
+  };
+  frame.onload = () => {
+    try {
+      const win = frame.contentWindow;
+      if (!win) throw new Error("no frame window");
+      win.focus();
+      win.print();
+      // The dialog is modal in most browsers; keep the frame a while for the ones where print() returns at once.
+      window.setTimeout(release, 120_000);
+    } catch {
+      window.open(url, "_blank", "noopener");
+      window.setTimeout(release, 120_000);
+    }
+  };
+  frame.src = url;
+  document.body.appendChild(frame);
+}
+
+function finishPdf(doc: import("jspdf").jsPDF, fileName: string, output: PdfOutput = "download"): void {
+  if (output === "print") printPdfBlob(doc.output("blob"));
+  else doc.save(fileName);
+}
+
 async function loadImage(url: string): Promise<{ data: string; w: number; h: number } | null> {
   try {
     const res = await fetch(url);
@@ -98,6 +137,7 @@ export async function downloadDocumentPdf(opts: {
   text: string;
   logoUrl?: string | null;
   fileName?: string;
+  output?: PdfOutput;
 }): Promise<boolean> {
   const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({ unit: "mm", format: "letter" });
@@ -182,7 +222,7 @@ export async function downloadDocumentPdf(opts: {
     else writeText(block.text);
   }
 
-  doc.save(opts.fileName ?? pdfFileName(opts.title));
+  finishPdf(doc, opts.fileName ?? pdfFileName(opts.title), opts.output);
   return true;
 }
 
@@ -194,6 +234,7 @@ export async function downloadLiquidacionPdf(opts: {
   /** Firma del trabajador (PNG data URL). */
   firma?: string | null;
   fileName?: string;
+  output?: PdfOutput;
 }): Promise<boolean> {
   const { input: i, calc: c } = opts;
   const { jsPDF } = await import("jspdf");
@@ -402,7 +443,7 @@ export async function downloadLiquidacionPdf(opts: {
   doc.rect(xHuella, y - 22, huellaW, 28);
   doc.text(["HUELLA DEL", "TRABAJADOR"], xHuella + huellaW / 2, y + 10, { align: "center" });
 
-  doc.save(opts.fileName ?? pdfFileName(`Liquidacion ${i.nombre}`));
+  finishPdf(doc, opts.fileName ?? pdfFileName(`Liquidacion ${i.nombre}`), opts.output);
   return true;
 }
 
@@ -412,6 +453,7 @@ export async function downloadNominaPdf(opts: {
   calc: NominaCalc;
   logoUrl?: string | null;
   fileName?: string;
+  output?: PdfOutput;
 }): Promise<boolean> {
   const { input: i, calc: c } = opts;
   const { jsPDF } = await import("jspdf");
@@ -525,7 +567,7 @@ export async function downloadNominaPdf(opts: {
   doc.text("FIRMA", mx, y + 4.5);
   doc.text(`C.C. ${i.cedula}`, mx, y + 10);
 
-  doc.save(opts.fileName ?? pdfFileName(`Nomina ${i.nombre} ${mes} ${i.anio}`));
+  finishPdf(doc, opts.fileName ?? pdfFileName(`Nomina ${i.nombre} ${mes} ${i.anio}`), opts.output);
   return true;
 }
 
@@ -536,6 +578,7 @@ export async function downloadDotacionPdf(opts: {
   /** Firma de quien recibe (PNG data URL). */
   firma?: string | null;
   fileName?: string;
+  output?: PdfOutput;
 }): Promise<boolean> {
   const { input: i } = opts;
   const { jsPDF } = await import("jspdf");
@@ -686,7 +729,7 @@ export async function downloadDotacionPdf(opts: {
   doc.text(["FIRMA DE QUIEN RECIBE EL ELEMENTO Y LEE EL", "COMPROMISO"], xRec, y + 4.5);
   doc.text(`C.C. No ${i.cedula}`, xRec + 24, y + 8.3);
 
-  doc.save(opts.fileName ?? pdfFileName(`Entrega dotacion ${i.nombre}`));
+  finishPdf(doc, opts.fileName ?? pdfFileName(`Entrega dotacion ${i.nombre}`), opts.output);
   return true;
 }
 
@@ -758,6 +801,7 @@ async function downloadCartaPdf(opts: {
   /** Firma del trabajador (PNG data URL). */
   firma?: string | null | undefined;
   fileName: string;
+  output?: PdfOutput | undefined;
 }): Promise<boolean> {
   const { carta: c } = opts;
   const { jsPDF } = await import("jspdf");
@@ -825,7 +869,7 @@ async function downloadCartaPdf(opts: {
   doc.line(mx, y, mx + sigW, y);
   richParagraph(doc, c.pieFirma, mx, y + 5, sigW, lh);
 
-  doc.save(opts.fileName);
+  finishPdf(doc, opts.fileName, opts.output);
   return true;
 }
 
@@ -835,12 +879,14 @@ export function downloadDescuentoVacacionesPdf(opts: {
   logoUrl?: string | null;
   firma?: string | null;
   fileName?: string;
+  output?: PdfOutput;
 }): Promise<boolean> {
   return downloadCartaPdf({
     carta: dvCarta(opts.input),
     logoUrl: opts.logoUrl,
     firma: opts.firma,
     fileName: opts.fileName ?? pdfFileName(`Descuento vacaciones ${opts.input.nombre}`),
+    output: opts.output,
   });
 }
 
@@ -850,11 +896,13 @@ export function downloadDiasNoLaboradosPdf(opts: {
   logoUrl?: string | null;
   firma?: string | null;
   fileName?: string;
+  output?: PdfOutput;
 }): Promise<boolean> {
   return downloadCartaPdf({
     carta: diasNoLaboradosCarta(opts.input),
     logoUrl: opts.logoUrl,
     firma: opts.firma,
     fileName: opts.fileName ?? pdfFileName(`Dias no laborados ${opts.input.nombre}`),
+    output: opts.output,
   });
 }

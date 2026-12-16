@@ -1,7 +1,7 @@
 /** Zod schemas of the documents page: the template form and the inputs of the documents shared for signing. */
 import { z } from "zod";
 import { DOC_CATEGORIES, LEGACY_CATEGORY_LABELS } from "../domain/document-text";
-import type { SignableKind } from "../domain/document-kinds";
+import { SPECIAL_DOCUMENT_SPECS, type SignableKind } from "../domain/document-kinds";
 import type { DescuentoVacacionesInput } from "../domain/vacation-discount";
 import type { DiasNoLaboradosInput } from "../domain/unworked-days";
 import { DOTACION_ITEMS, type DotacionInput } from "../domain/equipment-delivery";
@@ -30,11 +30,22 @@ export const templateSchema = z
 
 export type TemplateValues = z.infer<typeof templateSchema>;
 
-/** The text of a generated document, saved to the history. */
+const SPECIAL_KEYS = new Set(SPECIAL_DOCUMENT_SPECS.map((s) => s.key));
+const MAX_SNAPSHOT_CHARS = 200_000;
+
+/** The text of a generated document plus the snapshot that rebuilds its PDF, saved to the history. */
 export const generatedDocumentSchema = z.object({
   templateId: z.uuid(),
   employeeId: z.uuid(),
   content: z.string().min(1).max(200_000),
+  kind: z
+    .string()
+    .refine((k) => SPECIAL_KEYS.has(k), "Documento especial no válido.")
+    .nullish(),
+  data: z
+    .object({ input: z.unknown().optional(), logoRef: z.string().max(64).nullable() })
+    .refine((d) => JSON.stringify(d).length <= MAX_SNAPSHOT_CHARS, "El documento es demasiado grande para el historial.")
+    .nullish(),
 });
 
 /* ------------------------------------------------ inputs of the signable documents */

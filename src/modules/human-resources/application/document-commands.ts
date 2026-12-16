@@ -7,6 +7,7 @@ import { HumanResourcesError } from "../domain/employee";
 import type { DocumentCompany } from "../domain/document-types";
 import { findSignableSpec, findSpecialSpec, shareData, specLogoPath } from "../domain/document-kinds";
 import { isEditableShared } from "../domain/shared-document";
+import { canRenewSigningLink } from "../domain/signing";
 import { parseShareInput, type TemplateValues } from "./document-schemas";
 
 export interface TemplateRecord {
@@ -23,6 +24,9 @@ export interface SharedDocumentRow {
   data: Record<string, unknown>;
   logoPath: string | null;
   createdBy: string | null;
+  createdAt: Date;
+  /** Set when an expired link was renewed. */
+  linkRenewedAt: Date | null;
 }
 
 export interface GeneratedDocumentValues {
@@ -32,6 +36,10 @@ export interface GeneratedDocumentValues {
   employeeName: string;
   companyName: string | null;
   content: string;
+  /** Key of the special document, null for a plain text one. */
+  kind: string | null;
+  /** The snapshot that rebuilds the PDF (see `domain/history-snapshot`). */
+  data: Record<string, unknown> | null;
 }
 
 export interface DocumentPorts {
@@ -49,6 +57,8 @@ export interface DocumentPorts {
   findShared(id: string): Promise<SharedDocumentRow | null>;
   /** Writes only while the link is still unsigned; false when it is signed or gone. */
   updateUnsignedShared(id: string, values: { employeeName: string; data: Record<string, unknown>; logoPath: string | null }): Promise<boolean>;
+  /** Starts another hour for a link; only while it is unsigned (false when it is signed or gone). */
+  renewShared(id: string, at: Date): Promise<boolean>;
   deleteShared(id: string): Promise<boolean>;
 }
 
@@ -56,9 +66,10 @@ const GONE_TEMPLATE = "El documento base ya no existe.";
 const GONE_EMPLOYEE = "El empleado ya no existe.";
 const GONE_SHARED = "El documento compartido ya no existe.";
 const SIGNED = "El trabajador ya firmó esta liquidación; no se puede editar.";
+const ALREADY_SIGNED = "El documento ya está firmado; no necesita renovarse.";
 
-export function createDocumentCommands(deps: { ports: DocumentPorts }) {
-  const { ports } = deps;
+export function createDocumentCommands(deps: { ports: DocumentPorts; now?: () => Date }) {
+  const { ports, now = () => new Date() } = deps;
 
   return {
     /* ------------------------------- templates ------------------------------- */
@@ -82,7 +93,7 @@ export function createDocumentCommands(deps: { ports: DocumentPorts }) {
     /* ------------------------------ the history ------------------------------ */
 
     /** The names are copied from the template and the employee, not taken from the screen. */
-    async saveGeneratedDocument(input: { templateId: string; employeeId: string; content: string }): Promise<void> {
+    async saveGeneratedDocument(input: { templateId: string; employeeId: string; content: string; kind?: string | null; data?: Record<string, unknown> | null }): Promise<void> {
       const [template, employee] = await Promise.all([ports.findTemplate(input.templateId), ports.findEmployeeSummary(input.employeeId)]);
       if (!template) throw new HumanResourcesError(GONE_TEMPLATE);
       if (!employee) throw new HumanResourcesError(GONE_EMPLOYEE);
@@ -93,6 +104,8 @@ export function createDocumentCommands(deps: { ports: DocumentPorts }) {
         employeeName: employee.fullName,
         companyName: employee.companyName,
         content: input.content,
+        kind: input.kind ?? null,
+        data: input.data ?? null,
       });
     },
 
@@ -138,6 +151,16 @@ export function createDocumentCommands(deps: { ports: DocumentPorts }) {
         logoPath: specLogoPath("liquidacion", liquidation, logos) ?? null,
       });
       if (!updated) throw new HumanResourcesError(SIGNED);
+    },
+
+    /** Another hour for an expired, unsigned link; the token stays the same. */
+    async renewSharedDocument(id: string): Promise<void> {
+      const shared = await ports.findShared(id);
+      if (!shared) throw new HumanResourcesError(GONE_SHARED);
+      const at = now();
+      if (shared.signedAt) throw new HumanResourcesError(ALREADY_SIGNED);
+      if (!canRenewSigningLink(shared, at)) throw new HumanResourcesError("El link todavía está vigente.");
+      if (!(await ports.renewShared(id, at))) throw new HumanResourcesError(ALREADY_SIGNED);
     },
 
     async deleteSharedDocument(id: string): Promise<void> {

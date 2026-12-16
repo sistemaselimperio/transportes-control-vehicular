@@ -66,6 +66,18 @@ describe("generatedDocumentSchema", () => {
     expect(() => generatedDocumentSchema.parse({ ...ids, content: "x".repeat(200_001) })).toThrow();
     expect(() => generatedDocumentSchema.parse({ ...ids, templateId: "x", content: "a" })).toThrow();
   });
+  it("accepts the snapshot of a special document", () => {
+    const parsed = generatedDocumentSchema.parse({ ...ids, content: "T", kind: "dotacion", data: { input: { a: 1 }, logoRef: "islero" } });
+    expect(parsed.kind).toBe("dotacion");
+    expect(parsed.data).toEqual({ input: { a: 1 }, logoRef: "islero" });
+  });
+  it("accepts a text document without snapshot or with only the logo", () => {
+    expect(generatedDocumentSchema.parse({ ...ids, content: "T", kind: null, data: { logoRef: null } }).kind).toBeNull();
+  });
+  it("rejects an unknown kind and an oversized snapshot", () => {
+    expect(() => generatedDocumentSchema.parse({ ...ids, content: "T", kind: "otro" })).toThrow();
+    expect(() => generatedDocumentSchema.parse({ ...ids, content: "T", kind: "dotacion", data: { input: "x".repeat(200_001), logoRef: null } })).toThrow();
+  });
 });
 
 describe("parseShareInput", () => {

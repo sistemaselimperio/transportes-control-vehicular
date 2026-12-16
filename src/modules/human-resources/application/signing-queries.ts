@@ -18,7 +18,7 @@ export async function getSigningPage(rawToken: string): Promise<SigningPage> {
     const row = await findSigningRow(token);
     if (!row) return { status: "unavailable" };
     // Past its hour a link can be neither viewed nor signed, signed or not.
-    if (isSigningLinkExpired(row.createdAt, new Date())) return { status: "expired" };
+    if (isSigningLinkExpired(row.createdAt, new Date(), row.linkRenewedAt)) return { status: "expired" };
     const view = buildSigningView(row, await loadInlineLogo(row.logoPath));
     return view ? { status: "ok", view } : { status: "unavailable" };
   } catch (e) {

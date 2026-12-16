@@ -271,6 +271,10 @@ export const generatedDocuments = recursosHumanos.table("generated_documents", {
   employeeName: text("employee_name").notNull(),
   companyName: text("company_name"),
   content: text().notNull(),
+  /** Key of the special document (liquidación, dotación...) it was generated from; null for a plain text document or a row saved before snapshots existed. */
+  kind: text(),
+  /** What rebuilds the PDF as it came out: `{ input, logoRef }` of a special document, `{ logoRef }` of a text one. Null on rows saved before snapshots existed. */
+  data: jsonb().$type<Record<string, unknown>>(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -294,4 +298,6 @@ export const sharedLiquidations = recursosHumanos.table("shared_liquidaciones", 
   /** The signed-in user who shared it; null for the links imported from the legacy app (its users were Supabase auth ids). */
   createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  /** When an expired link was renewed (same token, another hour); the link works until this (or `createdAt`) plus the TTL. */
+  linkRenewedAt: timestamp("link_renewed_at", { withTimezone: true }),
 });

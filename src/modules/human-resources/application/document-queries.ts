@@ -28,10 +28,17 @@ export interface TemplateView {
 
 export interface GeneratedDocumentView {
   id: string;
+  /** Null once the template was deleted. */
+  templateId: string | null;
   templateName: string;
   employeeName: string;
   companyName: string | null;
   content: string;
+  employeeCedula: string | null;
+  /** Key of the special document it was generated from; null for plain text or rows saved before snapshots. */
+  kind: string | null;
+  /** Snapshot that rebuilds the PDF (see `domain/history-snapshot`); null on old rows. */
+  data: Record<string, unknown> | null;
   /** ISO day. */
   createdAt: string;
 }
@@ -80,7 +87,7 @@ export async function getDocumentsView(): Promise<DocumentsView> {
     isleroLogoUrl: isleroLogo && isImageLogo(isleroLogo.path) ? "/api/recursos-humanos/configuracion/logo-islero" : null,
     templates: templates.map((t) => ({ ...t, createdAt: day(t.createdAt) })),
     history: history.map((h) => ({ ...h, createdAt: day(h.createdAt) })),
-    shared: shared.map((s) => ({ id: s.id, token: s.token, kind: s.kind, employeeName: s.employeeName, data: s.data, signedAt: s.signedAt ? day(s.signedAt) : null, createdAt: day(s.createdAt), expired: isSigningLinkExpired(s.createdAt, now), expiresAtTime: formatTimeInBogota(signingLinkExpiresAt(s.createdAt)) })),
+    shared: shared.map((s) => ({ id: s.id, token: s.token, kind: s.kind, employeeName: s.employeeName, data: s.data, signedAt: s.signedAt ? day(s.signedAt) : null, createdAt: day(s.createdAt), expired: isSigningLinkExpired(s.createdAt, now, s.linkRenewedAt), expiresAtTime: formatTimeInBogota(signingLinkExpiresAt(s.createdAt, s.linkRenewedAt)) })),
     today: todayInBogota(),
   };
 }

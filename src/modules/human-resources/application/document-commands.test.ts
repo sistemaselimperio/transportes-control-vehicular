@@ -16,6 +16,10 @@ interface World {
   generated: GeneratedDocumentValues[];
   shared: Map<string, SharedDocumentRow>;
   isleroLogoPath: string | null;
+  /** When the links were created. */
+  now: Date;
+  /** The clock the commands read. */
+  clock: Date;
 }
 
 function setup() {
@@ -28,6 +32,8 @@ function setup() {
     generated: [],
     shared: new Map(),
     isleroLogoPath: "logos/islero.png",
+    now: new Date("2026-01-01T10:00:00Z"),
+    clock: new Date("2026-01-01T10:00:00Z"),
   };
   let counter = 0;
   const ports: DocumentPorts = {
@@ -52,7 +58,7 @@ function setup() {
     loadLogoSources: async () => ({ companies: COMPANIES, isleroLogoPath: world.isleroLogoPath }),
     insertShared: async (v) => {
       const id = `s-${++counter}`;
-      world.shared.set(id, { id, kind: v.kind, signedAt: null, employeeName: v.employeeName, data: v.data, logoPath: v.logoPath, createdBy: v.createdBy });
+      world.shared.set(id, { id, kind: v.kind, signedAt: null, employeeName: v.employeeName, data: v.data, logoPath: v.logoPath, createdBy: v.createdBy, createdAt: world.now, linkRenewedAt: null });
       return { id, token: `token-${id}` };
     },
     findShared: async (id) => world.shared.get(id) ?? null,
@@ -62,9 +68,15 @@ function setup() {
       world.shared.set(id, { ...row, employeeName: v.employeeName, data: v.data, logoPath: v.logoPath });
       return true;
     },
+    renewShared: async (id, at) => {
+      const row = world.shared.get(id);
+      if (!row || row.signedAt) return false;
+      world.shared.set(id, { ...row, linkRenewedAt: at });
+      return true;
+    },
     deleteShared: async (id) => world.shared.delete(id),
   };
-  return { world, commands: createDocumentCommands({ ports }) };
+  return { world, commands: createDocumentCommands({ ports, now: () => world.clock }) };
 }
 
 const liquidation = (patch: Partial<LiquidacionInput> = {}): LiquidacionInput => ({
@@ -108,8 +120,13 @@ describe("saveGeneratedDocument", () => {
     const { commands, world } = setup();
     await commands.saveGeneratedDocument({ templateId: "t-plain", employeeId: "e1", content: "Texto final" });
     expect(world.generated).toEqual([
-      { templateId: "t-plain", templateName: "Contrato de trabajo", employeeId: "e1", employeeName: "LUIS PINEDA", companyName: "Transportes El Imperio SAS", content: "Texto final" },
+      { templateId: "t-plain", templateName: "Contrato de trabajo", employeeId: "e1", employeeName: "LUIS PINEDA", companyName: "Transportes El Imperio SAS", content: "Texto final", kind: null, data: null },
     ]);
+  });
+  it("keeps the snapshot that rebuilds the PDF", async () => {
+    const { commands, world } = setup();
+    await commands.saveGeneratedDocument({ templateId: "t-liq", employeeId: "e1", content: "Texto", kind: "liquidacion", data: { input: { nombre: "A" }, logoRef: "islero" } });
+    expect(world.generated[0]).toMatchObject({ kind: "liquidacion", data: { input: { nombre: "A" }, logoRef: "islero" } });
   });
   it("refuses a template or an employee that does not exist", async () => {
     const { commands } = setup();
@@ -208,5 +225,55 @@ describe("deleteSharedDocument", () => {
     await commands.deleteSharedDocument(id);
     expect(world.shared.has(id)).toBe(false);
     await expect(commands.deleteSharedDocument(id)).rejects.toThrow("El documento compartido ya no existe.");
+  });
+});
+
+describe("renewSharedDocument", () => {
+  const input = { fecha: "", nombre: "A", cedula: "1", cargo: "", proceso: "", empresaId: null, entregados: ["dotacion:overol"] };
+
+  it("renews an expired unsigned link for another hour, keeping its token", async () => {
+    const { commands, world } = setup();
+    const { id, token } = await commands.shareDocument("u", { employeeId: "e1", kind: "dotacion", input });
+    world.clock = new Date("2026-01-01T12:00:00Z");
+    await commands.renewSharedDocument(id);
+    expect(world.shared.get(id)?.linkRenewedAt).toEqual(new Date("2026-01-01T12:00:00Z"));
+    expect(token).toBe(`token-${id}`);
+  });
+
+  it("refuses a link that still works", async () => {
+    const { commands } = setup();
+    const { id } = await commands.shareDocument("u", { employeeId: "e1", kind: "dotacion", input });
+    await expect(commands.renewSharedDocument(id)).rejects.toThrow("El link todavía está vigente.");
+  });
+
+  it("refuses a link renewed less than an hour ago", async () => {
+    const { commands, world } = setup();
+    const { id } = await commands.shareDocument("u", { employeeId: "e1", kind: "dotacion", input });
+    world.clock = new Date("2026-01-01T12:00:00Z");
+    await commands.renewSharedDocument(id);
+    world.clock = new Date("2026-01-01T12:30:00Z");
+    await expect(commands.renewSharedDocument(id)).rejects.toThrow("El link todavía está vigente.");
+  });
+
+  it("refuses a signed link and one that is gone", async () => {
+    const { commands, world } = setup();
+    const { id } = await commands.shareDocument("u", { employeeId: "e1", kind: "dotacion", input });
+    world.clock = new Date("2026-01-01T12:00:00Z");
+    world.shared.set(id, { ...world.shared.get(id)!, signedAt: new Date("2026-01-01T10:10:00Z") });
+    await expect(commands.renewSharedDocument(id)).rejects.toThrow("El documento ya está firmado; no necesita renovarse.");
+    await expect(commands.renewSharedDocument("nope")).rejects.toThrow("El documento compartido ya no existe.");
+  });
+
+  it("tells when the signature landed between the read and the write", async () => {
+    const { commands, world } = setup();
+    const { id } = await commands.shareDocument("u", { employeeId: "e1", kind: "dotacion", input });
+    world.clock = new Date("2026-01-01T12:00:00Z");
+    const row = world.shared.get(id)!;
+    // The read sees it unsigned, the write finds it signed.
+    const racing = createDocumentCommands({
+      ports: { findShared: async () => row, renewShared: async () => false } as unknown as DocumentPorts,
+      now: () => world.clock,
+    });
+    await expect(racing.renewSharedDocument(id)).rejects.toThrow("El documento ya está firmado; no necesita renovarse.");
   });
 });

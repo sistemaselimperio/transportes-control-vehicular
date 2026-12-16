@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { DocumentPorts } from "../application/document-commands";
 import { ISLERO_LOGO_KEY, logoExtension, parseStoredLogo } from "../domain/company";
@@ -17,10 +17,14 @@ export interface TemplateRow {
 
 export interface GeneratedDocumentRow {
   id: string;
+  templateId: string | null;
   templateName: string;
   employeeName: string;
   companyName: string | null;
   content: string;
+  kind: string | null;
+  data: Record<string, unknown> | null;
+  employeeCedula: string | null;
   createdAt: Date;
 }
 
@@ -33,6 +37,8 @@ export interface SharedListRow {
   signed: boolean;
   signedAt: Date | null;
   createdAt: Date;
+  /** Set when an expired link was renewed; the hour then counts from it. */
+  linkRenewedAt: Date | null;
 }
 
 /** The employees as the documents read them. Everyone, retired included: documents are also made for people who left. */
@@ -84,13 +90,20 @@ export async function loadGeneratedDocuments(): Promise<GeneratedDocumentRow[]> 
   return db
     .select({
       id: generatedDocuments.id,
-      templateName: generatedDocuments.templateName,
+      templateId: generatedDocuments.templateId,
+      // The template's current name (it may have been renamed since); the saved copy once the template is gone.
+      templateName: sql<string>`coalesce(${documentTemplates.name}, ${generatedDocuments.templateName})`,
       employeeName: generatedDocuments.employeeName,
       companyName: generatedDocuments.companyName,
       content: generatedDocuments.content,
+      kind: generatedDocuments.kind,
+      data: generatedDocuments.data,
+      employeeCedula: employees.cedula,
       createdAt: generatedDocuments.createdAt,
     })
     .from(generatedDocuments)
+    .leftJoin(employees, eq(employees.id, generatedDocuments.employeeId))
+    .leftJoin(documentTemplates, eq(documentTemplates.id, generatedDocuments.templateId))
     .orderBy(desc(generatedDocuments.createdAt));
 }
 
@@ -105,6 +118,7 @@ export async function loadSharedDocuments(): Promise<SharedListRow[]> {
       data: sharedLiquidations.data,
       signedAt: sharedLiquidations.signedAt,
       createdAt: sharedLiquidations.createdAt,
+      linkRenewedAt: sharedLiquidations.linkRenewedAt,
     })
     .from(sharedLiquidations)
     .orderBy(desc(sharedLiquidations.createdAt));
@@ -168,6 +182,8 @@ export const documentRepository: DocumentPorts = {
         data: sharedLiquidations.data,
         logoPath: sharedLiquidations.logoPath,
         createdBy: sharedLiquidations.createdBy,
+        createdAt: sharedLiquidations.createdAt,
+        linkRenewedAt: sharedLiquidations.linkRenewedAt,
       })
       .from(sharedLiquidations)
       .where(eq(sharedLiquidations.id, id))
@@ -179,6 +195,15 @@ export const documentRepository: DocumentPorts = {
     const rows = await db
       .update(sharedLiquidations)
       .set(values)
+      .where(and(eq(sharedLiquidations.id, id), isNull(sharedLiquidations.signedAt)))
+      .returning({ id: sharedLiquidations.id });
+    return rows.length > 0;
+  },
+  async renewShared(id, at) {
+    // Only while unsigned: a link signed in the meantime needs no new hour.
+    const rows = await db
+      .update(sharedLiquidations)
+      .set({ linkRenewedAt: at })
       .where(and(eq(sharedLiquidations.id, id), isNull(sharedLiquidations.signedAt)))
       .returning({ id: sharedLiquidations.id });
     return rows.length > 0;
