@@ -105,11 +105,6 @@ export async function loadPayrollOverrides(employeeId: string): Promise<PayrollO
   return (await db.select().from(payrollPeriods).where(eq(payrollPeriods.employeeId, employeeId)).orderBy(asc(payrollPeriods.periodKey))).map(toOverride);
 }
 
-/** The base-day adjustments of every employee for one quincena. */
-export async function loadPayrollOverridesOfPeriod(periodKey: string): Promise<PayrollOverrideRecord[]> {
-  return (await db.select().from(payrollPeriods).where(eq(payrollPeriods.periodKey, periodKey))).map(toOverride);
-}
-
 /** The storage path of an incapacity certificate, for the download route. */
 export async function findCertificatePath(incapacityId: string): Promise<string | null> {
   const [row] = await db.select({ path: incapacities.certificatePath }).from(incapacities).where(eq(incapacities.id, incapacityId)).limit(1);
