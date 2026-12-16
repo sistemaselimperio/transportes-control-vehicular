@@ -56,6 +56,7 @@ describe("buildSigningView", () => {
       data: { input: { a: 1 } },
       firma: null,
       signed: false,
+      signedAt: null,
       logoUrl: "data:image/png;base64,AAAA",
     });
   });
@@ -64,6 +65,7 @@ describe("buildSigningView", () => {
     const view = buildSigningView({ ...base, kind: "dotacion", data: { input: {} }, signedAt: new Date("2026-01-01"), firma: PNG }, null);
     expect(view?.signed).toBe(true);
     expect(view?.firma).toBe(PNG);
+    expect(view?.signedAt).toBe("2026-01-01T00:00:00.000Z");
   });
 
   it("fills the defaults of a liquidation shared before some fields existed", () => {

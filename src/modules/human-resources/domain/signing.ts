@@ -60,6 +60,8 @@ export interface SigningView {
   data: unknown;
   firma: string | null;
   signed: boolean;
+  /** ISO instant of the signature; null while unsigned. */
+  signedAt: string | null;
   /** The logo as a data URL (null when the document has none); the HR logo routes stay private. */
   logoUrl: string | null;
 }
@@ -69,5 +71,5 @@ export function buildSigningView(row: SigningRow, logoUrl: string | null): Signi
   if (!(SIGNABLE_KINDS as readonly string[]).includes(row.kind)) return null;
   // Links shared before some liquidation fields existed get their defaults, as the editor does.
   const data = row.kind === "liquidacion" ? { input: liquidationInputFromShared(row.data), calc: row.data.calc } : row.data;
-  return { kind: row.kind, employeeName: row.employeeName, data, firma: row.firma, signed: row.signedAt !== null, logoUrl };
+  return { kind: row.kind, employeeName: row.employeeName, data, firma: row.firma, signed: row.signedAt !== null, signedAt: row.signedAt === null ? null : new Date(row.signedAt).toISOString(), logoUrl };
 }
