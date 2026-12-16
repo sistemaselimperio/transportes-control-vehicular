@@ -187,3 +187,15 @@ describe("docBlocks", () => {
     expect(tableColumnWeights([["a", "b"], ["c", "d", "e", "f"]])).toEqual([0.8, 1.2, 0.8, 1.2]);
   });
 });
+
+describe("draftTemplate", () => {
+  it("shows the template with a blank in place of every employee or company variable", async () => {
+    const { draftTemplate } = await import("./document-text");
+    expect(draftTemplate("Señor(a) {NOMBRE}, cédula { CEDULA }.\n\n\n\n\nAtentamente")).toBe("Señor(a) ________, cédula ________.\n\n\nAtentamente");
+  });
+
+  it("is empty for a blank body", async () => {
+    const { draftTemplate } = await import("./document-text");
+    expect(draftTemplate("   ")).toBe("");
+  });
+});

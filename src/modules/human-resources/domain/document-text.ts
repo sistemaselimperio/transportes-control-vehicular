@@ -160,6 +160,14 @@ export function fillTemplate(body: string, employee: DocumentEmployee, company: 
     .trim();
 }
 
+/** The template as a draft, before an employee is chosen: every `{VARIABLE}` becomes a blank line to fill. */
+export function draftTemplate(body: string): string {
+  return body
+    .replace(/\{\s*([A-ZÑÁÉÍÓÚ_]+)\s*\}/g, "________")
+    .replace(/\n{4,}/g, "\n\n\n")
+    .trim();
+}
+
 /* ------------------------------------------------------ tables in the text */
 
 export type DocBlock = { type: "text"; text: string } | { type: "table"; rows: string[][] };

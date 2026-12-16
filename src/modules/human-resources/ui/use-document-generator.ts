@@ -3,10 +3,12 @@
 import { useMemo, useState } from "react";
 import { saveGeneratedDocumentAction, shareDocumentAction } from "../application/document-actions";
 import type { TemplateView } from "../application/document-queries";
-import { fillTemplate, renderDocument } from "../domain/document-text";
+import { pickableEmployees, pickableTemplates } from "../domain/document-lists";
+import { draftTemplate, fillTemplate, renderDocument } from "../domain/document-text";
 import type { DocumentCompany, DocumentEmployee } from "../domain/document-types";
+import { defaultLogoRef } from "../domain/history-snapshot";
 import { AUTENTIC_URL, signingPath } from "../domain/shared-document";
-import { downloadDocumentPdf } from "./document-pdf";
+import { downloadDocumentPdf, type PdfOutput } from "./document-pdf";
 import { specialDocFor } from "./special-docs";
 
 interface Options {
@@ -17,8 +19,10 @@ interface Options {
   /** Success message of the screen. */
   flash: (message: string) => void;
   onError: (message: string) => void;
-  /** After a PDF was generated and saved to the history. */
+  /** After a PDF was generated (downloaded or sent to print) and saved to the history. */
   onGenerated: () => void;
+  /** After a signing link was created, so the screen can make room for the link. */
+  onShared: () => void;
 }
 
 export interface ShareLink {
@@ -27,11 +31,10 @@ export interface ShareLink {
   label: string;
 }
 
-/** The state and the actions of the "Generar PDF" tab: pick a base document and an employee, fill, preview, download, share. */
-export function useDocumentGenerator({ employees, companies, isleroLogoUrl, templates, flash, onError, onGenerated }: Options) {
+/** The state and the actions of the generator panel: pick a base document and an employee (in any order), fill, preview, download, print, share. */
+export function useDocumentGenerator({ employees, companies, isleroLogoUrl, templates, flash, onError, onGenerated, onShared }: Options) {
   const [templateId, setTemplateId] = useState("");
   const [employeeId, setEmployeeId] = useState("");
-  const [search, setSearch] = useState("");
   /* Temporary extra text: used only in the current PDF, never saved in the template. */
   const [extra, setExtra] = useState("");
   /* Where it goes: "start", "end", or n = after line n. */
@@ -60,20 +63,18 @@ export function useDocumentGenerator({ employees, companies, isleroLogoUrl, temp
   const defaultLogo = isIslero ? (isleroLogoUrl ?? company?.logoPath ?? null) : (company?.logoPath ?? null);
   const logo = active?.spec.logoPath ? active.spec.logoPath(input, { companies, isleroLogoPath: isleroLogoUrl }) : defaultLogo;
 
-  const templateCompanyId = template?.companyId ?? null;
-  const visibleEmployees = useMemo(() => {
-    const term = search.trim().toLowerCase();
-    return employees
-      .filter((e) => !templateCompanyId || e.companyId === templateCompanyId)
-      .filter((e) => !term || e.fullName.toLowerCase().includes(term) || e.cedula.toLowerCase().includes(term))
-      .slice(0, 60);
-  }, [employees, search, templateCompanyId]);
+  /* The pickers narrow each other: a template of one company only serves its employees, and an employee only sees the templates of everyone or of their company. */
+  const searchEmployees = (term: string) => pickableEmployees(employees, template, term);
+  const searchTemplates = (term: string) => pickableTemplates(templates, employee, term);
 
   const baseText = useMemo(() => {
     if (!employee || !template) return "";
     if (template.body.trim()) return fillTemplate(template.body, employee, company);
     return renderDocument(template.category, { employee, company, extra: "" });
   }, [employee, template, company]);
+
+  /* Before an employee is chosen, a text template shows as a draft with blanks, so "Usar" shows the document at once. */
+  const draft = useMemo(() => (template && !employee && !ui ? draftTemplate(template.body) : ""), [template, employee, ui]);
 
   const lines = useMemo(
     () =>
@@ -106,8 +107,25 @@ export function useDocumentGenerator({ employees, companies, isleroLogoUrl, temp
   const use = (t: TemplateView) => {
     setTemplateId(t.id);
     setEmployeeId("");
-    setSearch("");
     resetExtra();
+  };
+
+  const pickTemplate = (t: TemplateView | null) => {
+    setTemplateId(t?.id ?? "");
+    resetExtra();
+    if (t?.companyId && employee && employee.companyId !== t.companyId) {
+      setEmployeeId("");
+      flash("Se quitó el empleado: no es de la empresa de ese documento.");
+    }
+  };
+
+  const pickEmployee = (e: DocumentEmployee | null) => {
+    setEmployeeId(e?.id ?? "");
+    if (e && template?.companyId && e.companyId !== template.companyId) {
+      setTemplateId("");
+      resetExtra();
+      flash("Se quitó el documento: no es de la empresa de ese empleado.");
+    }
   };
 
   /** The template was deleted: forget it if it was the chosen one. */
@@ -132,30 +150,37 @@ export function useDocumentGenerator({ employees, companies, isleroLogoUrl, temp
     return !error;
   };
 
-  const downloadPdf = () =>
-    active ? active.downloadPdf(input, logo) : downloadDocumentPdf({ title: `${template!.name} — ${employee!.fullName}`, text, logoUrl: logo });
+  const downloadPdf = (output: PdfOutput) =>
+    active ? active.downloadPdf(input, logo, output) : downloadDocumentPdf({ title: `${template!.name} — ${employee!.fullName}`, text, logoUrl: logo, output });
 
   /* The history is informational: a failure to save it never blocks the PDF. */
   const saveHistory = async () => {
     if (!template || !employee) return;
     try {
-      await saveGeneratedDocumentAction({ templateId: template.id, employeeId: employee.id, content: active ? active.spec.toText(input) : text });
+      /* What rebuilds the PDF later: the input of a special document and the logo it was drawn with. */
+      await saveGeneratedDocumentAction({
+        templateId: template.id,
+        employeeId: employee.id,
+        content: active ? active.spec.toText(input) : text,
+        kind: active ? active.spec.key : null,
+        data: { ...(active ? { input } : {}), logoRef: defaultLogoRef({ isIslero, companyId: employee.companyId }) },
+      });
     } catch {
       /* ignored on purpose */
     }
   };
 
-  const generatePdf = async (): Promise<boolean> => {
+  const generatePdf = async (output: PdfOutput = "download"): Promise<boolean> => {
     if (!guard()) return false;
     if (!validateSpecial()) return false;
     try {
-      await downloadPdf();
+      await downloadPdf(output);
     } catch {
       onError("No se pudo generar el PDF.");
       return false;
     }
     await saveHistory();
-    flash(`PDF generado: ${template!.name} — ${employee!.fullName}.`);
+    flash(output === "print" ? `Enviado a imprimir: ${template!.name} — ${employee!.fullName}.` : `PDF generado: ${template!.name} — ${employee!.fullName}.`);
     onGenerated();
     return true;
   };
@@ -177,6 +202,7 @@ export function useDocumentGenerator({ employees, companies, isleroLogoUrl, temp
         return;
       }
       setShareLink({ url: `${window.location.origin}${signingPath(result.value.token)}`, name: employee.fullName, label: active.spec.label });
+      onShared();
     } catch {
       onError("No se pudo crear el link.");
     } finally {
@@ -187,9 +213,10 @@ export function useDocumentGenerator({ employees, companies, isleroLogoUrl, temp
   return {
     templateId,
     employeeId,
-    setEmployeeId,
-    search,
-    setSearch,
+    pickTemplate,
+    pickEmployee,
+    searchEmployees,
+    searchTemplates,
     extra,
     setExtra,
     extraPos,
@@ -203,9 +230,9 @@ export function useDocumentGenerator({ employees, companies, isleroLogoUrl, temp
     input,
     setInput,
     logo,
-    visibleEmployees,
     lines,
     text,
+    draft,
     sharing,
     shareLink,
     closeShareLink: () => setShareLink(null),

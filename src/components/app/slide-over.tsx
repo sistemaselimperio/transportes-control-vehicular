@@ -26,8 +26,8 @@ export function SlideOver({
   title: string;
   description?: string;
   side?: "right" | "left";
-  /** Wider work panel (36rem from `md`) for long, two-column forms; "xl" (54rem) for tables. */
-  wide?: boolean | "xl";
+  /** Wider work panel (36rem from `md`) for long, two-column forms; "xl" (54rem) for tables; "2xl" (76rem) for a form beside its preview. */
+  wide?: boolean | "xl" | "2xl";
   bodyClassName?: string;
   children: ReactNode;
 }) {
@@ -43,6 +43,7 @@ export function SlideOver({
               : "inset-y-0 left-0 w-[17.5rem] max-w-[85vw] translate-x-0 border-r data-ending-style:-translate-x-full data-starting-style:-translate-x-full",
             side === "right" && wide === true && "md:w-[36rem]",
             side === "right" && wide === "xl" && "md:w-[min(54rem,100vw)]",
+            side === "right" && wide === "2xl" && "md:w-[min(76rem,100vw)]",
           )}
         >
           <header className="flex items-start justify-between gap-3 border-b px-5 py-4">
