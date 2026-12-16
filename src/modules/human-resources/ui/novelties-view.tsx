@@ -2,7 +2,7 @@
 
 import { CalendarClock, FileBadge, Paperclip, Plane, Plus, Stethoscope, UserMinus, UserPlus } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { FlashMessage, useFlashMessage } from "@/components/app/flash-message";
+import { toast } from "sonner";
 import { PageHeader } from "@/components/app/page-header";
 import { SlideOver } from "@/components/app/slide-over";
 import { TabBar } from "@/components/app/tab-bar";
@@ -29,6 +29,8 @@ import { NOVELTY_CHIP, NoveltyList, type NoveltyColumn, type NoveltyListRow } fr
 import { NoveltyRowActions, type NoveltyContext } from "./novelty-row-actions";
 import { StatusPill, incapacityTone, licenseTone, vacationTone } from "./novelty-table";
 import { TerminationForm } from "./termination-form";
+
+const flash = (message: string) => void toast.success(message);
 
 type TabKey = "incapacidades" | "permisos" | "vacaciones" | "licencias" | "ingresos" | "retiros";
 type Creating = "incapacity" | "leave" | "vacation" | "license" | "hire" | "termination" | null;
@@ -86,7 +88,6 @@ export function NoveltiesView({ overview }: { overview: NoveltiesOverview }) {
   const { filters, today, companies, employees, holidayDates } = overview;
   const [tab, setTab] = useState<TabKey>("incapacidades");
   const [creating, setCreating] = useState<Creating>(null);
-  const { message, flash } = useFlashMessage();
 
   const employeeName = new Map(employees.map((e) => [e.id, e.fullName]));
   const companyName = new Map(companies.map((c) => [c.id, c.name]));
@@ -226,8 +227,6 @@ export function NoveltiesView({ overview }: { overview: NoveltiesOverview }) {
       <div role="tabpanel" id="novelties-panel" aria-labelledby={`novelties-tab-${tab}`}>
         <NoveltyList caption={TAB_LABELS[tab]} columns={COLUMNS[tab]} rows={ROWS[tab]} empty={EMPTY[tab]} />
       </div>
-
-      <FlashMessage message={message} />
 
       <SlideOver open={creating !== null} onOpenChange={(open) => !open && close()} wide={creating === "hire"} title={creating ? CREATE_TITLES[creating] : ""} description={creating === "hire" ? "Los campos con * son obligatorios." : undefined}>
         {creating === "incapacity" && <IncapacityForm employees={employees} holidayDates={holidayDates} onDone={done} onCancel={close} />}

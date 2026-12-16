@@ -2,7 +2,7 @@
 
 import { Plus, RefreshCw } from "lucide-react";
 import { useMemo, useState, useTransition } from "react";
-import { FlashMessage, useFlashMessage } from "@/components/app/flash-message";
+import { toast } from "sonner";
 import { SlideOver } from "@/components/app/slide-over";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,6 +23,8 @@ import { HolidaySyncNotice } from "./holiday-sync-notice";
 import { IncapacityForm, LeaveForm, LicenseForm, VacationForm } from "./novelty-forms";
 import { NoveltyRowActions, type NoveltyContext } from "./novelty-row-actions";
 import { NoveltyTable, RecordList, RecordRow, StatusPill, incapacityTone, licenseTone, vacationTone } from "./novelty-table";
+
+const flash = (message: string) => void toast.success(message);
 
 /** The tabs of the employee file that show novelties. */
 export type NoveltyTab = Extract<EmployeeTab, "quincenas" | "incapacidades" | "permisos" | "vacaciones" | "licencias">;
@@ -82,9 +84,7 @@ function InlineNumber({ label, initial, placeholder, onSave, className }: { labe
  */
 export function EmployeeNovelties({ view, tab }: { view: EmployeeNoveltiesView; tab: NoveltyTab }) {
   const [creating, setCreating] = useState<Creating>(null);
-  const [recalcError, setRecalcError] = useState<string | null>(null);
   const [recalculating, startRecalc] = useTransition();
-  const { message, flash } = useFlashMessage();
   const { employeeId, today, vacationSummary: vacations } = view;
 
   const context: NoveltyContext = { holidayDates: view.holidayDates, leaveBalance: view.leaveVacationBalance, vacationAvailable: vacations.available };
@@ -102,11 +102,10 @@ export function EmployeeNovelties({ view, tab }: { view: EmployeeNoveltiesView; 
   const licenses = useMemo(() => sortNewestFirst(view.licenses, (r) => r.startDate), [view.licenses]);
 
   function recalc() {
-    setRecalcError(null);
     startRecalc(async () => {
       const result = await recalcEntitlementAction(employeeId);
       if (result.ok) flash(result.message);
-      else setRecalcError(result.error);
+      else toast.error(result.error);
     });
   }
 
@@ -309,11 +308,6 @@ export function EmployeeNovelties({ view, tab }: { view: EmployeeNoveltiesView; 
               {addButton("vacation", "Agregar período de vacaciones")}
             </div>
           </div>
-          {recalcError && (
-            <p role="alert" className="text-sm text-destructive">
-              {recalcError}
-            </p>
-          )}
 
           <RecordList caption="Períodos de vacaciones" isEmpty={vacationPeriods.length === 0} empty="Sin períodos de vacaciones registrados.">
             {vacationPeriods.map((v) => {
@@ -356,8 +350,6 @@ export function EmployeeNovelties({ view, tab }: { view: EmployeeNoveltiesView; 
           </RecordList>
         </>
       )}
-
-      <FlashMessage message={message} />
 
       <SlideOver open={creating !== null} onOpenChange={(open) => !open && setCreating(null)} title={creating ? CREATE_TITLES[creating] : ""}>
         {creating === "incapacity" && <IncapacityForm employeeId={employeeId} holidayDates={view.holidayDates} onDone={done} onCancel={() => setCreating(null)} />}

@@ -3,7 +3,7 @@
 import { ArrowLeft, DoorOpen, FileDown, Pencil } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
-import { FlashMessage, useFlashMessage } from "@/components/app/flash-message";
+import { toast } from "sonner";
 import { SantaHat } from "@/components/app/christmas-decor";
 import { SlideOver } from "@/components/app/slide-over";
 import { TabBar } from "@/components/app/tab-bar";
@@ -21,6 +21,8 @@ import { EmployeeForm } from "./employee-form";
 import { EmployeeNovelties } from "./employee-novelties";
 import { RecordList, RecordRow, StatusPill } from "./novelty-table";
 import { TerminationForm } from "./termination-form";
+
+const flash = (message: string) => void toast.success(message);
 
 function Datum({ label, value, wide }: { label: string; value: string | null | undefined; wide?: boolean }) {
   return (
@@ -82,7 +84,6 @@ export function EmployeeDetail({
   const [tab, setTab] = useState<EmployeeTab>(initialTab);
   const [editing, setEditing] = useState(false);
   const [retiring, setRetiring] = useState(false);
-  const { message, flash } = useFlashMessage();
   const company = companies.find((c) => c.id === e.companyId)?.name ?? null;
   const renewal = contractRenewalStatus(e);
   const alerts = contractAlerts(e, today);
@@ -242,8 +243,6 @@ export function EmployeeDetail({
           </RecordList>
         )}
       </div>
-
-      <FlashMessage message={message} />
 
       <SlideOver open={editing} onOpenChange={setEditing} wide title="Editar empleado" description={e.fullName}>
         <EmployeeForm

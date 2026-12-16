@@ -4,7 +4,7 @@ import { Download, Plus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { FlashMessage, useFlashMessage } from "@/components/app/flash-message";
+import { toast } from "sonner";
 import { PageHeader } from "@/components/app/page-header";
 import { SlideOver } from "@/components/app/slide-over";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -17,6 +17,8 @@ import { contractSummary, employeeFiltersQuery, type EmployeeFilters, type Emplo
 import { AlertBadge, EmployeeStatusBadge } from "./employee-badges";
 import { EmployeeFilterBar } from "./employee-filter-bar";
 import { EmployeeForm } from "./employee-form";
+
+const flash = (message: string) => void toast.success(message);
 
 /** Columns that give way on narrower screens, so a desktop never needs the sideways scroll. */
 const COLUMN_HIDE: Record<string, string> = { Cédula: "max-[1365px]:hidden", Ingreso: "max-[1399px]:hidden", Estado: "max-[1535px]:hidden" };
@@ -32,7 +34,6 @@ const CHIP = "inline-flex items-center rounded-md bg-muted px-1.5 py-1 text-[11p
 export function EmployeesView({ rows, companies, filters, today }: { rows: readonly EmployeeListRow[]; companies: readonly CompanyOption[]; filters: EmployeeFilters; today: string }) {
   const router = useRouter();
   const [creating, setCreating] = useState(false);
-  const { message, flash } = useFlashMessage();
   /** With Activos or Retirados every row has the same status, so the column would only repeat it. */
   const companyName = new Map(companies.map((c) => [c.id, c.name]));
 
@@ -137,8 +138,6 @@ export function EmployeesView({ rows, companies, filters, today }: { rows: reado
           </div>
         </>
       )}
-
-      <FlashMessage message={message} />
 
       <SlideOver open={creating} onOpenChange={setCreating} wide title="Nuevo empleado" description="Los campos con * son obligatorios.">
         <EmployeeForm

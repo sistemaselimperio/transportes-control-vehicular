@@ -1,12 +1,14 @@
 "use client";
 
-import { FlashMessage, useFlashMessage } from "@/components/app/flash-message";
+import { toast } from "sonner";
 import { PageHeader } from "@/components/app/page-header";
 import type { SettingsView as SettingsData } from "../application/settings-queries";
 import { CONTRACT_ALERT_DAYS, EXIT_ALERT_DAYS } from "../domain/contract";
 import { MAX_VACATION_LEAVE_DAYS, VACATION_MIN_RESERVE } from "../domain/novelty";
 import { CompaniesPanel } from "./companies-panel";
 import { HolidaysPanel } from "./holidays-panel";
+
+const flash = (message: string) => void toast.success(message);
 
 /** The automatic rules of the section, as the legacy settings page listed them (read only: they live in the code). */
 const RULES = [
@@ -20,7 +22,6 @@ const RULES = [
 
 /** Configuración: companies with their logos, the islero logo, the holidays and the automatic rules. */
 export function SettingsView({ view }: { view: SettingsData }) {
-  const { message, flash } = useFlashMessage();
 
   return (
     <section className="space-y-6">
@@ -57,7 +58,6 @@ export function SettingsView({ view }: { view: SettingsData }) {
         </div>
       </section>
 
-      <FlashMessage message={message} />
     </section>
   );
 }
