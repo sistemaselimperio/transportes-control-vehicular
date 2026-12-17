@@ -47,6 +47,7 @@ export function ActionForm({
   destructive = false,
   onDone,
   onCancel,
+  onFormChange,
   children,
 }: {
   action: (fd: FormData) => Promise<ActionResult>;
@@ -56,6 +57,8 @@ export function ActionForm({
   destructive?: boolean;
   onDone: (message: string) => void;
   onCancel: () => void;
+  /** Called after any field changes, e.g. to keep a draft of the typed values. */
+  onFormChange?: (form: HTMLFormElement) => void;
   children: ReactNode;
 }) {
   const [error, setError] = useState<string | null>(null);
@@ -65,6 +68,7 @@ export function ActionForm({
     <form
       data-slot="action-form"
       className="flex min-h-0 flex-1 flex-col"
+      onChange={(e) => onFormChange?.(e.currentTarget)}
       onSubmit={(e) => {
         e.preventDefault();
         const fd = new FormData(e.currentTarget);
