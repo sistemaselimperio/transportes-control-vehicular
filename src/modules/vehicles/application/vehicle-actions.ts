@@ -9,7 +9,7 @@ import type { ZodType } from "zod";
 import { ZodError } from "zod";
 import { expireAfterAction } from "@/lib/cache-invalidation";
 import { ForbiddenError } from "@/lib/permissions";
-import { requireCapacityEditor, requireDriverAssigner, requireVehicleDeleter, requireVehicleEditor, requireVehicleTransferer } from "@/lib/session";
+import { requireCapacityEditor, requireDocumentRenewer, requireDriverAssigner, requireVehicleDeleter, requireVehicleEditor, requireVehicleTransferer } from "@/lib/session";
 import { todayInBogota } from "@/modules/shared/domain/dates";
 import { RuleError } from "../domain/vehicle-rules";
 import { vehicleCommandRepository } from "../infrastructure/vehicle-command-repository";
@@ -43,7 +43,7 @@ function parse<T>(schema: ZodType<T>, data: unknown): T {
 
 const formValues = (fd: FormData) => Object.fromEntries(fd.entries());
 
-/** `guard` decides who may run the command; every vehicle write needs a vehicle editor except the driver change and deletion. */
+/** `guard` decides who may run the command; every vehicle write needs a vehicle editor except the driver, capacity, documents and tax changes and deletion. */
 async function run(fn: () => Promise<CommandResult>, guard: () => Promise<unknown> = requireVehicleEditor): Promise<ActionResult> {
   try {
     await guard();
@@ -97,14 +97,14 @@ export async function renewDocumentAction(plate: string, fd: FormData): Promise<
       expiresOn: v.expiresOn,
       notApplicable: v.notApplicable,
     });
-  });
+  }, requireDocumentRenewer);
 }
 
 export async function updateTaxAction(plate: string, fd: FormData): Promise<ActionResult> {
   return run(async () => {
     const v = parse(updateTaxSchema, formValues(fd));
     return commands.updateTax(parse(plateSchema, plate), { kind: v.kind, year: v.year });
-  });
+  }, requireDocumentRenewer);
 }
 
 export async function registerOilChangeAction(plate: string, fd: FormData): Promise<ActionResult> {

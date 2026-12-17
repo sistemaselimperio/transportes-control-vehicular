@@ -4,6 +4,7 @@ import {
   canDeleteVehicles,
   canDeliverOrders,
   canEditVehicleCapacity,
+  canRenewVehicleDocuments,
   canEditVehicles,
   canManageVehicleFiles,
   canTransferVehicles,
@@ -215,6 +216,23 @@ describe("canEditVehicleCapacity", () => {
 
   it.each<Role>(["dispatcher", "loader"])("denies %s", (role) => {
     expect(canEditVehicleCapacity(role)).toBe(false);
+  });
+});
+
+describe("canRenewVehicleDocuments", () => {
+  it("lets staff register documents and the vehicle tax even though it only reads the fleet", () => {
+    expect(canRenewVehicleDocuments("staff")).toBe(true);
+    expect(canEditVehicles("staff")).toBe(false);
+  });
+
+  it("lets everyone who edits vehicles register them too", () => {
+    for (const role of ROLES) {
+      if (canEditVehicles(role)) expect(canRenewVehicleDocuments(role)).toBe(true);
+    }
+  });
+
+  it.each<Role>(["dispatcher", "loader", "hr"])("denies %s", (role) => {
+    expect(canRenewVehicleDocuments(role)).toBe(false);
   });
 });
 
