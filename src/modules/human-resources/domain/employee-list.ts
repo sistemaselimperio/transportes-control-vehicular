@@ -10,6 +10,7 @@ export interface EmployeeListRow {
   companyId: string | null;
   position: string | null;
   hireDate: IsoDate | null;
+  contractStartDate: IsoDate | null;
   contractType: string;
   contractEndDate: IsoDate | null;
   exitDate: IsoDate | null;

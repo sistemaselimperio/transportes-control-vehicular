@@ -8,6 +8,7 @@ const row = (patch: Partial<EmployeeListRow>): EmployeeListRow => ({
   companyId: "c1",
   position: "Operaria",
   hireDate: "2025-01-01",
+  contractStartDate: null,
   contractType: "indefinido",
   contractEndDate: null,
   exitDate: null,

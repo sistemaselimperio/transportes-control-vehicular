@@ -191,6 +191,7 @@ export function EmployeeDetail({
                 <Datum label="Municipio" value={e.municipality} />
                 <Datum label="Horario" value={e.workSchedule} />
                 <Datum label="Fecha de ingreso" value={date(e.hireDate)} />
+                <Datum label="Inicio de contrato" value={date(e.contractStartDate)} />
                 <Datum label="Tipo de contrato" value={CONTRACT_TYPE_LABELS[e.contractType] ?? e.contractType} />
                 <Datum label="Fin de contrato" value={isFixedTerm(e) ? date(e.contractEndDate) : "Sin fecha límite"} />
                 <Datum label="Estado del contrato" value={renewal ? contractRenewalLabel(renewal) : null} />

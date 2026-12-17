@@ -49,6 +49,8 @@ export const employees = recursosHumanos.table(
     contractEndDate: date("contract_end_date", { mode: "string" }),
     contractNote: text("contract_note"),
     hireDate: date("hire_date", { mode: "string" }),
+    // Informational only (e.g. a renewed contract): no calculation reads it.
+    contractStartDate: date("contract_start_date", { mode: "string" }),
     exitDate: date("exit_date", { mode: "string" }),
     /** "activo" or "retirado". */
     status: text().notNull().default("activo"),

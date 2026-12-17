@@ -11,6 +11,7 @@ export interface ExportRow {
   companyId: string | null;
   position: string | null;
   hireDate: string | null;
+  contractStartDate: string | null;
   contractType: string;
   contractEndDate: string | null;
   exitDate: string | null;
@@ -36,13 +37,14 @@ export function selectionSheet(rows: readonly ExportRow[], companies: Companies)
       blocks: [
         {
           title: "EMPLEADOS (SELECCIÓN ACTUAL)",
-          header: ["Cédula", "Nombre", "Empresa", "Cargo", "Ingreso", "Tipo de contrato", "Fin contrato", "Estado"],
+          header: ["Cédula", "Nombre", "Empresa", "Cargo", "Ingreso", "Inicio de contrato", "Tipo de contrato", "Fin contrato", "Estado"],
           rows: rows.map((e) => [
             e.cedula,
             e.fullName,
             companyOf(e, companies),
             e.position ?? "",
             fmtDate(e.hireDate),
+            fmtDate(e.contractStartDate),
             CONTRACT_TYPE_LABELS[contractTypeOf(e)] ?? "",
             fixedTerm(e) ? fmtDate(e.contractEndDate) : "—",
             status(e.status),
@@ -88,6 +90,7 @@ export function employeeSheet({ employee: e, year, quincenas, vacationRows }: Em
           ["Fecha examen médico", e.medicalExamDate ? fmtDate(e.medicalExamDate) : ""],
           ["Cargo", e.position ?? ""],
           ["Ingreso", fmtDate(e.hireDate)],
+          ["Inicio de contrato", fmtDate(e.contractStartDate)],
           ["Tipo de contrato", CONTRACT_TYPE_LABELS[contractTypeOf(e)] ?? ""],
           ["Fin contrato", fixedTerm(e) ? fmtDate(e.contractEndDate) : "—"],
           ["Estado", status(e.status)],

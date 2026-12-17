@@ -39,6 +39,7 @@ const employee = (patch: Partial<EmployeeValues> = {}): EmployeeValues => ({
   municipality: null,
   workSchedule: null,
   hireDate: "2026-01-01",
+  contractStartDate: null,
   contractType: "indefinido",
   contractEndDate: null,
   contractNote: null,

@@ -10,6 +10,7 @@ const row = (patch: Partial<ExportRow> = {}): ExportRow => ({
   companyId: "c1",
   position: "Operaria",
   hireDate: "2025-03-01",
+  contractStartDate: "2026-03-01",
   contractType: "fijo",
   contractEndDate: "2026-09-01",
   exitDate: null,
@@ -24,16 +25,16 @@ describe("selectionSheet", () => {
   it("writes the current selection with the contract type", () => {
     const [sheet] = selectionSheet([row(), row({ contractType: "indefinido", contractEndDate: null })], companies);
     expect(sheet.blocks[0].title).toBe("EMPLEADOS (SELECCIÓN ACTUAL)");
-    expect(sheet.blocks[0].header).toEqual(["Cédula", "Nombre", "Empresa", "Cargo", "Ingreso", "Tipo de contrato", "Fin contrato", "Estado"]);
+    expect(sheet.blocks[0].header).toEqual(["Cédula", "Nombre", "Empresa", "Cargo", "Ingreso", "Inicio de contrato", "Tipo de contrato", "Fin contrato", "Estado"]);
     expect(sheet.blocks[0].rows).toEqual([
-      ["123", "Ana Pérez", "Imperio", "Operaria", "01/mar/2025", "Término fijo", "01/sep/2026", "Activo"],
-      ["123", "Ana Pérez", "Imperio", "Operaria", "01/mar/2025", "Indefinido", "—", "Activo"],
+      ["123", "Ana Pérez", "Imperio", "Operaria", "01/mar/2025", "01/mar/2026", "Término fijo", "01/sep/2026", "Activo"],
+      ["123", "Ana Pérez", "Imperio", "Operaria", "01/mar/2025", "01/mar/2026", "Indefinido", "—", "Activo"],
     ]);
   });
 
   it("infers the contract type from the end date when the type is empty", () => {
     const [sheet] = selectionSheet([row({ contractType: "" })], companies);
-    expect(sheet.blocks[0].rows[0][5]).toBe("Término fijo");
+    expect(sheet.blocks[0].rows[0][6]).toBe("Término fijo");
   });
 });
 
@@ -72,6 +73,7 @@ const employee: EmployeeRecord = {
   municipality: null,
   workSchedule: null,
   hireDate: "2025-03-01",
+  contractStartDate: "2026-03-01",
   contractType: "fijo",
   contractEndDate: "2026-09-01",
   contractNote: null,
@@ -103,6 +105,7 @@ describe("employeeSheet", () => {
     expect(rows["Cuenta de nómina"]).toBe("000111");
     expect(rows["Exámenes médicos"]).toBe("Sí");
     expect(rows["Fecha examen médico"]).toBe("20/feb/2025");
+    expect(rows["Inicio de contrato"]).toBe("01/mar/2026");
     expect(rows["Tipo de contrato"]).toBe("Término fijo");
     expect(rows["Fin contrato"]).toBe("01/sep/2026");
     expect(rows["Estado"]).toBe("Activo");

@@ -119,10 +119,13 @@ export function EmployeeForm({
           <TextInput name="workLocation" label="Lugar de trabajo" defaultValue={employee?.workLocation} />
           <TextInput name="municipality" label="Municipio" defaultValue={employee?.municipality} placeholder="Chiquinquirá, Boyacá" />
         </Pair>
+        <TextInput name="workSchedule" label="Horario" defaultValue={employee?.workSchedule} placeholder="6:00am - 4:00pm" />
         <Pair>
-          <TextInput name="workSchedule" label="Horario" defaultValue={employee?.workSchedule} placeholder="6:00am - 4:00pm" />
           <Field label="Fecha de ingreso" htmlFor="hireDate" required>
             <Input id="hireDate" name="hireDate" type="date" defaultValue={employee?.hireDate ?? ""} required className="h-10 md:h-9" />
+          </Field>
+          <Field label="Inicio de contrato" htmlFor="contractStartDate" hint="Fecha del contrato vigente; puede ser distinta a la de ingreso.">
+            <Input id="contractStartDate" name="contractStartDate" type="date" defaultValue={employee?.contractStartDate ?? ""} className="h-10 md:h-9" />
           </Field>
         </Pair>
         <Pair>

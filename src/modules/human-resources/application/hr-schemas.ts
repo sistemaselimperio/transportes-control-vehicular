@@ -82,6 +82,7 @@ export const employeeSchema = z
     municipality: textField,
     workSchedule: textField.refine((v) => v === null || SCHEDULE.test(v), "El horario debe tener el formato 6:00am - 4:00pm."),
     hireDate: dateField("La fecha de ingreso"),
+    contractStartDate: optionalDate("El inicio de contrato"),
     contractType: z.enum(CONTRACT_TYPES, "Elige el tipo de contrato."),
     contractEndDate: optionalDate("El fin de contrato"),
     contractNote: limitedText(300, "La nota de contrato puede tener hasta 300 caracteres."),

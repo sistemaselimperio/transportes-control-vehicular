@@ -74,6 +74,7 @@ export interface EmployeeValues {
   municipality: string | null;
   workSchedule: string | null;
   hireDate: IsoDate;
+  contractStartDate: IsoDate | null;
   contractType: ContractType;
   contractEndDate: IsoDate | null;
   contractNote: string | null;
@@ -118,6 +119,7 @@ export interface EmployeeRecord {
   municipality: string | null;
   workSchedule: string | null;
   hireDate: IsoDate | null;
+  contractStartDate: IsoDate | null;
   contractType: string;
   contractEndDate: IsoDate | null;
   contractNote: string | null;

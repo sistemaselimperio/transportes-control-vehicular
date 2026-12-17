@@ -1,0 +1,1 @@
+ALTER TABLE "recursos_humanos"."employees" ADD COLUMN "contract_start_date" date;

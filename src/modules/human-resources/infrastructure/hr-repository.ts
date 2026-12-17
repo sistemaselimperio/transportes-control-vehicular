@@ -23,6 +23,7 @@ export async function loadEmployeeList(): Promise<EmployeeListRow[]> {
       companyId: employees.companyId,
       position: employees.position,
       hireDate: employees.hireDate,
+      contractStartDate: employees.contractStartDate,
       contractType: employees.contractType,
       contractEndDate: employees.contractEndDate,
       exitDate: employees.exitDate,

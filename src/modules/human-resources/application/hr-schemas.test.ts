@@ -100,6 +100,17 @@ describe("employeeSchema", () => {
     expect(message({ contractType: "otro" })).toBe("Elige el tipo de contrato.");
   });
 
+  it("keeps the contract start date optional and informational", () => {
+    const blank = parse();
+    expect(blank.success && blank.data.contractStartDate).toBeNull();
+    const empty = parse({ contractStartDate: "" });
+    expect(empty.success && empty.data.contractStartDate).toBeNull();
+    const given = parse({ contractStartDate: "2026-02-01" });
+    expect(given.success && given.data.contractStartDate).toBe("2026-02-01");
+    expect(message({ contractStartDate: "2026-13-45" })).toBe("El inicio de contrato: ingresa una fecha válida.");
+    expect(message({ contractStartDate: "mañana" })).toBe("El inicio de contrato: ingresa una fecha válida.");
+  });
+
   it("checks the work schedule format when given", () => {
     expect(parse({ workSchedule: "6:00am - 4:00pm" }).success).toBe(true);
     expect(message({ workSchedule: "todo el día" })).toBe("El horario debe tener el formato 6:00am - 4:00pm.");
