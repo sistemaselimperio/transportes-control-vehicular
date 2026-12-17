@@ -310,30 +310,34 @@ export const turnRepository: TurnPorts = {
     return row ?? null;
   },
 
-  async insertDay(input) {
-    const [row] = await db.insert(turnDays).values(input).returning(dayColumns);
-    return row;
-  },
-
   async insertDayIfAbsent(input) {
     // The unique date makes a concurrent insert of the same day a no-op: the loser gets no row back.
     const [row] = await db.insert(turnDays).values(input).onConflictDoNothing({ target: turnDays.date }).returning(dayColumns);
     return row ?? null;
   },
 
-  async updateDayWindows(id, windows) {
-    await db
-      .update(turnDays)
-      .set({
-        opensAt: windows.opensAt,
-        closesAt: windows.closesAt,
-        earlyOpensAt: windows.earlyOpensAt,
-        earlyClosesAt: windows.earlyClosesAt,
-        dayWindowEnabled: windows.dayWindowEnabled,
-        updatedAt: new Date(),
-      })
-      .where(eq(turnDays.id, id));
+  async saveDays(rows, createdBy) {
+    await db.transaction(async (tx) => {
+      for (const { id, date, windows } of rows) {
+        if (id === null) {
+          await tx.insert(turnDays).values({ date, ...windows, createdBy });
+        } else {
+          await tx
+            .update(turnDays)
+            .set({
+              opensAt: windows.opensAt,
+              closesAt: windows.closesAt,
+              earlyOpensAt: windows.earlyOpensAt,
+              earlyClosesAt: windows.earlyClosesAt,
+              dayWindowEnabled: windows.dayWindowEnabled,
+              updatedAt: new Date(),
+            })
+            .where(eq(turnDays.id, id));
+        }
+      }
+    });
   },
+
 
   async findVehicle(id) {
     const [row] = await db

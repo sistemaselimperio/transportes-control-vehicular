@@ -98,12 +98,15 @@ export function creationOrigin(actor: TurnActor, day: JornadaWindows, date: IsoD
   return openWindowOrigin(day, now);
 }
 
-/** "Cerrar ahora": the jornada with the window that is open now closing at `now`; null when none is open. */
-export function closeOpenWindowNow(w: JornadaWindows, now: Date): JornadaWindows | null {
-  const origin = openWindowOrigin(w, now);
-  if (origin === "anticipada") return { ...w, earlyClosesAt: now };
-  if (origin === "del_dia") return { ...w, closesAt: now };
-  return null;
+/** "Dejar de recibir pedidos ahora", early side: the jornada with its early window closing at `now`; null when that window is not open. */
+export function closeEarlyWindowNow(w: JornadaWindows, now: Date): JornadaWindows | null {
+  return windowStatus(earlyWindowOf(w), now) === "open" ? { ...w, earlyClosesAt: now } : null;
+}
+
+/** The same, for the same-day window: null when it is not open or switched off. */
+export function closeDayWindowNow(w: JornadaWindows, now: Date): JornadaWindows | null {
+  const window = dayWindowOf(w);
+  return window && windowStatus(window, now) === "open" ? { ...w, closesAt: now } : null;
 }
 
 interface Authored {
@@ -141,7 +144,7 @@ export function canViewTurnFile(actor: TurnActor, turn: { createdBy: string | nu
 
 /** The message of a bad window, or null when it is fine. */
 export function validateWindow(opensAt: Date, closesAt: Date): string | null {
-  if (Number.isNaN(opensAt.getTime()) || Number.isNaN(closesAt.getTime())) return "Las horas de la jornada no son válidas.";
+  if (Number.isNaN(opensAt.getTime()) || Number.isNaN(closesAt.getTime())) return "Las horas del horario no son válidas.";
   if (opensAt >= closesAt) return "La hora de apertura debe ser anterior a la de cierre.";
   return null;
 }

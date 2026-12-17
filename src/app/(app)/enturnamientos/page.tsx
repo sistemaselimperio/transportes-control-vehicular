@@ -15,6 +15,6 @@ export default async function Page({
   const today = await currentDay();
   const range = resolveTurnRange(params, today);
   const now = new Date();
-  const { board, turns, vehicles, addresses, requiresClientLocation, requiresCompanyPoint, canManagePoints, clients, points, defaultHours, enturnOptions, defaultEnturnDayId, tomorrow } = await getTurnPage(range, today, now);
-  return <TurnsView range={range} today={today} now={now} board={board} turns={turns} vehicles={vehicles} addresses={addresses} requiresClientLocation={requiresClientLocation} requiresCompanyPoint={requiresCompanyPoint} canManagePoints={canManagePoints} clients={clients} points={points} defaultHours={defaultHours} enturnOptions={enturnOptions} defaultEnturnDayId={defaultEnturnDayId} tomorrow={tomorrow} />;
+  const { board, turns, vehicles, addresses, requiresClientLocation, requiresCompanyPoint, canManagePoints, clients, points, defaultHours, reception, enturnOptions, defaultEnturnDayId, tomorrow } = await getTurnPage(range, today, now);
+  return <TurnsView range={range} today={today} now={now} board={board} turns={turns} vehicles={vehicles} addresses={addresses} requiresClientLocation={requiresClientLocation} requiresCompanyPoint={requiresCompanyPoint} canManagePoints={canManagePoints} clients={clients} points={points} defaultHours={defaultHours} reception={reception} enturnOptions={enturnOptions} defaultEnturnDayId={defaultEnturnDayId} tomorrow={tomorrow} />;
 }

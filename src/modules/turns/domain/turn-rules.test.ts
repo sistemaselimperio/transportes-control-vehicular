@@ -7,7 +7,8 @@ import {
   canEditTurn,
   canManageTurns,
   canViewTurnFile,
-  closeOpenWindowNow,
+  closeDayWindowNow,
+  closeEarlyWindowNow,
   creationOrigin,
   jornadaStatus,
   openWindowOrigin,
@@ -201,12 +202,22 @@ describe("creationOrigin", () => {
   });
 });
 
-describe("closeOpenWindowNow", () => {
-  it("closes the early window when it is the open one", () => {
-    expect(closeOpenWindowNow(day, EARLY_OPEN)).toEqual({ ...day, earlyClosesAt: EARLY_OPEN });
+describe("closeEarlyWindowNow", () => {
+  it("closes the early window when it is open", () => {
+    expect(closeEarlyWindowNow(day, EARLY_OPEN)).toEqual({ ...day, earlyClosesAt: EARLY_OPEN });
   });
-  it("closes the same-day window when it is the open one", () => {
-    expect(closeOpenWindowNow(day, INSIDE)).toEqual({ ...day, closesAt: INSIDE });
+  it("is null when the early window is not open (the same-day one is not its business)", () => {
+    expect(closeEarlyWindowNow(day, INSIDE)).toBeNull();
+    expect(closeEarlyWindowNow(day, BETWEEN)).toBeNull();
   });
-  it("is null when nothing is open", () => expect(closeOpenWindowNow(day, BETWEEN)).toBeNull());
+});
+
+describe("closeDayWindowNow", () => {
+  it("closes the same-day window when it is open", () => {
+    expect(closeDayWindowNow(day, INSIDE)).toEqual({ ...day, closesAt: INSIDE });
+  });
+  it("is null when it is not open, or switched off", () => {
+    expect(closeDayWindowNow(day, BETWEEN)).toBeNull();
+    expect(closeDayWindowNow({ ...day, dayWindowEnabled: false }, INSIDE)).toBeNull();
+  });
 });

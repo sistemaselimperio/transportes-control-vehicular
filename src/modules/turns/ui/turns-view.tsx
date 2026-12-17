@@ -4,12 +4,11 @@ import { CalendarX, MapPinned } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { PageHeader } from "@/components/app/page-header";
-import { formatShortDate } from "@/modules/shared/domain/dates";
 import type { SuggestionVehicle } from "../domain/assignment-suggestions";
 import type { CompanyPointRow } from "../domain/company-point";
 import type { EnturnOption } from "../domain/enturn-options";
 import type { JornadaHours } from "../domain/jornada-hours";
-import type { TurnBoard, TurnView } from "../domain/turn-board";
+import type { TurnBoard, TurnDayRow, TurnView } from "../domain/turn-board";
 import { isMultiDay, rangeHref, type TurnRange } from "../domain/turn-range";
 import { AdminTurnBoard } from "./admin-turn-board";
 import { EnturnDialog } from "./enturn-dialog";
@@ -44,6 +43,7 @@ export function TurnsView({
   clients,
   points,
   defaultHours,
+  reception,
   enturnOptions,
   defaultEnturnDayId,
   tomorrow,
@@ -68,6 +68,8 @@ export function TurnsView({
   /** The company points for the stop pickers; empty for whoever never needs them. */
   points: readonly CompanyPointRow[];
   defaultHours: JornadaHours;
+  /** Today's jornada and the next working day's: what the admin bar shows and edits, whatever date the range shows. */
+  reception: { todayDay: TurnDayRow | null; nextDay: TurnDayRow | null };
   /** The jornadas the user may enturn on right now, the next one first. */
   enturnOptions: readonly EnturnOption[];
   defaultEnturnDayId: number | null;
@@ -94,10 +96,7 @@ export function TurnsView({
     setMaxWeight("");
   }
   const noJornada = !multiDay && !day;
-  // The controls act on the chosen day, or on today for a range of several days.
-  const controlDate = multiDay ? today : range.from;
-  const dayLabel = controlDate === today ? "Hoy" : formatShortDate(controlDate);
-  const enturn = { board, now, today, options: enturnOptions, defaultDayId: defaultEnturnDayId, addresses, requireLocation: requiresClientLocation, requirePoint: requiresCompanyPoint, clients, points };
+  const enturn = { reception, now, today, options: enturnOptions, defaultDayId: defaultEnturnDayId, addresses, requireLocation: requiresClientLocation, requirePoint: requiresCompanyPoint, clients, points };
   // The strip is for looking ahead: it is not shown while the range already includes that day.
   const showTomorrow = tomorrow !== null && !(range.from <= tomorrow.date && tomorrow.date <= range.to);
 
@@ -105,7 +104,7 @@ export function TurnsView({
     <div className="space-y-5">
       <PageHeader
         title="Enturnamientos"
-        description="Solicitudes: un vehículo con una o varias paradas (remisión, lugar y peso). Se puede solicitar solo mientras la jornada está abierta; Leidy asigna el vehículo y registra la salida y la llegada."
+        description="Solicitudes: un vehículo con una o varias paradas (remisión, lugar y peso). Se puede solicitar solo mientras se reciben pedidos; Leidy asigna el vehículo y registra la salida y la llegada."
         actions={
           canManagePoints ? (
             <Link href="/enturnamientos/puntos" className="inline-flex h-11 items-center gap-1.5 rounded-lg border bg-card px-4 text-sm font-medium outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 md:h-9">
@@ -117,10 +116,10 @@ export function TurnsView({
       />
 
       {canManage ? (
-        <JornadaBar range={range} today={today} board={board} now={now} defaultHours={defaultHours} action={<EnturnDialog {...enturn} />} />
+        <JornadaBar range={range} today={today} now={now} todayDay={reception.todayDay} nextDay={reception.nextDay} defaultHours={defaultHours} action={<EnturnDialog {...enturn} />} />
       ) : (
         <div className="space-y-4">
-          <EnturnDialog {...enturn} large dayLabel={dayLabel} />
+          <EnturnDialog {...enturn} large showStatus />
           <RangePicker range={range} today={today} />
         </div>
       )}
@@ -149,8 +148,8 @@ export function TurnsView({
       {noJornada ? (
         <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed p-8 text-center">
           <CalendarX className="size-6 text-muted-foreground" aria-hidden />
-          <p className="font-medium">No hay jornada para esta fecha</p>
-          <p className="text-sm text-muted-foreground">{canManage ? "Crea la jornada para recibir solicitudes." : "Cuando se defina el horario podrás hacer solicitudes."}</p>
+          <p className="font-medium">No hay horario de pedidos para esta fecha</p>
+          <p className="text-sm text-muted-foreground">{canManage ? "Defina el horario para recibir solicitudes." : "Cuando se defina el horario podrás hacer solicitudes."}</p>
         </div>
       ) : turns.length > 0 && shown.length === 0 ? (
         <TurnEmpty

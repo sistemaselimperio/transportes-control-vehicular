@@ -1,7 +1,6 @@
 import { CalendarX, CircleCheck, Clock, Lock } from "lucide-react";
 import { cn } from "@/lib/utils";
-import type { JornadaWindows } from "../domain/turn-rules";
-import { jornadaSummary, type JornadaTone } from "./turn-view-model";
+import type { JornadaTone } from "./turn-view-model";
 
 const TONES: Record<JornadaTone, { Icon: typeof Clock; icon: string; title: string }> = {
   open: { Icon: CircleCheck, icon: "bg-ok text-ok-foreground", title: "text-ok-foreground" },
@@ -11,22 +10,17 @@ const TONES: Record<JornadaTone, { Icon: typeof Clock; icon: string; title: stri
 };
 
 /**
- * The state of a jornada: a tinted icon, the state in its color ("Abierta") and, under it, the day and one
- * line per window ("Anticipada abierta hasta 17:00", "Del día: desactivada"). The text carries the meaning;
- * color and icon only reinforce it.
+ * The state of the requests: a tinted icon, the state in its color ("Recibiendo pedidos") and, under it, the day
+ * and one line per window ("Para mañana: hasta las 5:00 p. m."). The text carries the meaning; color and icon only
+ * reinforce it.
  */
 export function JornadaStatus({
-  day,
-  now,
-  dayLabel,
+  summary: { tone, title, detail, lines },
   className,
 }: {
-  day: JornadaWindows | null;
-  now: Date;
-  dayLabel: string;
+  summary: { tone: JornadaTone; title: string; detail: string; lines: readonly string[] };
   className?: string;
 }) {
-  const { tone, title, detail, lines } = jornadaSummary(day, now, dayLabel);
   const { Icon, icon, title: titleColor } = TONES[tone];
   return (
     <div className={cn("flex min-h-11 items-center gap-2.5 md:min-h-9", className)}>
@@ -35,7 +29,7 @@ export function JornadaStatus({
       </span>
       <div className="min-w-0 leading-tight">
         <p className={cn("text-sm font-semibold", titleColor)}>
-          <span className="sr-only">Jornada: </span>
+          <span className="sr-only">Pedidos: </span>
           {title}
         </p>
         <p className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">{detail}</p>

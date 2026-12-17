@@ -4,9 +4,10 @@ import { formatCapacityTons } from "@/modules/vehicles/domain/capacity";
 import type { VehicleOption } from "../domain/assignment-suggestions";
 import { STATUS_LABELS, TURN_STATUSES, type TurnStatus } from "../domain/turn-status";
 import { kgToTons, normalizeAddress, parseWeightKg } from "../domain/remission";
-import { dayWindowOf, earlyWindowOf, jornadaStatus, windowStatus, type JornadaWindows, type WindowOrigin, type WindowStatus } from "../domain/turn-rules";
+import { dayWindowOf, earlyWindowOf, windowStatus, type JornadaWindows, type WindowOrigin, type WindowStatus } from "../domain/turn-rules";
 import { activeStops, stopPlaceText, type StopRow } from "../domain/turn-stops";
 import { townIn } from "../domain/town";
+import { earlyWindowRunsToday, nextWorkingDay } from "../domain/turn-calendar";
 import { formatBogotaTime } from "../domain/turn-window";
 
 export type StatusTone = "warning" | "info" | "progress" | "success" | "danger" | "muted";
@@ -266,9 +267,9 @@ export function rangeLabel(range: { from: string; to: string }, today: string): 
 
 export type JornadaTone = WindowStatus | "none";
 
-/** "Anticipada" / "Del día": the window a request was made in. */
+/** "Día antes" / "Mismo día": the window a request was made in. */
 export function originLabel(origin: WindowOrigin): string {
-  return origin === "anticipada" ? "Anticipada" : "Del día";
+  return origin === "anticipada" ? "Día antes" : "Mismo día";
 }
 
 /** How many requests were made in each window. */
@@ -278,61 +279,115 @@ export function originCounts(turns: ReadonlyArray<{ origin: WindowOrigin }>): Re
   return counts;
 }
 
-/** "2 anticipadas / 1 del día". */
+/** "2 del día antes / 1 del mismo día". */
 export function originSummaryText(counts: Record<WindowOrigin, number>): string {
-  return `${counts.anticipada} ${counts.anticipada === 1 ? "anticipada" : "anticipadas"} / ${counts.del_dia} del día`;
+  return `${counts.anticipada} del día antes / ${counts.del_dia} del mismo día`;
 }
 
-/** "Lunes 14 dic": the weekday and short date of a jornada. */
+/** "Lunes 14 dic": the weekday and short date of a day. */
 function weekdayAndDate(iso: IsoDate): string {
   const [y, m, d] = iso.split("-").map(Number);
   const weekday = new Intl.DateTimeFormat("es-CO", { weekday: "long", timeZone: "UTC" }).format(new Date(Date.UTC(y, m - 1, d)));
   return `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)} ${formatShortDate(iso)}`;
 }
 
-/** The option of the "¿Para cuándo?" selector: "Mañana (anticipado)", "Hoy", or the weekday and date. */
-export function enturnOptionLabel(option: { date: IsoDate; kind: "next" | "today" | "other"; origin: WindowOrigin }, today: IsoDate): string {
-  if (option.kind === "today") return "Hoy";
-  const name = option.kind === "next" && daysBetween(today, option.date) === 1 ? "Mañana" : weekdayAndDate(option.date);
-  return option.origin === "anticipada" ? `${name} (anticipado)` : name;
+/** "jueves 17 dic": the same, with the weekday in lower case to sit inside a sentence. */
+export function weekdayAndDateLower(iso: IsoDate): string {
+  const text = weekdayAndDate(iso);
+  return `${text.charAt(0).toLowerCase()}${text.slice(1)}`;
 }
 
-/** The strip under the bar: how many anticipadas the next jornada already has. */
-export function tomorrowStripText(next: { date: IsoDate; count: number }, today: IsoDate): string {
-  const name = daysBetween(today, next.date) === 1 ? "Mañana" : weekdayAndDate(next.date);
-  if (next.count === 0) return `${name}: sin anticipadas`;
-  return `${name}: ${next.count} ${next.count === 1 ? "anticipada" : "anticipadas"}`;
+/** "17:00" -> "5:00 p. m."; "12:00" -> "12:00 p. m."; "00:30" -> "12:30 a. m.". */
+export function formatTime12h(time: string): string {
+  const [h, m] = time.split(":").map(Number);
+  const hour = h % 12 === 0 ? 12 : h % 12;
+  return `${hour}:${String(m).padStart(2, "0")} ${h < 12 ? "a. m." : "p. m."}`;
 }
 
-const WINDOW_NAMES = { early: "Anticipada", day: "Del día" } as const;
+/** What the next working day is called from `today`: "mañana", or "el lunes" when a Sunday sits between. */
+function nextDayName(today: IsoDate): string {
+  const next = nextWorkingDay(today);
+  return daysBetween(today, next) === 1 ? "mañana" : `el ${weekdayAndDateLower(next).split(" ")[0]}`;
+}
 
-/** One window of the jornada as a line of text ("Anticipada abierta hasta 17:00"). */
-function windowLine(name: string, window: { opensAt: Date; closesAt: Date } | null, now: Date): string {
-  if (window === null) return `${name}: desactivada`;
-  const status = windowStatus(window, now);
-  if (status === "open") return `${name} abierta hasta ${formatBogotaTime(window.closesAt)}`;
-  if (status === "pending") return `${name}: abre a las ${formatBogotaTime(window.opensAt)}`;
-  return `${name}: cerrada (${formatBogotaTime(window.opensAt)} – ${formatBogotaTime(window.closesAt)})`;
+/** "Para mañana (viernes 18 dic)" / "Para el lunes 21 dic": the block of the next working day's jornada. */
+export function nextBlockLabel(today: IsoDate): string {
+  const next = nextWorkingDay(today);
+  return daysBetween(today, next) === 1 ? `Para mañana (${weekdayAndDateLower(next)})` : `Para el ${weekdayAndDateLower(next)}`;
+}
+
+/** "Para hoy (jueves 17 dic)". */
+export function todayBlockLabel(today: IsoDate): string {
+  return `Para hoy (${weekdayAndDateLower(today)})`;
+}
+
+/** "Hoy, jueves 17 dic, se reciben pedidos:". */
+export function receptionTitle(today: IsoDate): string {
+  return `Hoy, ${weekdayAndDateLower(today)}, se reciben pedidos:`;
 }
 
 /**
- * The jornada status block: the overall state ("Abierta"), the day ("Hoy") and one line per window, the
- * anticipada one and the del día one. `dayLabel` is "Hoy", "Mañana" or a short date.
+ * The live "Resumen" of the schedule form, spoken from today: the hours the next working day can be asked for
+ * and, unless `day` is null (Sunday) or off, the hours for today itself.
  */
-export function jornadaSummary(
-  day: JornadaWindows | null,
-  now: Date,
-  dayLabel: string,
-): { tone: JornadaTone; title: string; detail: string; lines: string[] } {
-  if (!day) return { tone: "none", title: "Sin jornada", detail: `${dayLabel} · sin horario definido`, lines: [] };
-  const status = jornadaStatus(day, now);
-  const title = status === "open" ? "Abierta" : status === "pending" ? "Por abrir" : "Cerrada";
-  return {
-    tone: status,
-    title,
-    detail: dayLabel,
-    lines: [windowLine(WINDOW_NAMES.early, earlyWindowOf(day), now), windowLine(WINDOW_NAMES.day, dayWindowOf(day), now)],
-  };
+export function receptionSummaryText(input: {
+  today: IsoDate;
+  nextEarly: { opens: string; closes: string };
+  day: { enabled: boolean; opens: string; closes: string } | null;
+}): string {
+  const head = `Hoy de ${formatTime12h(input.nextEarly.opens)} a ${formatTime12h(input.nextEarly.closes)} pueden pedir carro para ${nextDayName(input.today)}`;
+  if (input.day === null) return `${head}.`;
+  if (!input.day.enabled) return `${head}. Para hoy mismo no se reciben pedidos.`;
+  return `${head}, y de ${formatTime12h(input.day.opens)} a ${formatTime12h(input.day.closes)} para hoy mismo.`;
+}
+
+/** The option of the "¿Para cuándo?" selector: "Para mañana", "Para hoy", "Para el lunes 21 dic", or the weekday and date. */
+export function enturnOptionLabel(option: { date: IsoDate; kind: "next" | "today" | "other"; origin: WindowOrigin }, today: IsoDate): string {
+  if (option.kind === "today") return "Para hoy";
+  if (option.kind === "next") return daysBetween(today, option.date) === 1 ? "Para mañana" : `Para el ${weekdayAndDateLower(option.date)}`;
+  return weekdayAndDate(option.date);
+}
+
+/** The strip under the bar: how many requests the next day already has from the day before. */
+export function tomorrowStripText(next: { date: IsoDate; count: number }, today: IsoDate): string {
+  const name = daysBetween(today, next.date) === 1 ? "Mañana" : weekdayAndDate(next.date);
+  if (next.count === 0) return `${name}: sin pedidos aún`;
+  return `${name}: ${next.count} ${next.count === 1 ? "pedido hecho" : "pedidos hechos"} el día antes`;
+}
+
+/** One window of the reception schedule as a line from today's side; null for a window that already passed. */
+function receptionLine(name: string, window: { opensAt: Date; closesAt: Date }, now: Date): string | null {
+  const status = windowStatus(window, now);
+  if (status === "open") return `${name}: hasta las ${formatTime12h(formatBogotaTime(window.closesAt))}`;
+  if (status === "pending") return `${name}: abre a las ${formatTime12h(formatBogotaTime(window.opensAt))}`;
+  return null;
+}
+
+/**
+ * The status block of the admin bar, spoken from today: what is received now. Only two windows run today: the
+ * early window of the next working day's jornada ("Para mañana") and today's same-day window ("Para hoy").
+ * A window that already passed shows no line; a same-day window that is switched off says so.
+ */
+export function receptionSummary(input: {
+  today: IsoDate;
+  todayDay: JornadaWindows | null;
+  nextDay: JornadaWindows | null;
+  now: Date;
+}): { tone: JornadaTone; title: string; detail: string; lines: string[] } {
+  const { todayDay, nextDay, now } = input;
+  if (!todayDay && !nextDay) return { tone: "none", title: "Sin horario", detail: "Hoy · sin horario de pedidos", lines: [] };
+  // Only a window that runs today counts: on a Sunday Monday's early window is Saturday's.
+  const nextWindow = nextDay && earlyWindowRunsToday(input.today) ? earlyWindowOf(nextDay) : null;
+  const dayWindow = todayDay ? dayWindowOf(todayDay) : null;
+  const statuses = [nextWindow, dayWindow].flatMap((w) => (w ? [windowStatus(w, now)] : []));
+  const tone: WindowStatus = statuses.includes("open") ? "open" : statuses.includes("pending") ? "pending" : "closed";
+  const title = tone === "open" ? "Recibiendo pedidos" : tone === "pending" ? "Aún no abre" : "No se reciben pedidos";
+  const nextName = `Para ${nextDayName(input.today)}`;
+  const lines = [
+    nextWindow ? receptionLine(nextName, nextWindow, now) : null,
+    todayDay ? (dayWindow ? receptionLine("Para hoy", dayWindow, now) : "Para hoy: no se reciben") : null,
+  ].filter((line): line is string => line !== null);
+  return { tone, title, detail: "Hoy", lines };
 }
 
 /** Tons typed in the weight filter ("4,5" or "4.5"); null when empty, not a number or negative. */

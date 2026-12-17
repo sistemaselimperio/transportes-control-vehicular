@@ -45,7 +45,7 @@ export function EnturnerTurnBoard({ turns, addresses, clients, points, showDate 
       </label>
 
       {visible.length === 0 ? (
-        <TurnEmpty title={onlyMine ? "No has hecho solicitudes" : "Aún no hay solicitudes"} hint={onlyMine ? "Apaga el filtro para ver todas." : showDate ? "No hay solicitudes en estas fechas." : "Cuando se cree una solicitud para esta jornada aparecerá aquí."} />
+        <TurnEmpty title={onlyMine ? "No has hecho solicitudes" : "Aún no hay solicitudes"} hint={onlyMine ? "Apaga el filtro para ver todas." : showDate ? "No hay solicitudes en estas fechas." : "Cuando se cree una solicitud para este día aparecerá aquí."} />
       ) : (
         <TurnTable
           turns={visible}

@@ -7,21 +7,21 @@ import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import type { CompanyPointRow } from "../domain/company-point";
 import type { EnturnOption } from "../domain/enturn-options";
-import type { TurnBoard } from "../domain/turn-board";
+import type { JornadaWindows } from "../domain/turn-rules";
 import { EnturnForm } from "./enturn-form";
 import type { CatalogClient } from "./stop-draft";
 import { TurnSheet } from "./turn-sheet";
 import { FIELD } from "./turn-styles";
-import { enturnOptionLabel } from "./turn-view-model";
+import { enturnOptionLabel, receptionSummary } from "./turn-view-model";
 import { JornadaStatus } from "./jornada-status";
 
 /**
  * The "Enturnar" button and the dialog with the new-request flow. The dialog starts with "¿Para cuándo?": the
- * jornadas the user may enturn on right now ("Mañana (anticipado)" first, then "Hoy"); the button is off when there
- * is none. With `dayLabel` the state of the jornada shows next to it (the enturner has no jornada bar).
+ * jornadas the user may enturn on right now ("Para mañana" first, then "Para hoy"); the button is off when there
+ * is none. With `showStatus` what is received today shows next to it (the enturner has no jornada bar).
  */
 export function EnturnDialog({
-  board,
+  reception,
   now,
   today,
   options,
@@ -32,9 +32,9 @@ export function EnturnDialog({
   clients,
   points,
   large = false,
-  dayLabel,
+  showStatus = false,
 }: {
-  board: TurnBoard;
+  reception: { todayDay: JornadaWindows | null; nextDay: JornadaWindows | null };
   now: Date;
   today: string;
   options: readonly EnturnOption[];
@@ -45,7 +45,7 @@ export function EnturnDialog({
   clients: readonly CatalogClient[];
   points: readonly CompanyPointRow[];
   large?: boolean;
-  dayLabel?: string;
+  showStatus?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [chosen, setChosen] = useState<number | null>(null);
@@ -58,7 +58,7 @@ export function EnturnDialog({
         <Plus aria-hidden />
         Enturnar
       </Button>
-      {dayLabel && <JornadaStatus day={board.day} now={now} dayLabel={dayLabel} />}
+      {showStatus && <JornadaStatus summary={receptionSummary({ today, ...reception, now })} />}
       <TurnSheet open={open} onOpenChange={setOpen} variant="dialog" title="Nueva solicitud" description="Agrega las paradas una a una: sube la remisión y revisa los datos.">
         {selected && (
           <div className="space-y-4">

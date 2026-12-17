@@ -1,6 +1,5 @@
 /** Zod schemas for what the turn actions receive from the browser. */
 import { z } from "zod";
-import { dateField } from "@/modules/vehicles/application/vehicle-action-schemas";
 import { MAX_DURATION_MINUTES } from "../domain/duration-estimate";
 import { isUuid } from "../domain/company-point";
 import { normalizeRemissionNumber, parseWeightKg } from "../domain/remission";
@@ -16,12 +15,6 @@ export const MIN_DURATION_MINUTES = 5;
 
 export const idSchema = z.number().int().positive();
 
-const timeField = (label: string) =>
-  z
-    .string()
-    .default("")
-    .refine(isTimeOfDay, `${label}: ingresa una hora válida.`);
-
 /** Optional "HH:mm": blank or missing means none (null); anything else must be a valid time. */
 const optionalTimeField = (label: string) =>
   z
@@ -32,23 +25,27 @@ const optionalTimeField = (label: string) =>
     .transform((v) => (v === "" ? null : v));
 
 /**
- * The wall-clock times (Bogotá) of both windows of a jornada: the anticipada one (previous working day) and the
- * del día one, which `dayWindowEnabled` ("true" / "false", true when not sent) switches on or off.
+ * The reception schedule form (Bogotá wall-clock): the hours the NEXT working day's early window runs today
+ * (`earlyOpensTime` / `earlyClosesTime`) and the hours of today's same-day window, which `dayWindowEnabled`
+ * ("true" / "false") switches on or off. A pair the form does not send (a window that is not today's) is null.
  */
-export const windowTimesSchema = z.object({
-  earlyOpensTime: timeField("La apertura anticipada"),
-  earlyClosesTime: timeField("El cierre anticipado"),
-  opensTime: timeField("La hora de apertura"),
-  closesTime: timeField("La hora de cierre"),
-  dayWindowEnabled: z
-    .enum(["true", "false"])
-    .default("true")
-    .transform((v) => v === "true"),
-});
-
-export const createDaySchema = windowTimesSchema.extend({
-  date: dateField("La fecha"),
-});
+export const receptionSchema = z
+  .object({
+    earlyOpensTime: optionalTimeField("Para mañana, la hora «Desde»"),
+    earlyClosesTime: optionalTimeField("Para mañana, la hora «Hasta»"),
+    opensTime: optionalTimeField("Para hoy, la hora «Desde»"),
+    closesTime: optionalTimeField("Para hoy, la hora «Hasta»"),
+    dayWindowEnabled: z.enum(["true", "false"]).optional(),
+  })
+  .refine((v) => (v.earlyOpensTime === null) === (v.earlyClosesTime === null), "Para mañana: ingresa las horas «Desde» y «Hasta».")
+  .refine((v) => v.dayWindowEnabled === undefined || (v.opensTime !== null && v.closesTime !== null), "Para hoy: ingresa las horas «Desde» y «Hasta».")
+  .transform((v) => ({
+    nextEarly: v.earlyOpensTime === null || v.earlyClosesTime === null ? null : { opensTime: v.earlyOpensTime, closesTime: v.earlyClosesTime },
+    day:
+      v.dayWindowEnabled === undefined || v.opensTime === null || v.closesTime === null
+        ? null
+        : { enabled: v.dayWindowEnabled === "true", opensTime: v.opensTime, closesTime: v.closesTime },
+  }));
 
 /** Optional text: blank or missing means none (null); too long is refused. */
 const optionalText = (label: string, max: number) =>
@@ -141,7 +138,7 @@ const stopEditSchema = z.object({
 
 /** A new request: the jornada, the hour and note, and its stops in order. */
 export const enturnSchema = z.object({
-  turnDayId: z.coerce.number().int().positive("La jornada no es válida."),
+  turnDayId: z.coerce.number().int().positive("El día no es válido."),
   ...requestFields,
   stops: z.array(stopSchema).min(1, "Agrega al menos una parada.").max(MAX_STOPS, `Una solicitud admite hasta ${MAX_STOPS} paradas.`),
 });

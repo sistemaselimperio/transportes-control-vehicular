@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, isSunday, nextWorkingDay, previousWorkingDay } from "./turn-calendar";
+import { addDays, earlyWindowRunsToday, isSunday, nextWorkingDay, previousWorkingDay } from "./turn-calendar";
 
 // 2026-12-11 is a Friday, 12-12 a Saturday, 12-13 a Sunday and 12-14 a Monday.
 describe("addDays", () => {
@@ -37,5 +37,16 @@ describe("previousWorkingDay", () => {
   });
   it("skips Sunday: Monday is preceded by Saturday", () => {
     expect(previousWorkingDay("2026-12-14")).toBe("2026-12-12");
+  });
+});
+
+describe("earlyWindowRunsToday", () => {
+  it("is true on every working day: the next jornada's early window is today", () => {
+    expect(earlyWindowRunsToday("2026-12-11")).toBe(true);
+    expect(earlyWindowRunsToday("2026-12-12")).toBe(true);
+    expect(earlyWindowRunsToday("2026-12-14")).toBe(true);
+  });
+  it("is false on a Sunday: Monday's early window falls on Saturday", () => {
+    expect(earlyWindowRunsToday("2026-12-13")).toBe(false);
   });
 });

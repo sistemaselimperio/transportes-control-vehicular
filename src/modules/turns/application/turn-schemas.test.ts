@@ -1,43 +1,41 @@
 import { describe, expect, it } from "vitest";
 import {
   assignSchema,
-  createDaySchema,
   enturnSchema,
   idSchema,
   notFulfilledSchema,
   updateTurnSchema,
   uploadRequestSchema,
-  windowTimesSchema,
+  receptionSchema,
 } from "./turn-schemas";
 
 const FILE = "turnos/2026/11/123e4567-e89b-42d3-a456-426614174000.pdf";
 
-describe("windowTimesSchema", () => {
-  const times = { earlyOpensTime: "07:00", earlyClosesTime: "17:00", opensTime: "06:00", closesTime: "18:30" };
+describe("receptionSchema", () => {
+  const form = { earlyOpensTime: "07:00", earlyClosesTime: "17:00", opensTime: "06:00", closesTime: "18:30" };
 
-  it("accepts HH:mm times of both windows and reads the switch of the same-day one", () => {
-    expect(windowTimesSchema.parse({ ...times, dayWindowEnabled: "true" })).toEqual({ ...times, dayWindowEnabled: true });
-    expect(windowTimesSchema.parse({ ...times, dayWindowEnabled: "false" })).toEqual({ ...times, dayWindowEnabled: false });
+  it("reads the next day's early hours and today's same-day window with its switch", () => {
+    expect(receptionSchema.parse({ ...form, dayWindowEnabled: "true" })).toEqual({
+      nextEarly: { opensTime: "07:00", closesTime: "17:00" },
+      day: { enabled: true, opensTime: "06:00", closesTime: "18:30" },
+    });
+    expect(receptionSchema.parse({ ...form, dayWindowEnabled: "false" }).day).toEqual({ enabled: false, opensTime: "06:00", closesTime: "18:30" });
   });
-  it("keeps the same-day window on when the switch is not sent", () => {
-    expect(windowTimesSchema.parse(times).dayWindowEnabled).toBe(true);
+  it("has no same-day window when the form does not send one", () => {
+    expect(receptionSchema.parse({ earlyOpensTime: "07:00", earlyClosesTime: "17:00" })).toEqual({ nextEarly: { opensTime: "07:00", closesTime: "17:00" }, day: null });
   });
-  it("rejects a malformed time in either window", () => {
-    expect(windowTimesSchema.safeParse({ ...times, opensTime: "6am" }).success).toBe(false);
-    expect(windowTimesSchema.safeParse({ ...times, closesTime: "" }).success).toBe(false);
-    expect(windowTimesSchema.safeParse({ ...times, earlyOpensTime: "25:00" }).success).toBe(false);
-    expect(windowTimesSchema.safeParse({ ...times, earlyClosesTime: "" }).success).toBe(false);
+  it("has neither window when the form sends nothing (Sunday)", () => {
+    expect(receptionSchema.parse({})).toEqual({ nextEarly: null, day: null });
+  });
+  it("rejects a malformed or missing time", () => {
+    expect(receptionSchema.safeParse({ ...form, dayWindowEnabled: "true", opensTime: "6am" }).success).toBe(false);
+    expect(receptionSchema.safeParse({ ...form, dayWindowEnabled: "true", closesTime: "" }).success).toBe(false);
+    expect(receptionSchema.safeParse({ ...form, earlyOpensTime: "25:00" }).success).toBe(false);
+    expect(receptionSchema.safeParse({ ...form, earlyClosesTime: "" }).success).toBe(false);
+    expect(receptionSchema.safeParse({ earlyOpensTime: "07:00" }).success).toBe(false);
   });
   it("rejects a switch that is neither true nor false", () => {
-    expect(windowTimesSchema.safeParse({ ...times, dayWindowEnabled: "maybe" }).success).toBe(false);
-  });
-});
-
-describe("createDaySchema", () => {
-  const times = { earlyOpensTime: "07:00", earlyClosesTime: "17:00", opensTime: "06:00", closesTime: "18:00" };
-  it("requires a valid date", () => {
-    expect(createDaySchema.safeParse({ date: "2026-13-40", ...times }).success).toBe(false);
-    expect(createDaySchema.parse({ date: "2026-11-27", ...times }).date).toBe("2026-11-27");
+    expect(receptionSchema.safeParse({ ...form, dayWindowEnabled: "maybe" }).success).toBe(false);
   });
 });
 

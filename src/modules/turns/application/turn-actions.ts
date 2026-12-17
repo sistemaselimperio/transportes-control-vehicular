@@ -12,7 +12,6 @@ import { ALLOWED_MIME, MAX_FILE_BYTES } from "@/modules/documents/domain/vehicle
 import { createSignedUploadUrl, supabaseFileStorage } from "@/modules/documents/infrastructure/supabase-file-storage";
 import { actionFailure } from "@/modules/shared/application/action-failure";
 import { todayInBogota } from "@/modules/shared/domain/dates";
-import { windowsFromHours } from "../domain/jornada-hours";
 import { isTurnFilePath, turnFilePath } from "../domain/turn-files";
 import { TurnError } from "../domain/turn-rules";
 import { isFileReferenced, turnRepository } from "../infrastructure/turn-repository";
@@ -21,20 +20,19 @@ import { successResult, type TurnActionResult } from "./turn-action-result";
 import { createTurnCommands } from "./turn-commands";
 import {
   assignSchema,
-  createDaySchema,
   enturnSchema,
   idSchema,
   notFulfilledSchema,
   pathListSchema,
+  receptionSchema,
   updateTurnSchema,
   uploadRequestSchema,
-  windowTimesSchema,
 } from "./turn-schemas";
 
 const commands = createTurnCommands(turnRepository);
 
 const UNIQUE = {
-  turn_days_date_uq: "Ya existe una jornada para esa fecha.",
+  turn_days_date_uq: "Ya hay un horario de pedidos para esa fecha.",
   turns_remission_active_uq: "Esa remisión ya tiene una solicitud activa.",
   turn_stops_remission_active_uq: "Esa remisión ya tiene una solicitud activa.",
   turn_stops_turn_position_uq: "La solicitud cambió mientras la editabas. Recarga la página.",
@@ -56,32 +54,22 @@ async function run(fn: (actor: ReturnType<typeof turnActorOf>) => Promise<Outcom
   }
 }
 
-/** Opens the jornada of a date with its two windows (admin). */
-export async function createDayAction(fd: FormData): Promise<TurnActionResult> {
+/**
+ * Saves what is received TODAY (admin): the next working day's early hours and today's same-day window, creating
+ * the rows that do not exist. Both rows are written in one transaction.
+ */
+export async function saveReceptionAction(fd: FormData): Promise<TurnActionResult> {
   return run(async (actor) => {
-    const { date, ...hours } = createDaySchema.parse(formValues(fd));
-    await commands.createDay(actor, { date, windows: windowsFromHours(date, hours) });
-    return "Jornada creada.";
-  });
-}
-
-/** Changes the windows of a jornada: extend, close early, reopen, or switch the same-day one on or off (admin). */
-export async function updateWindowAction(dayId: number, fd: FormData): Promise<TurnActionResult> {
-  return run(async (actor) => {
-    const id = idSchema.parse(dayId);
-    const hours = windowTimesSchema.parse(formValues(fd));
-    const day = await turnRepository.findDay(id);
-    if (!day) throw new TurnError("La jornada ya no existe. Recarga la página.");
-    await commands.updateWindows(actor, id, windowsFromHours(day.date, hours));
+    await commands.saveReception(actor, receptionSchema.parse(formValues(fd)));
     return "Horario actualizado.";
   });
 }
 
-/** Closes the window that is open right now (admin). */
-export async function closeWindowNowAction(dayId: number): Promise<TurnActionResult> {
+/** Stops receiving requests now (admin): closes whichever of today's same-day window and the next day's early window are open. */
+export async function closeReceptionNowAction(): Promise<TurnActionResult> {
   return run(async (actor) => {
-    await commands.closeWindowNow(actor, idSchema.parse(dayId));
-    return "Jornada cerrada.";
+    await commands.closeReceptionNow(actor);
+    return "Se dejó de recibir pedidos.";
   });
 }
 

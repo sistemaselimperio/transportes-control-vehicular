@@ -41,7 +41,7 @@ export function PlateOrDash({ turn }: { turn: TurnView }) {
   );
 }
 
-/** "Anticipada" / "Del día": the window the request was made in. */
+/** "Día antes" / "Mismo día": the window the request was made in. */
 export function OriginBadge({ origin }: { origin: TurnView["origin"] }) {
   return (
     <span className={origin === "anticipada" ? "inline-block rounded-full bg-brand-soft px-1.5 py-0.5 text-[0.7rem] leading-none font-semibold whitespace-nowrap text-foreground" : "inline-block rounded-full bg-muted px-1.5 py-0.5 text-[0.7rem] leading-none font-semibold whitespace-nowrap text-muted-foreground"}>

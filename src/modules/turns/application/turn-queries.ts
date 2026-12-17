@@ -47,6 +47,8 @@ export interface TurnPageData {
   points: CompanyPointRow[];
   /** The hours the create form starts from: the latest jornada's (or the defaults). */
   defaultHours: JornadaHours;
+  /** Today's jornada and the next working day's (what the admin bar shows and edits); null when it does not exist. */
+  reception: { todayDay: TurnDayRow | null; nextDay: TurnDayRow | null };
   /** The jornadas the user may enturn on right now ("¿Para cuándo?"), the next one first; empty when none is open for her. */
   enturnOptions: EnturnOption[];
   /** The option the selector starts on; null when there is none. */
@@ -119,6 +121,7 @@ export async function getTurnPage(range: TurnRange, today: IsoDate, now: Date): 
     points,
     clients,
     defaultHours: hoursOf(latest),
+    reception: { todayDay, nextDay },
     enturnOptions: options,
     defaultEnturnDayId: defaultDayId,
     tomorrow: nextDay ? { date: nextDay.date, dayId: nextDay.id, count: await countAnticipadas(nextDay.id) } : null,

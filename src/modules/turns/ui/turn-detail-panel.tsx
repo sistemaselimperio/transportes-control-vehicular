@@ -69,7 +69,7 @@ export function TurnDetailPanel({
     <div className="space-y-4">
       <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
         <Fact label="Estado"><TurnStatusBadge status={turn.status} /></Fact>
-        <Fact label="Ventana"><OriginBadge origin={turn.origin} /></Fact>
+        <Fact label="Pedido hecho"><OriginBadge origin={turn.origin} /></Fact>
         <Fact label="Peso total"><WeightText turn={turn} /></Fact>
         <Fact label="Carro">
           <PlateOrDash turn={turn} />

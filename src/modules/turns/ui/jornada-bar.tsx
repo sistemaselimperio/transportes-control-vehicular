@@ -3,53 +3,58 @@
 import { Clock } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { closeWindowNowAction } from "../application/turn-actions";
-import type { TurnBoard } from "../domain/turn-board";
-import { isMultiDay, type TurnRange } from "../domain/turn-range";
-import { hoursOf, type JornadaHours } from "../domain/jornada-hours";
+import { closeReceptionNowAction } from "../application/turn-actions";
+import type { JornadaHours } from "../domain/jornada-hours";
+import type { TurnRange } from "../domain/turn-range";
+import type { JornadaWindows } from "../domain/turn-rules";
+import { JornadaStatus } from "./jornada-status";
 import { RangePicker } from "./range-picker";
 import { TurnSheet } from "./turn-sheet";
 import { BTN } from "./turn-styles";
-import { formatShortDate } from "@/modules/shared/domain/dates";
-import { JornadaStatus } from "./jornada-status";
+import { receptionSummary } from "./turn-view-model";
 import { useTurnAction } from "./use-turn-action";
 import { WindowForm } from "./window-form";
 
 /**
- * Compact jornada bar of the admin: the date range, the state of the window and one button that opens the
- * hours dialog (edit hours and close now, or create the jornada when the date has none). The window is the
- * chosen day's, or today's when the range spans several days. `action` (the Enturnar button) sits at the end.
+ * Compact bar of the admin: the date range, what is received TODAY (the next working day's early window and
+ * today's same-day one, whatever date the range shows) and one button that opens the schedule dialog. `action`
+ * (the Enturnar button) sits at the end.
  */
 export function JornadaBar({
   range,
   today,
-  board,
   now,
+  todayDay,
+  nextDay,
   defaultHours,
   action,
 }: {
   range: TurnRange;
   today: string;
-  board: TurnBoard;
   now: Date;
+  /** Today's jornada; null when it does not exist (a Sunday, or none created yet). */
+  todayDay: (JornadaWindows & { id: number }) | null;
+  /** The next working day's jornada; null when it does not exist. */
+  nextDay: (JornadaWindows & { id: number }) | null;
   defaultHours: JornadaHours;
   action?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const closeNow = useTurnAction();
-  const { day, status } = board;
   const close = () => setOpen(false);
-  const multiDay = isMultiDay(range);
-  const date = multiDay ? today : range.from;
-  const dayLabel = date === today ? "Hoy" : formatShortDate(date);
+  const summary = receptionSummary({ today, todayDay, nextDay, now });
+  const defined = todayDay !== null || nextDay !== null;
+  const formKey = [todayDay, nextDay]
+    .map((d) => (d ? [d.opensAt, d.closesAt, d.earlyOpensAt, d.earlyClosesAt].map((t) => t.getTime()).join("-") + String(d.dayWindowEnabled) : "none"))
+    .join("|");
 
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-2xl border bg-card p-3">
       <RangePicker range={range} today={today} />
-      <JornadaStatus day={day} now={now} dayLabel={dayLabel} className="border-l pl-4" />
+      <JornadaStatus summary={summary} className="border-l pl-4" />
       <Button variant="outline" className={BTN} onClick={() => setOpen(true)}>
         <Clock aria-hidden />
-        {day ? "Horario" : "Crear jornada"}
+        {defined ? "Horario" : "Definir horario"}
       </Button>
       {action && <div className="ml-auto">{action}</div>}
 
@@ -57,19 +62,15 @@ export function JornadaBar({
         open={open}
         onOpenChange={setOpen}
         variant="dialog"
-        title={day ? (multiDay ? "Horario de la jornada de hoy" : "Horario de la jornada") : multiDay ? "Crear la jornada de hoy" : "Crear jornada"}
-        description={day ? "Cada jornada tiene una ventana anticipada (el día hábil anterior) y una del día; la del día se puede desactivar." : "Define el horario en el que las enturnadoras pueden hacer solicitudes."}
+        title={defined ? "Horario de pedidos de hoy" : "Definir horario de pedidos"}
+        description="Elija en qué horas las enturnadoras pueden pedir carro."
       >
         <div className="space-y-4">
-          {day ? (
-            <WindowForm key={[day.opensAt, day.closesAt, day.earlyOpensAt, day.earlyClosesAt].map((d) => d.getTime()).join("-") + String(day.dayWindowEnabled)} date={day.date} dayId={day.id} hours={hoursOf(day)} onCancel={close} />
-          ) : (
-            <WindowForm date={date} hours={defaultHours} onCancel={close} />
-          )}
-          {day && status === "open" && (
+          <WindowForm key={formKey} today={today} todayDay={todayDay} nextDay={nextDay} defaultHours={defaultHours} onCancel={close} />
+          {summary.tone === "open" && (
             <div className="border-t pt-4">
-              <Button variant="destructive" className={BTN} disabled={closeNow.pending} onClick={() => closeNow.run(() => closeWindowNowAction(day.id), close)}>
-                Cerrar ahora
+              <Button variant="destructive" className={BTN} disabled={closeNow.pending} onClick={() => closeNow.run(() => closeReceptionNowAction(), close)}>
+                Dejar de recibir pedidos ahora
               </Button>
             </div>
           )}

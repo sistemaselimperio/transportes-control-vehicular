@@ -13,7 +13,7 @@ import { isUuid } from "../domain/company-point";
 import { estimateDurationMinutes, type TripRecord } from "../domain/duration-estimate";
 import { hoursOf, windowsFromHours } from "../domain/jornada-hours";
 import { kgToTons, MAX_WEIGHT_KG, normalizeRemissionNumber } from "../domain/remission";
-import { isSunday, nextWorkingDay } from "../domain/turn-calendar";
+import { earlyWindowRunsToday, isSunday, nextWorkingDay } from "../domain/turn-calendar";
 import { isTurnFilePath } from "../domain/turn-files";
 import {
   assertVehicleAssignable,
@@ -22,7 +22,8 @@ import {
   canEditTurn,
   canManageTurns,
   canViewTurnFile,
-  closeOpenWindowNow,
+  closeDayWindowNow,
+  closeEarlyWindowNow,
   creationOrigin,
   earlyWindowOf,
   jornadaStatus,
@@ -168,10 +169,10 @@ export interface TurnPorts {
   findDay(id: number): Promise<TurnDayRecord | null>;
   /** The jornada with the latest date, if any: a new one copies its hours. */
   findLatestDay(): Promise<TurnDayRecord | null>;
-  insertDay(input: { date: IsoDate; createdBy: string | null } & JornadaWindows): Promise<TurnDayRecord>;
   /** Creates the jornada unless its date already has one (on conflict do nothing); null when it already existed. */
   insertDayIfAbsent(input: { date: IsoDate; createdBy: string | null } & JornadaWindows): Promise<TurnDayRecord | null>;
-  updateDayWindows(id: number, windows: JornadaWindows): Promise<void>;
+  /** Writes the windows of several jornadas in ONE transaction: a row with an id is updated, one without is created. */
+  saveDays(rows: ReadonlyArray<{ id: number | null; date: IsoDate; windows: JornadaWindows }>, createdBy: string): Promise<void>;
   findVehicle(id: number): Promise<{ id: number; plate: string; status: string; capacity: number | null } | null>;
   /** Which of these fincas of the clients catalog still exist. */
   findExistingLocationIds(ids: readonly number[]): Promise<number[]>;
@@ -336,6 +337,11 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
     if (!actor.canAdmin && !actor.canEnturn) throw new ForbiddenError();
   }
 
+  /** Just the windows of a stored (or about to be created) jornada. */
+  function windowsOf(d: JornadaWindows): JornadaWindows {
+    return { opensAt: d.opensAt, closesAt: d.closesAt, dayWindowEnabled: d.dayWindowEnabled, earlyOpensAt: d.earlyOpensAt, earlyClosesAt: d.earlyClosesAt };
+  }
+
   /** Both windows must open before they close (the same-day hours count even when it is switched off: the table checks them too). */
   function assertWindows(w: JornadaWindows): void {
     const early = earlyWindowOf(w);
@@ -345,7 +351,7 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
 
   async function dayOrFail(id: number): Promise<TurnDayRecord> {
     const day = await ports.findDay(id);
-    if (!day) throw new TurnError("La jornada ya no existe. Recarga la página.");
+    if (!day) throw new TurnError("Ese día ya no existe. Recarga la página.");
     return day;
   }
 
@@ -431,30 +437,64 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
   }
 
   return {
-    /** Opens the jornada of a date (admin; one per date, never on a Sunday). */
-    async createDay(actor: TurnActor, input: { date: IsoDate; windows: JornadaWindows }): Promise<void> {
+    /**
+     * Saves what is received TODAY (admin): the hours of the next working day's early window (when it falls on
+     * today: not on a Sunday) and/or today's same-day window with its switch (not on a Sunday either). Rows that do
+     * not exist are created from the hours of the latest jornada; the other windows of both rows are left as they
+     * are. One transaction.
+     */
+    async saveReception(
+      actor: TurnActor,
+      input: {
+        nextEarly: { opensTime: string; closesTime: string } | null;
+        day: { enabled: boolean; opensTime: string; closesTime: string } | null;
+      },
+    ): Promise<void> {
       assertAdmin(actor);
-      if (isSunday(input.date)) throw new TurnError("No hay jornadas los domingos.");
-      assertWindows(input.windows);
-      if (await ports.findDayByDate(input.date)) throw new TurnError("Ya existe una jornada para esa fecha.");
-      await ports.insertDay({ date: input.date, ...input.windows, createdBy: actor.userId });
+      const today = todayInBogota(clock());
+      if (input.day && isSunday(today)) throw new TurnError("Hoy es domingo: no se reciben pedidos para hoy.");
+      if (input.nextEarly && !earlyWindowRunsToday(today)) throw new TurnError("Hoy no se puede cambiar el horario de pedidos del día siguiente.");
+      if (!input.day && !input.nextEarly) throw new TurnError("Hoy no hay horario de pedidos para cambiar.");
+      const nextDate = nextWorkingDay(today);
+      const [todayDay, nextDay, latest] = await Promise.all([ports.findDayByDate(today), ports.findDayByDate(nextDate), ports.findLatestDay()]);
+      const base = hoursOf(latest);
+      const rows: Array<{ id: number | null; date: IsoDate; windows: JornadaWindows }> = [];
+      const day = input.day;
+      if (day) {
+        const current = todayDay ?? { id: null, ...windowsFromHours(today, base) };
+        rows.push({
+          id: current.id,
+          date: today,
+          windows: { ...windowsOf(current), dayWindowEnabled: day.enabled, opensAt: bogotaInstant(today, day.opensTime), closesAt: bogotaInstant(today, day.closesTime) },
+        });
+      }
+      const early = input.nextEarly;
+      if (early) {
+        const next = nextDay ?? { id: null, ...windowsFromHours(nextDate, base) };
+        rows.push({
+          id: next.id,
+          date: nextDate,
+          windows: { ...windowsOf(next), earlyOpensAt: bogotaInstant(today, early.opensTime), earlyClosesAt: bogotaInstant(today, early.closesTime) },
+        });
+      }
+      for (const row of rows) assertWindows(row.windows);
+      await ports.saveDays(rows, actor.userId);
     },
 
-    /** Extends, closes early or reopens the windows of a jornada, or switches the same-day one on or off, any time (admin). */
-    async updateWindows(actor: TurnActor, dayId: number, windows: JornadaWindows): Promise<void> {
+    /** Stops receiving requests now (admin): closes today's same-day window and the next jornada's early window (when it runs today), whichever are open. */
+    async closeReceptionNow(actor: TurnActor): Promise<void> {
       assertAdmin(actor);
-      assertWindows(windows);
-      await dayOrFail(dayId);
-      await ports.updateDayWindows(dayId, windows);
-    },
-
-    /** Closes the window that is open right now (admin). */
-    async closeWindowNow(actor: TurnActor, dayId: number): Promise<void> {
-      assertAdmin(actor);
-      const day = await dayOrFail(dayId);
-      const closed = closeOpenWindowNow(day, clock());
-      if (!closed) throw new TurnError("La jornada no tiene una ventana abierta.");
-      await ports.updateDayWindows(dayId, closed);
+      const now = clock();
+      const today = todayInBogota(now);
+      const nextDate = nextWorkingDay(today);
+      const [todayDay, nextDay] = await Promise.all([ports.findDayByDate(today), ports.findDayByDate(nextDate)]);
+      const rows: Array<{ id: number | null; date: IsoDate; windows: JornadaWindows }> = [];
+      const closedToday = todayDay ? closeDayWindowNow(todayDay, now) : null;
+      if (todayDay && closedToday) rows.push({ id: todayDay.id, date: todayDay.date, windows: windowsOf(closedToday) });
+      const closedNext = nextDay && earlyWindowRunsToday(today) ? closeEarlyWindowNow(nextDay, now) : null;
+      if (nextDay && closedNext) rows.push({ id: nextDay.id, date: nextDay.date, windows: windowsOf(closedNext) });
+      if (rows.length === 0) throw new TurnError("No hay un horario de pedidos abierto.");
+      await ports.saveDays(rows, actor.userId);
     },
 
     /**
@@ -470,7 +510,7 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
       const created = await ports.insertDayIfAbsent({ date, ...windowsFromHours(date, hours), createdBy: null });
       if (created) return created;
       const winner = await ports.findDayByDate(date);
-      if (!winner) throw new TurnError("No se pudo crear la jornada de mañana.");
+      if (!winner) throw new TurnError("No se pudo crear el horario de mañana.");
       return winner;
     },
 
@@ -482,7 +522,7 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
       const origin = creationOrigin(actor, day, day.date, now);
       if (origin === null) {
         throw new TurnError(
-          jornadaStatus(day, now) === "pending" ? "La jornada todavía no está abierta para solicitar." : "La jornada ya está cerrada.",
+          jornadaStatus(day, now) === "pending" ? "Todavía no se reciben pedidos." : "Ya no se reciben pedidos.",
         );
       }
       const fields = requestFields(input, day);

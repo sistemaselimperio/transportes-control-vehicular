@@ -154,9 +154,9 @@ describe("buildTurnBoard", () => {
 
   it("explains why an enturner cannot enturn", () => {
     expect(board(enturner, []).enturnBlockedReason).toBeNull();
-    expect(board(enturner, [], CLOSED).enturnBlockedReason).toMatch(/cerrada/);
-    expect(board(enturner, [], new Date("2026-11-27T10:00:00Z")).enturnBlockedReason).toMatch(/abre/);
-    expect(buildTurnBoard({ actor: enturner, day: null, turns: [], now: OPEN, history: [] }).enturnBlockedReason).toMatch(/No hay jornada/);
+    expect(board(enturner, [], CLOSED).enturnBlockedReason).toMatch(/Ya no se reciben/);
+    expect(board(enturner, [], new Date("2026-11-27T10:00:00Z")).enturnBlockedReason).toMatch(/Aún no se reciben/);
+    expect(buildTurnBoard({ actor: enturner, day: null, turns: [], now: OPEN, history: [] }).enturnBlockedReason).toMatch(/No hay horario de pedidos/);
   });
 
   it("marks the requests the actor created as her own", () => {

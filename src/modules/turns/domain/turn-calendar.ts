@@ -23,6 +23,11 @@ export function nextWorkingDay(iso: IsoDate): IsoDate {
   return isSunday(next) ? addDays(next, 1) : next;
 }
 
+/** Whether the early window of the next working day's jornada falls on `today` (false on a Sunday: Monday's is Saturday's). */
+export function earlyWindowRunsToday(today: IsoDate): boolean {
+  return previousWorkingDay(nextWorkingDay(today)) === today;
+}
+
 /** The last working day (Monday to Saturday) before `iso`: the day an "anticipada" window of that jornada falls on. */
 export function previousWorkingDay(iso: IsoDate): IsoDate {
   const previous = addDays(iso, -1);

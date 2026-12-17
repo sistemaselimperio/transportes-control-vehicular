@@ -115,9 +115,9 @@ export function buildTurnBoard(input: {
 
   let enturnBlockedReason: string | null = null;
   if (!canEnturn) {
-    if (!day) enturnBlockedReason = "No hay jornada para esta fecha.";
-    else if (status === "pending") enturnBlockedReason = "La jornada aún no abre: no se puede solicitar todavía.";
-    else enturnBlockedReason = "La jornada está cerrada: no se puede solicitar.";
+    if (!day) enturnBlockedReason = "No hay horario de pedidos para esta fecha.";
+    else if (status === "pending") enturnBlockedReason = "Aún no se reciben pedidos: no se puede solicitar todavía.";
+    else enturnBlockedReason = "Ya no se reciben pedidos: no se puede solicitar.";
   }
 
   const turns = ordered.map(

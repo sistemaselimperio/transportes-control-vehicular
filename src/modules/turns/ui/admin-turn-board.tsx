@@ -52,13 +52,13 @@ export function AdminTurnBoard({
     if (action === "assign") setSelected({ id: turn.id, panel: "assign" });
   }
 
-  if (turns.length === 0) return <TurnEmpty title="Aún no hay solicitudes" hint={showDate ? "No hay solicitudes en estas fechas." : "Cuando se cree una solicitud para esta jornada aparecerá aquí."} />;
+  if (turns.length === 0) return <TurnEmpty title="Aún no hay solicitudes" hint={showDate ? "No hay solicitudes en estas fechas." : "Cuando se cree una solicitud para este día aparecerá aquí."} />;
 
   return (
     <section aria-label="Solicitudes" className="space-y-3">
       <StatusCounters turns={turns} value={filter} onChange={setFilter} />
       <p className="text-sm text-muted-foreground">
-        <span className="sr-only">Solicitudes por ventana: </span>
+        <span className="sr-only">Solicitudes por momento del pedido: </span>
         {originSummaryText(originCounts(allTurns))}
       </p>
       {visible.length === 0 ? (
