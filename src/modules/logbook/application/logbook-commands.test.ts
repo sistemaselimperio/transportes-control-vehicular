@@ -6,7 +6,13 @@ import type { EntryKind, LogbookRepository, VehicleRef } from "./logbook-ports";
 const TODAY = "2026-10-17";
 
 /** In-memory fake: plates map to vehicles, entry ids map to the vehicle they belong to. */
-function fakeRepo(vehicles: Record<string, VehicleRef>, entries: Record<string, number> = {}, bulkCount = 0) {
+function fakeRepo(
+  vehicles: Record<string, VehicleRef>,
+  entries: Record<string, number> = {},
+  bulkCount = 0,
+  /** Entries that come from the petty cash, as `kind:id`, and how many of the vehicle's services do. */
+  fromPettyCash: { entries: string[]; services: number } = { entries: [], services: 0 },
+) {
   const calls: Array<{ op: string; args: unknown }> = [];
   const repo: LogbookRepository = {
     findVehicle: async (plate) => vehicles[plate] ?? null,
@@ -17,6 +23,8 @@ function fakeRepo(vehicles: Record<string, VehicleRef>, entries: Record<string, 
     create: async (kind, vehicleId, values) => void calls.push({ op: "create", args: { kind, vehicleId, values } }),
     update: async (kind, id, values) => void calls.push({ op: "update", args: { kind, id, values } }),
     remove: async (kind, id) => void calls.push({ op: "remove", args: { kind, id } }),
+    isFromPettyCash: async (kind, id) => fromPettyCash.entries.includes(`${kind}:${id}`),
+    countFromPettyCash: async () => fromPettyCash.services,
     removeMany: async (kind, vehicleId, range) => {
       calls.push({ op: "removeMany", args: { kind, vehicleId, range } });
       return bulkCount;
@@ -29,11 +37,12 @@ const active: VehicleRef = { id: 1, status: "ACTIVE", isTrailer: false };
 const sold: VehicleRef = { id: 2, status: "SOLD", isTrailer: false };
 const trailer: VehicleRef = { id: 3, status: "ACTIVE", isTrailer: true };
 
-const setup = (bulkCount = 0) => {
+const setup = (bulkCount = 0, linkedServices = 0) => {
   const { repo, calls } = fakeRepo(
     { "AAA-111": active, "BBB-222": sold, "R-001": trailer },
-    { "service:7": 1, "tire:8": 2, "tire:9": 3 },
+    { "service:7": 1, "service:20": 1, "tire:8": 2, "tire:9": 3 },
     bulkCount,
+    { entries: ["service:20"], services: linkedServices },
   );
   return { commands: createLogbookCommands(repo, () => TODAY), calls };
 };
@@ -132,6 +141,45 @@ describe("update", () => {
   it("rejects a future date", async () => {
     const { commands } = setup();
     await expect(commands.update("service", 7, { ...service, date: "2027-01-01" })).rejects.toThrow(RuleError);
+  });
+});
+
+const FROM_PETTY_CASH = "Este registro viene de la caja menor; corrígelo desde la planilla.";
+
+describe("records that come from the petty cash", () => {
+  it("cannot be edited", async () => {
+    const { commands, calls } = setup();
+    await expect(commands.update("service", 20, service)).rejects.toThrow(FROM_PETTY_CASH);
+    await expect(commands.update("service", 20, service)).rejects.toThrow(RuleError);
+    expect(calls).toEqual([]);
+  });
+
+  it("cannot be deleted", async () => {
+    const { commands, calls } = setup();
+    await expect(commands.remove("service", 20)).rejects.toThrow(FROM_PETTY_CASH);
+    expect(calls).toEqual([]);
+  });
+
+  it("make a bulk delete of the services refuse, naming how many", async () => {
+    const { commands, calls } = setup(5, 2);
+    await expect(commands.removeAll("service", "AAA-111", { from: null, to: null })).rejects.toThrow(
+      "2 registros vienen de la caja menor: corrígelos desde la planilla. No se eliminó nada.",
+    );
+    expect(calls).toEqual([]);
+  });
+
+  it("say it in the singular for one record", async () => {
+    const { commands } = setup(5, 1);
+    await expect(commands.removeAll("service", "AAA-111", { from: null, to: null })).rejects.toThrow(
+      "1 registro viene de la caja menor: corrígelo desde la planilla. No se eliminó nada.",
+    );
+  });
+
+  it("do not stop the bulk delete of the other lists", async () => {
+    const { commands } = setup(4, 3);
+    expect((await commands.removeAll("tire", "AAA-111", { from: null, to: null })).message).toBe(
+      "Se eliminaron 4 registros de llantas.",
+    );
   });
 });
 

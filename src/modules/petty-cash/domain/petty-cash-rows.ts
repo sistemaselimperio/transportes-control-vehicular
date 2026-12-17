@@ -1,5 +1,6 @@
 import type { IsoDate } from "@/modules/shared/domain/dates";
 import type { ResponsibilityType } from "./expense";
+import type { ServiceKind } from "./logbook-link";
 import type { LedgerBalance } from "./ledger-balances";
 
 export interface ExpenseRow {
@@ -23,6 +24,8 @@ export interface ExpenseRow {
   attachment: { name: string; mimeType: string } | null;
   needsReview: boolean;
   possibleDuplicate: boolean;
+  /** The maintenance entry this expense was sent to ("A bitácora"); null when it was not. Only the edit form reads it. */
+  logbook: { kind: ServiceKind; km: number | null } | null;
 }
 
 /** One ledger with its derived balances and expenses: what the sheet screen shows. */
@@ -46,6 +49,8 @@ export interface SupplierRow {
 export interface VehicleOption {
   plate: string;
   className: string;
+  /** Sold vehicles accept no logbook entries. */
+  sold: boolean;
 }
 
 /** An owner (company or person) an invoice can be billed to. */

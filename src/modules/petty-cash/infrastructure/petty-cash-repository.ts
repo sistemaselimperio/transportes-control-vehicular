@@ -1,10 +1,23 @@
-import { and, asc, eq, ne, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { LedgerNumberTakenError, type PettyCashPorts, type StoredAttachment } from "../application/petty-cash-commands";
+import {
+  LedgerNumberTakenError,
+  PettyCashError,
+  type LogbookWrite,
+  type PettyCashPorts,
+  type StoredAttachment,
+} from "../application/petty-cash-commands";
+import type { ServiceKind } from "../domain/logbook-link";
 import { computeLedgerChain, firstLedgerId } from "../domain/ledger-balances";
 import type { ExpenseRow, LedgerFigures, LedgerSheet, OwnerOption, SupplierRow, VehicleOption } from "../domain/petty-cash-rows";
 
-const { pettyCashAccounts: accounts, pettyCashLedgers: ledgers, pettyCashExpenses: expenses, pettyCashSuppliers: suppliers } = schema;
+const {
+  pettyCashAccounts: accounts,
+  pettyCashLedgers: ledgers,
+  pettyCashExpenses: expenses,
+  pettyCashSuppliers: suppliers,
+  vehicleServices: services,
+} = schema;
 
 /** The ledgers of a user with their expense totals, plus the typed opening balance of the first one. */
 export async function loadLedgerFigures(userId: string): Promise<LedgerFigures> {
@@ -35,7 +48,7 @@ export async function loadReviewCounts(userId: string): Promise<Record<number, n
   return Object.fromEntries(rows.map((r) => [r.ledgerId, r.count]));
 }
 
-function toExpenseRow(r: typeof expenses.$inferSelect): ExpenseRow {
+function toExpenseRow(r: typeof expenses.$inferSelect, link: { kind: ServiceKind; km: number | null } | null): ExpenseRow {
   return {
     id: r.id,
     detail: r.detail,
@@ -51,6 +64,7 @@ function toExpenseRow(r: typeof expenses.$inferSelect): ExpenseRow {
     attachment: r.attachmentPath ? { name: r.attachmentName ?? "Adjunto", mimeType: r.attachmentMime ?? "" } : null,
     needsReview: r.needsReview,
     possibleDuplicate: r.possibleDuplicate,
+    logbook: link,
   };
 }
 
@@ -65,10 +79,15 @@ export async function loadLedgerSheet(userId: string, selector: LedgerSelector):
   );
   if (!balance) return null;
   const ledgerId = balance.id;
-  const rows = await db.select().from(expenses).where(eq(expenses.ledgerId, ledgerId)).orderBy(asc(expenses.id));
+  const rows = await db
+    .select({ expense: expenses, serviceId: services.id, kind: services.kind, km: services.km })
+    .from(expenses)
+    .leftJoin(services, eq(services.pettyCashExpenseId, expenses.id))
+    .where(eq(expenses.ledgerId, ledgerId))
+    .orderBy(asc(expenses.id));
   return {
     balance,
-    expenses: rows.map(toExpenseRow),
+    expenses: rows.map((r) => toExpenseRow(r.expense, r.serviceId === null || r.kind === null ? null : { kind: r.kind, km: r.km })),
     isFirst: firstLedgerId(figures.ledgers) === ledgerId,
     ledgerKeys: figures.ledgers.map((l) => ({ id: l.id, date: l.date })),
   };
@@ -87,7 +106,11 @@ export async function loadOwnerOptions(): Promise<OwnerOption[]> {
 /** Every vehicle of the fleet, sold ones included: an old expense may have been for one. */
 export async function loadVehicleOptions(): Promise<VehicleOption[]> {
   return db
-    .select({ plate: schema.vehicles.plate, className: schema.vehicleClasses.name })
+    .select({
+      plate: schema.vehicles.plate,
+      className: schema.vehicleClasses.name,
+      sold: sql<boolean>`${schema.vehicles.status} = 'SOLD'`,
+    })
     .from(schema.vehicles)
     .innerJoin(schema.vehicleClasses, eq(schema.vehicleClasses.id, schema.vehicles.classId))
     .orderBy(asc(schema.vehicles.plate));
@@ -120,6 +143,33 @@ const attachmentColumns = (a: StoredAttachment | null) => ({
   attachmentName: a?.name ?? null,
   attachmentMime: a?.mimeType ?? null,
 });
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * Brings the logbook entry of an expense in line with it, inside the caller's transaction: updates
+ * the linked entry, takes over an existing unlinked one the user chose, or creates a new one.
+ * `null` deletes the linked entry.
+ */
+async function syncLogbook(tx: Tx, expenseId: number, logbook: LogbookWrite | null) {
+  if (logbook === null) {
+    await tx.delete(services).where(eq(services.pettyCashExpenseId, expenseId));
+    return;
+  }
+  const { entry, adoptServiceId } = logbook;
+  const updated = await tx.update(services).set(entry).where(eq(services.pettyCashExpenseId, expenseId)).returning({ id: services.id });
+  if (updated.length > 0) return;
+  if (adoptServiceId !== null) {
+    const adopted = await tx
+      .update(services)
+      .set({ ...entry, pettyCashExpenseId: expenseId })
+      .where(and(eq(services.id, adoptServiceId), eq(services.vehicleId, entry.vehicleId), isNull(services.pettyCashExpenseId)))
+      .returning({ id: services.id });
+    if (adopted.length === 0) throw new PettyCashError("El registro de la bitácora ya no está disponible. Intenta de nuevo.");
+    return;
+  }
+  await tx.insert(services).values({ ...entry, notes: null, pettyCashExpenseId: expenseId });
+}
 
 /** Postgres 23505, whether pg raised it directly or drizzle wrapped it as the cause. */
 function isUniqueViolation(e: unknown): boolean {
@@ -216,28 +266,70 @@ export const pettyCashRepository: PettyCashPorts = {
   },
 
   async insertExpense(ledgerId, values) {
-    const { attachment, ...rest } = values;
-    await db.insert(expenses).values({ ledgerId, ...rest, ...attachmentColumns(attachment) });
+    const { attachment, logbook, ...rest } = values;
+    await db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(expenses)
+        .values({ ledgerId, ...rest, ...attachmentColumns(attachment) })
+        .returning({ id: expenses.id });
+      if (logbook) await syncLogbook(tx, row.id, logbook);
+    });
   },
 
   async findExpense(userId, id) {
     const [row] = await db
-      .select({ id: expenses.id, ledgerId: expenses.ledgerId, attachmentPath: expenses.attachmentPath })
+      .select({
+        id: expenses.id,
+        ledgerId: expenses.ledgerId,
+        attachmentPath: expenses.attachmentPath,
+        needsReview: expenses.needsReview,
+        serviceId: services.id,
+      })
       .from(expenses)
       .innerJoin(ledgers, eq(ledgers.id, expenses.ledgerId))
+      .leftJoin(services, eq(services.pettyCashExpenseId, expenses.id))
       .where(and(eq(expenses.id, id), eq(ledgers.userId, userId)))
       .limit(1);
-    return row ?? null;
+    if (!row) return null;
+    const { serviceId, ...expense } = row;
+    return { ...expense, logbookLinked: serviceId !== null };
   },
 
   async updateExpense(id, values) {
-    const { attachment, ...rest } = values;
-    const rows = await db
-      .update(expenses)
-      .set({ ...rest, ...(attachment === undefined ? {} : attachmentColumns(attachment)) })
-      .where(eq(expenses.id, id))
-      .returning({ id: expenses.id });
-    return rows.length === 1;
+    const { attachment, logbook, ...rest } = values;
+    return db.transaction(async (tx) => {
+      const rows = await tx
+        .update(expenses)
+        .set({ ...rest, ...(attachment === undefined ? {} : attachmentColumns(attachment)) })
+        .where(eq(expenses.id, id))
+        .returning({ id: expenses.id });
+      if (rows.length !== 1) return false;
+      if (logbook !== undefined) await syncLogbook(tx, id, logbook);
+      return true;
+    });
+  },
+
+  async findVehicleStatus(id) {
+    const [row] = await db.select({ status: schema.vehicles.status }).from(schema.vehicles).where(eq(schema.vehicles.id, id)).limit(1);
+    return row?.status ?? null;
+  },
+
+  async findUnlinkedService({ vehicleId, date, price }) {
+    const [row] = await db
+      .select({
+        id: services.id,
+        date: services.date,
+        kind: services.kind,
+        description: services.description,
+        provider: services.provider,
+        price: services.price,
+        km: services.km,
+      })
+      .from(services)
+      .where(and(eq(services.vehicleId, vehicleId), eq(services.date, date), eq(services.price, price), isNull(services.pettyCashExpenseId)))
+      .orderBy(asc(services.id))
+      .limit(1);
+    return row ?? null;
   },
 
   async deleteExpense(id) {

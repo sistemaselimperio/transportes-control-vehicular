@@ -1,5 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
-import { createPettyCashCommands, LedgerNumberTakenError, PettyCashError, type AttachmentUpload, type PettyCashPorts, type PettyCashStorage } from "./petty-cash-commands";
+import type { VehicleStatus } from "@/modules/alerts/domain/alert-status";
+import { RuleError } from "@/modules/vehicles/domain/vehicle-rules";
+import {
+  createPettyCashCommands,
+  LedgerNumberTakenError,
+  PettyCashError,
+  type AttachmentUpload,
+  type LogbookDuplicate,
+  type PettyCashPorts,
+  type PettyCashStorage,
+} from "./petty-cash-commands";
 import type { ExpenseInput, LedgerInput } from "./petty-cash-schemas";
 
 const USER = "user-1";
@@ -21,6 +31,8 @@ const expenseInput = (over: Partial<ExpenseInput> = {}): ExpenseInput => ({
   responsibilityType: "none_active",
   vehicle: "ABC 123",
   value: 45_000,
+  logbook: null,
+  logbookDuplicate: null,
   ...over,
 });
 
@@ -34,9 +46,17 @@ function ports(over: Partial<PettyCashPorts> = {}): PettyCashPorts {
     deleteLedger: vi.fn(async () => ["u/a.pdf"] as string[] | null),
     findVehicleByPlate: vi.fn(async (plate: string) => (plate === "ABC-123" ? { id: 7, plate: "ABC-123" } : null)),
     insertExpense: vi.fn(async () => undefined),
-    findExpense: vi.fn(async () => ({ id: 4, ledgerId: 1, attachmentPath: "u/old.pdf" as string | null })),
+    findExpense: vi.fn(async () => ({
+      id: 4,
+      ledgerId: 1,
+      attachmentPath: "u/old.pdf" as string | null,
+      needsReview: false,
+      logbookLinked: false,
+    })),
     updateExpense: vi.fn(async () => true),
     deleteExpense: vi.fn(async () => true),
+    findVehicleStatus: vi.fn(async () => "ACTIVE" as VehicleStatus | null),
+    findUnlinkedService: vi.fn(async () => null as LogbookDuplicate | null),
     upsertSupplier: vi.fn(async () => undefined),
     listOwners: vi.fn(async () => [{ id: 3, name: "FABIAN PAEZ" }]),
     listInvoiceNumbers: vi.fn(async () => [] as Array<string | null>),
@@ -373,5 +393,159 @@ describe("deleteExpense", () => {
     const p = ports({ findExpense: vi.fn(async () => null) });
     await expect(createPettyCashCommands(p, storage()).deleteExpense(USER, 4)).rejects.toThrow(PettyCashError);
     expect(p.deleteExpense).not.toHaveBeenCalled();
+  });
+});
+
+describe("sending an expense to the logbook", () => {
+  const LEDGER_DATE = "2026-12-20";
+  const onLedger = (over: Partial<PettyCashPorts> = {}) =>
+    ports({ findLedger: vi.fn(async () => ({ id: 1, date: LEDGER_DATE })), ...over });
+  const checked = (over: Partial<NonNullable<ExpenseInput["logbook"]>> = {}) => ({
+    logbook: { kind: "CORRECTIVE" as const, km: 1_200, ...over },
+  });
+  const entry = {
+    vehicleId: 7,
+    date: LEDGER_DATE,
+    kind: "CORRECTIVE",
+    description: "Papel",
+    provider: "Papelería X",
+    price: 45_000,
+    km: 1_200,
+  };
+  const noRepair = { id: 4, ledgerId: 1, attachmentPath: null, needsReview: false, logbookLinked: false };
+  const existing: LogbookDuplicate = {
+    id: 31,
+    date: LEDGER_DATE,
+    kind: "PREVENTIVE",
+    description: "Revisión",
+    provider: null,
+    price: 45_000,
+    km: null,
+  };
+
+  describe("addExpense", () => {
+    it("creates the entry with the expense's data, in the same write", async () => {
+      const p = onLedger();
+      const result = await createPettyCashCommands(p, storage()).addExpense(USER, 1, expenseInput(checked()), null);
+      expect(result).toEqual({ duplicate: null });
+      expect(p.insertExpense).toHaveBeenCalledWith(1, expect.objectContaining({ logbook: { entry, adoptServiceId: null } }));
+    });
+
+    it("sends no entry when the checkbox is off", async () => {
+      const p = onLedger();
+      await createPettyCashCommands(p, storage()).addExpense(USER, 1, expenseInput(), null);
+      expect(vi.mocked(p.insertExpense).mock.calls[0][1].logbook ?? null).toBeNull();
+      expect(p.findUnlinkedService).not.toHaveBeenCalled();
+    });
+
+    it("refuses a ledger dated before the rollout cutoff", async () => {
+      const p = ports(); // its default ledger is dated 2026-10-01
+      const s = storage();
+      await expect(createPettyCashCommands(p, s).addExpense(USER, 1, expenseInput(checked()), pdf())).rejects.toThrow(PettyCashError);
+      expect(p.insertExpense).not.toHaveBeenCalled();
+      expect(s.put).not.toHaveBeenCalled();
+    });
+
+    it("refuses an expense that is not for a fleet vehicle", async () => {
+      const p = onLedger();
+      await expect(
+        createPettyCashCommands(p, storage()).addExpense(USER, 1, expenseInput({ vehicle: "planta miramar", ...checked() }), null),
+      ).rejects.toThrow(/vehículo de la flota/);
+      expect(p.insertExpense).not.toHaveBeenCalled();
+    });
+
+    it("refuses a sold vehicle", async () => {
+      const p = onLedger({ findVehicleStatus: vi.fn(async () => "SOLD" as const) });
+      await expect(createPettyCashCommands(p, storage()).addExpense(USER, 1, expenseInput(checked()), null)).rejects.toThrow(RuleError);
+      expect(p.insertExpense).not.toHaveBeenCalled();
+    });
+
+    it("asks before duplicating an unlinked entry of the same vehicle, date and price, saving nothing", async () => {
+      const p = onLedger({ findUnlinkedService: vi.fn(async () => existing) });
+      const s = storage();
+      const result = await createPettyCashCommands(p, s).addExpense(USER, 1, expenseInput(checked()), pdf());
+      expect(result).toEqual({ duplicate: existing });
+      expect(p.findUnlinkedService).toHaveBeenCalledWith({ vehicleId: 7, date: LEDGER_DATE, price: 45_000 });
+      expect(p.insertExpense).not.toHaveBeenCalled();
+      expect(s.put).not.toHaveBeenCalled();
+    });
+
+    it("links the existing entry when the user chose so", async () => {
+      const p = onLedger({ findUnlinkedService: vi.fn(async () => existing) });
+      const input = expenseInput({ ...checked(), logbookDuplicate: { action: "link", serviceId: 31 } });
+      const result = await createPettyCashCommands(p, storage()).addExpense(USER, 1, input, null);
+      expect(result).toEqual({ duplicate: null });
+      expect(p.insertExpense).toHaveBeenCalledWith(1, expect.objectContaining({ logbook: { entry, adoptServiceId: 31 } }));
+    });
+
+    it("creates a new entry anyway when the user chose so", async () => {
+      const p = onLedger({ findUnlinkedService: vi.fn(async () => existing) });
+      const input = expenseInput({ ...checked(), logbookDuplicate: { action: "create" } });
+      await createPettyCashCommands(p, storage()).addExpense(USER, 1, input, null);
+      expect(p.insertExpense).toHaveBeenCalledWith(1, expect.objectContaining({ logbook: { entry, adoptServiceId: null } }));
+    });
+  });
+
+  describe("updateExpense", () => {
+    const change = { upload: null, remove: false };
+
+    it("reads the date from the expense's ledger", async () => {
+      const p = onLedger({ findExpense: vi.fn(async () => ({ ...noRepair, ledgerId: 5 })) });
+      await createPettyCashCommands(p, storage()).updateExpense(USER, 4, expenseInput(checked()), change);
+      expect(p.findLedger).toHaveBeenCalledWith(USER, 5);
+    });
+
+    it("creates the entry when the box is checked on an expense that had none", async () => {
+      const p = onLedger({ findExpense: vi.fn(async () => noRepair) });
+      const result = await createPettyCashCommands(p, storage()).updateExpense(USER, 4, expenseInput(checked()), change);
+      expect(result).toEqual({ duplicate: null });
+      expect(vi.mocked(p.updateExpense).mock.calls[0][1].logbook).toEqual({ entry, adoptServiceId: null });
+    });
+
+    it("updates the linked entry without asking about duplicates", async () => {
+      const p = onLedger({
+        findExpense: vi.fn(async () => ({ ...noRepair, logbookLinked: true })),
+        findUnlinkedService: vi.fn(async () => existing),
+      });
+      const result = await createPettyCashCommands(p, storage()).updateExpense(USER, 4, expenseInput(checked({ km: null })), change);
+      expect(result).toEqual({ duplicate: null });
+      expect(p.findUnlinkedService).not.toHaveBeenCalled();
+      expect(vi.mocked(p.updateExpense).mock.calls[0][1].logbook).toEqual({ entry: { ...entry, km: null }, adoptServiceId: null });
+    });
+
+    it("deletes the linked entry when the box is unchecked", async () => {
+      const p = onLedger({ findExpense: vi.fn(async () => ({ ...noRepair, logbookLinked: true })) });
+      await createPettyCashCommands(p, storage()).updateExpense(USER, 4, expenseInput(), change);
+      expect(vi.mocked(p.updateExpense).mock.calls[0][1].logbook).toBeNull();
+    });
+
+    it("lets a linked expense be unchecked even when it can no longer be sent (sold vehicle, no value)", async () => {
+      const p = onLedger({
+        findExpense: vi.fn(async () => ({ ...noRepair, logbookLinked: true })),
+        findVehicleStatus: vi.fn(async () => "SOLD" as const),
+      });
+      await createPettyCashCommands(p, storage()).updateExpense(USER, 4, expenseInput(), change);
+      expect(vi.mocked(p.updateExpense).mock.calls[0][1].logbook).toBeNull();
+    });
+
+    it("refuses an expense that still needs review", async () => {
+      const p = onLedger({ findExpense: vi.fn(async () => ({ ...noRepair, needsReview: true })) });
+      await expect(createPettyCashCommands(p, storage()).updateExpense(USER, 4, expenseInput(checked()), change)).rejects.toThrow(/Revisa el gasto/);
+      expect(p.updateExpense).not.toHaveBeenCalled();
+    });
+
+    it("asks about a duplicate before touching anything, uploading nothing", async () => {
+      const p = onLedger({ findExpense: vi.fn(async () => noRepair), findUnlinkedService: vi.fn(async () => existing) });
+      const s = storage();
+      const result = await createPettyCashCommands(p, s).updateExpense(USER, 4, expenseInput(checked()), { upload: pdf(), remove: false });
+      expect(result).toEqual({ duplicate: existing });
+      expect(p.updateExpense).not.toHaveBeenCalled();
+      expect(s.put).not.toHaveBeenCalled();
+    });
+
+    it("refuses an expense whose ledger is not the user's", async () => {
+      const p = onLedger({ findLedger: vi.fn(async () => null) });
+      await expect(createPettyCashCommands(p, storage()).updateExpense(USER, 4, expenseInput(checked()), change)).rejects.toThrow(PettyCashError);
+    });
   });
 });

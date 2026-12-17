@@ -1,0 +1,3 @@
+ALTER TABLE "transportes"."vehicle_services" ADD COLUMN "petty_cash_expense_id" integer;--> statement-breakpoint
+ALTER TABLE "transportes"."vehicle_services" ADD CONSTRAINT "vehicle_services_petty_cash_expense_id_petty_cash_expenses_id_fk" FOREIGN KEY ("petty_cash_expense_id") REFERENCES "transportes"."petty_cash_expenses"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+CREATE UNIQUE INDEX "vehicle_services_petty_cash_expense_uq" ON "transportes"."vehicle_services" USING btree ("petty_cash_expense_id");

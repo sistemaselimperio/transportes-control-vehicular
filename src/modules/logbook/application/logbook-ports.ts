@@ -60,6 +60,13 @@ export interface LogbookRepository {
   findVehicle(plate: string): Promise<VehicleRef | null>;
   /** The vehicle of an existing record; null when the record does not exist. */
   findEntryVehicle(kind: EntryKind, id: number): Promise<VehicleRef | null>;
+  /**
+   * The record was sent from a petty-cash expense, which is its source of truth: it can only be
+   * changed from there. Only maintenance services can come from the petty cash.
+   */
+  isFromPettyCash(kind: EntryKind, id: number): Promise<boolean>;
+  /** How many maintenance services of the vehicle inside the range come from the petty cash. */
+  countFromPettyCash(vehicleId: number, range: DateRange): Promise<number>;
   create<K extends EntryKind>(kind: K, vehicleId: number, values: LogbookValues[K]): Promise<void>;
   update<K extends EntryKind>(kind: K, id: number, values: LogbookValues[K]): Promise<void>;
   remove(kind: EntryKind, id: number): Promise<void>;

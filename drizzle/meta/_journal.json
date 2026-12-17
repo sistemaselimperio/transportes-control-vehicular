@@ -498,6 +498,13 @@
       "when": 1797792016000,
       "tag": "0070_hr_documents_snapshot_renewal",
       "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1797792017000,
+      "tag": "0071_petty_cash_logbook_link",
+      "breakpoints": true
     }
   ]
 }

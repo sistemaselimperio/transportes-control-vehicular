@@ -112,6 +112,8 @@ describe("saveServiceRows", () => {
   const repo: LogbookRepository = {
     findVehicle: async (plate) => (plate === "TRN-084" ? { id: 1, status: "ACTIVE", isTrailer: false } : null),
     findEntryVehicle: async () => null,
+    isFromPettyCash: async () => false,
+    countFromPettyCash: async () => 0,
     create: async (kind, vehicleId, values) => void repoCalls.push({ kind, vehicleId, values }),
     update: async () => {},
     remove: async () => {},

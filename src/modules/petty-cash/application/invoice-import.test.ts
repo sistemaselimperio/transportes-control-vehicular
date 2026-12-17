@@ -45,6 +45,8 @@ function ports(over: Partial<PettyCashPorts> = {}): PettyCashPorts {
     findExpense: vi.fn(async () => null),
     updateExpense: vi.fn(async () => true),
     deleteExpense: vi.fn(async () => true),
+    findVehicleStatus: vi.fn(async () => "ACTIVE" as const),
+    findUnlinkedService: vi.fn(async () => null),
     upsertSupplier: vi.fn(async () => undefined),
     ...over,
   };

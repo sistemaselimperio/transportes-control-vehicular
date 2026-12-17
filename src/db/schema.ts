@@ -308,8 +308,17 @@ export const vehicleServices = transportes.table(
     /** Whole pesos (COP); null when unknown. */
     price: integer(),
     notes: text(),
+    /**
+     * The petty-cash expense this entry was sent from; null for entries typed in the logbook. The
+     * expense is the source of truth and deleting it (or its ledger) removes the entry.
+     */
+    pettyCashExpenseId: integer("petty_cash_expense_id").references(() => pettyCashExpenses.id, { onDelete: "cascade" }),
   },
-  (t) => [index("vehicle_services_vehicle_date_idx").on(t.vehicleId, t.date)],
+  (t) => [
+    index("vehicle_services_vehicle_date_idx").on(t.vehicleId, t.date),
+    // One entry per expense (nulls do not collide).
+    uniqueIndex("vehicle_services_petty_cash_expense_uq").on(t.pettyCashExpenseId),
+  ],
 );
 
 /** Logbook: tire changes. */

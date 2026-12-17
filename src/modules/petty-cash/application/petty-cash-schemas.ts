@@ -3,6 +3,7 @@ import { z } from "zod";
 import { dateField, intField, textField } from "@/modules/vehicles/application/vehicle-action-schemas";
 import { RESPONSIBILITY_TYPES } from "../domain/expense";
 import { normalizeNit } from "../domain/nit";
+import { parseLogbookDuplicate, SERVICE_KINDS, type ServiceKind } from "../domain/logbook-link";
 
 const requiredText = (message: string, max: number) =>
   z
@@ -23,7 +24,7 @@ export const ledgerSchema = z.object({
 
 export type LedgerInput = z.infer<typeof ledgerSchema>;
 
-export const expenseSchema = z.object({
+const expenseBody = z.object({
   detail: requiredText("Ingresa el detalle del gasto.", 200),
   invoiceNumber: optionalText(60),
   /** Code or reference typed by hand. */
@@ -45,7 +46,27 @@ export const expenseSchema = z.object({
   /** A fleet plate / internal code, or free text such as "PLANTA F. MIRAMAR". */
   vehicle: requiredText("Elige el vehículo o escribe el destino del gasto.", 80),
   value: intField("El valor").refine((v): v is number => v !== null && v > 0, "Ingresa un valor mayor a cero."),
+  /** The "A bitácora" checkbox: present ("on") only when checked. */
+  toLogbook: z
+    .string()
+    .optional()
+    .transform((v) => v === "on"),
+  logbookKind: z.string().default(""),
+  logbookKm: intField("El kilometraje", 999_999_999),
+  /** The answer to the possible-duplicate question: "", "create" or "link:<service id>". */
+  logbookDuplicate: z.string().default("").transform(parseLogbookDuplicate),
 });
+
+/** The expense form: the logbook fields collapse into `logbook` (null when unchecked). */
+export const expenseSchema = expenseBody
+  .refine((v) => !v.toLogbook || (SERVICE_KINDS as readonly string[]).includes(v.logbookKind), {
+    message: "Elige el tipo de mantenimiento.",
+    path: ["logbookKind"],
+  })
+  .transform(({ toLogbook, logbookKind, logbookKm, ...rest }) => ({
+    ...rest,
+    logbook: toLogbook ? { kind: logbookKind as ServiceKind, km: logbookKm } : null,
+  }));
 
 export type ExpenseInput = z.infer<typeof expenseSchema>;
 

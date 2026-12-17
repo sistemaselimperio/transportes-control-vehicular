@@ -42,6 +42,35 @@ describe("expenseSchema", () => {
       responsibilityType: null,
       vehicle: "abc 123",
       value: 45_000,
+      logbook: null,
+      logbookDuplicate: null,
+    });
+  });
+
+  describe("logbook link", () => {
+    it("is off unless the checkbox is sent", () => {
+      expect(expenseSchema.parse({ ...valid, logbookKind: "CORRECTIVE", logbookKm: "100" }).logbook).toBeNull();
+    });
+
+    it("reads the kind and the optional km when checked", () => {
+      expect(expenseSchema.parse({ ...valid, toLogbook: "on", logbookKind: "PREVENTIVE", logbookKm: "125.000" }).logbook).toEqual({
+        kind: "PREVENTIVE",
+        km: 125_000,
+      });
+      expect(expenseSchema.parse({ ...valid, toLogbook: "on", logbookKind: "CORRECTIVE" }).logbook).toEqual({
+        kind: "CORRECTIVE",
+        km: null,
+      });
+    });
+
+    it("requires a kind when checked", () => {
+      expect(() => expenseSchema.parse({ ...valid, toLogbook: "on", logbookKind: "" })).toThrow("Elige el tipo de mantenimiento.");
+      expect(() => expenseSchema.parse({ ...valid, toLogbook: "on", logbookKind: "OTHER" })).toThrow();
+    });
+
+    it("parses the answer to the duplicate question", () => {
+      expect(expenseSchema.parse({ ...valid, logbookDuplicate: "link:9" }).logbookDuplicate).toEqual({ action: "link", serviceId: 9 });
+      expect(expenseSchema.parse({ ...valid, logbookDuplicate: "create" }).logbookDuplicate).toEqual({ action: "create" });
     });
   });
 

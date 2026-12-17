@@ -7,10 +7,12 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z, ZodError } from "zod";
+import { expireAfterAction } from "@/lib/cache-invalidation";
 import { ForbiddenError } from "@/lib/permissions";
 import { requirePettyCash } from "@/lib/session";
 import { createSignedUploadUrl, listFolder, supabaseFileStorage } from "@/modules/documents/infrastructure/supabase-file-storage";
 import type { ActionResult } from "@/modules/vehicles/application/vehicle-actions";
+import { RuleError } from "@/modules/vehicles/domain/vehicle-rules";
 import { importMessage } from "../domain/import-message";
 import { ledgerSlug } from "../domain/ledger-slug";
 import { openAiInvoiceExtractor } from "../infrastructure/openai-invoice-extractor";
@@ -18,7 +20,7 @@ import { pdfLibPages } from "../infrastructure/pdf-lib-pages";
 import { pettyCashRepository } from "../infrastructure/petty-cash-repository";
 import { createRateLimiter } from "@/lib/rate-limit";
 import { createInvoiceImport } from "./invoice-import";
-import { createPettyCashCommands, PettyCashError, type AttachmentUpload } from "./petty-cash-commands";
+import { createPettyCashCommands, PettyCashError, type AttachmentUpload, type LogbookDuplicate } from "./petty-cash-commands";
 import { expenseIdSchema, expenseSchema, ledgerIdSchema, ledgerSchema } from "./petty-cash-schemas";
 
 const commands = createPettyCashCommands(pettyCashRepository, supabaseFileStorage);
@@ -41,7 +43,7 @@ async function run(fn: (userId: string) => Promise<string>): Promise<ActionResul
     revalidatePath("/caja", "layout");
     return { ok: true, message };
   } catch (e) {
-    if (e instanceof PettyCashError) return { ok: false, error: e.message };
+    if (e instanceof PettyCashError || e instanceof RuleError) return { ok: false, error: e.message };
     if (e instanceof ZodError) {
       return { ok: false, error: e.issues[0]?.message ?? "Revisa los datos ingresados." };
     }
@@ -53,6 +55,29 @@ async function run(fn: (userId: string) => Promise<string>): Promise<ActionResul
     return { ok: false, error: "No se pudo guardar. Intenta de nuevo." };
   }
 }
+
+/**
+ * The result of saving an expense. `duplicate` comes with `ok: false` and nothing saved: the expense
+ * was sent to the logbook, which already holds an entry that may be the same one, and the user must
+ * choose whether to link it or create a new one.
+ */
+export type ExpenseActionResult = ActionResult | { ok: false; error: string; duplicate: LogbookDuplicate };
+
+/** Runs a save that may stop to ask about a possible duplicate in the logbook. */
+async function runExpense(fn: (userId: string) => Promise<string | { duplicate: LogbookDuplicate }>): Promise<ExpenseActionResult> {
+  let duplicate: LogbookDuplicate | undefined;
+  const result = await run(async (userId) => {
+    const outcome = await fn(userId);
+    if (typeof outcome === "string") return outcome;
+    duplicate = outcome.duplicate;
+    return "";
+  });
+  if (result.ok && duplicate) return { ok: false, error: "Ya hay un registro parecido en la bitácora.", duplicate };
+  return result;
+}
+
+/** The logbook page and the vehicle files cache the entries an expense can create, change or delete. */
+const refreshLogbook = () => expireAfterAction({ kind: "logbook" });
 
 /** The optional attachment of the expense form: an empty file input arrives as a zero-byte file. */
 async function readUpload(fd: FormData): Promise<AttachmentUpload | null> {
@@ -82,25 +107,30 @@ export async function updateLedgerAction(id: number, fd: FormData): Promise<Acti
 export async function deleteLedgerAction(id: number): Promise<ActionResult> {
   return run(async (userId) => {
     await commands.deleteLedger(userId, ledgerIdSchema.parse(id));
+    refreshLogbook();
     return "Planilla eliminada.";
   });
 }
 
-export async function createExpenseAction(ledgerId: number, fd: FormData): Promise<ActionResult> {
-  return run(async (userId) => {
+export async function createExpenseAction(ledgerId: number, fd: FormData): Promise<ExpenseActionResult> {
+  return runExpense(async (userId) => {
     const input = expenseSchema.parse(formValues(fd));
-    await commands.addExpense(userId, ledgerIdSchema.parse(ledgerId), input, await readUpload(fd));
+    const saved = await commands.addExpense(userId, ledgerIdSchema.parse(ledgerId), input, await readUpload(fd));
+    if (saved.duplicate) return { duplicate: saved.duplicate };
+    refreshLogbook();
     return "Gasto registrado.";
   });
 }
 
-export async function updateExpenseAction(id: number, fd: FormData): Promise<ActionResult> {
-  return run(async (userId) => {
+export async function updateExpenseAction(id: number, fd: FormData): Promise<ExpenseActionResult> {
+  return runExpense(async (userId) => {
     const input = expenseSchema.parse(formValues(fd));
-    await commands.updateExpense(userId, expenseIdSchema.parse(id), input, {
+    const saved = await commands.updateExpense(userId, expenseIdSchema.parse(id), input, {
       upload: await readUpload(fd),
       remove: fd.get("removeAttachment") === "on",
     });
+    if (saved.duplicate) return { duplicate: saved.duplicate };
+    refreshLogbook();
     return "Gasto actualizado.";
   });
 }
@@ -108,6 +138,7 @@ export async function updateExpenseAction(id: number, fd: FormData): Promise<Act
 export async function deleteExpenseAction(id: number): Promise<ActionResult> {
   return run(async (userId) => {
     await commands.deleteExpense(userId, expenseIdSchema.parse(id));
+    refreshLogbook();
     return "Gasto eliminado.";
   });
 }

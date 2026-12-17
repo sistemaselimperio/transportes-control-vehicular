@@ -8,6 +8,7 @@ import {
   normalizePlateQuery,
   parseLogbookQuery,
   parseTabParam,
+  pettyCashOriginLabel,
   summarizeCost,
   summarizeFuel,
   tabForVehicle,
@@ -197,5 +198,11 @@ describe("tabForVehicle", () => {
   it("falls back to servicios when a trailer is asked for oil or fuel", () => {
     expect(tabForVehicle("aceite", { isTrailer: true })).toBe("servicios");
     expect(tabForVehicle("combustible", { isTrailer: true })).toBe("servicios");
+  });
+});
+
+describe("pettyCashOriginLabel", () => {
+  it("names the planilla a service came from", () => {
+    expect(pettyCashOriginLabel({ expenseId: 5, ledgerNumber: 24, hasAttachment: true })).toBe("Caja menor · Planilla 24");
   });
 });

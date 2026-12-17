@@ -21,6 +21,18 @@ interface LogRow {
   driverName: string | null;
 }
 
+/** Where a service came from when a petty-cash expense sent it: the expense is its source of truth. */
+export interface PettyCashOrigin {
+  /** The id of the expense, not the planilla's. */
+  expenseId: number;
+  /** The permanent number of the planilla ("Planilla 24"). */
+  ledgerNumber: number;
+  /** The expense has an invoice attached that the logbook can open. */
+  hasAttachment: boolean;
+}
+
+export const pettyCashOriginLabel = (origin: PettyCashOrigin) => `Caja menor · Planilla ${origin.ledgerNumber}`;
+
 export interface ServiceRow extends LogRow {
   kind: ServiceKind;
   description: string;
@@ -28,6 +40,8 @@ export interface ServiceRow extends LogRow {
   km: number | null;
   price: number | null;
   notes: string | null;
+  /** Set when the service was sent from a petty-cash expense: then it is read-only here. */
+  pettyCash: PettyCashOrigin | null;
 }
 
 /** An oil change with the vehicle data its edit form needs to recompute the next change. */

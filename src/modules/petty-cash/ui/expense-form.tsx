@@ -6,13 +6,18 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
+import { SERVICE_KIND_LABELS } from "@/modules/logbook/domain/logbook";
+import type { IsoDate } from "@/modules/shared/domain/dates";
 import { optimizeFile } from "@/modules/documents/ui/optimize-file";
 import { formatPesos } from "@/modules/vehicles/ui/vehicle-people-forms";
 import { createExpenseAction, updateExpenseAction } from "../application/petty-cash-actions";
+import type { LogbookDuplicate } from "../application/petty-cash-commands";
 import { RESPONSIBILITY_LABELS, RESPONSIBILITY_TYPES, type ResponsibilityType } from "../domain/expense";
+import { logbookLinkBlocker, SERVICE_KINDS, type ServiceKind } from "../domain/logbook-link";
 import { formatNit, normalizeNit } from "../domain/nit";
 import type { ExpenseRow, OwnerOption, SupplierRow, VehicleOption } from "../domain/petty-cash-rows";
 import { AttachmentViewer } from "./attachment-viewer";
+import { LogbookDuplicateDialog } from "./logbook-duplicate-dialog";
 
 const FIELD = "h-11 md:h-10";
 
@@ -22,14 +27,16 @@ const REQUIRED_MESSAGES = {
   value: "Escribe el valor del gasto.",
   nit: "Escribe el NIT del proveedor.",
   vehicle: "Elige el vehículo o escribe el destino.",
+  logbookKind: "Elige si es preventivo o correctivo.",
 } as const;
 type RequiredField = keyof typeof REQUIRED_MESSAGES;
-const REQUIRED_ORDER: readonly RequiredField[] = ["detail", "value", "nit", "vehicle"];
+const REQUIRED_ORDER: readonly RequiredField[] = ["detail", "value", "nit", "vehicle", "logbookKind"];
 const FIELD_IDS: Record<RequiredField, string> = {
   detail: "expense-detail",
   value: "expense-value",
   nit: "expense-nit",
   vehicle: "expense-vehicle",
+  logbookKind: "expense-logbook-kind",
 };
 /** Dropdown value for a destination that is not a fleet vehicle (a plant, a yard...); typed by hand. */
 const OTHER_DESTINATION = "__other__";
@@ -102,7 +109,7 @@ function PesosField({
 }: {
   defaultValue?: number | null;
   error?: string;
-  onEdit: () => void;
+  onEdit: (digits: string) => void;
 }) {
   const [value, setValue] = useState(defaultValue == null ? "" : formatPesos(String(defaultValue)));
   return (
@@ -119,7 +126,7 @@ function PesosField({
         value={value}
         onChange={(e) => {
           setValue(formatPesos(e.target.value));
-          onEdit();
+          onEdit(e.target.value.replace(/\D/g, ""));
         }}
         {...describe("expense-value", error)}
       />
@@ -130,6 +137,7 @@ function PesosField({
 /** Creates an expense of `ledgerId`, or edits `expense` when given. */
 export function ExpenseForm({
   ledgerId,
+  ledgerDate,
   expense,
   suppliers,
   vehicles,
@@ -141,6 +149,8 @@ export function ExpenseForm({
   onCancel,
 }: {
   ledgerId: number;
+  /** The date of the planilla: it decides whether the expense can go to the bitácora, and is the entry's date. */
+  ledgerDate: IsoDate;
   expense?: ExpenseRow;
   suppliers: readonly SupplierRow[];
   vehicles: readonly VehicleOption[];
@@ -174,6 +184,11 @@ export function ExpenseForm({
   // Older expenses may carry a company typed by hand or read by the AI: only an existing one is preselected.
   const knownCompany = owners.find((o) => o.name === expense?.company)?.name ?? null;
   const unknownCompany = expense?.company && !knownCompany ? expense.company : null;
+  const [valueDigits, setValueDigits] = useState(expense?.value == null ? "" : String(expense.value));
+  const [toLogbook, setToLogbook] = useState(expense?.logbook != null);
+  const [logbookKind, setLogbookKind] = useState<ServiceKind | "">(expense?.logbook?.kind ?? "");
+  // A possible duplicate in the bitácora: the form is kept as it was sent until the user chooses.
+  const [duplicate, setDuplicate] = useState<{ existing: LogbookDuplicate; fd: FormData } | null>(null);
   const [errors, setErrors] = useState<Partial<Record<RequiredField, string>>>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -196,6 +211,16 @@ export function ExpenseForm({
     setFromCatalog(filled);
   }
 
+  const chosenVehicle = vehicles.find((v) => v.plate === vehicleChoice);
+  // The same rules the server applies; a linked expense can always be unchecked.
+  const logbookReason =
+    logbookLinkBlocker({
+      ledgerDate,
+      fleetVehicle: chosenVehicle !== undefined,
+      value: valueDigits === "" ? null : Number(valueDigits),
+      needsReview: expense?.needsReview ?? false,
+    }) ?? (chosenVehicle?.sold ? "Este vehículo ya fue vendido y no admite cambios." : null);
+
   function clearError(field: RequiredField) {
     setErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev));
   }
@@ -207,6 +232,7 @@ export function ExpenseForm({
       value: String(fd.get("value") ?? "").replace(/\D/g, "") !== "",
       nit: nit !== "",
       vehicle: String(fd.get("vehicle") ?? "").trim() !== "",
+      logbookKind: !toLogbook || logbookKind !== "",
     };
     const missing = REQUIRED_ORDER.filter((f) => !filled[f]);
     setErrors(Object.fromEntries(missing.map((f) => [f, REQUIRED_MESSAGES[f]])));
@@ -215,15 +241,33 @@ export function ExpenseForm({
       form.querySelector<HTMLElement>(`#${FIELD_IDS[missing[0]]}`)?.focus();
       return;
     }
+    send(fd);
+  }
+
+  function send(fd: FormData) {
     setServerError(null);
     startTransition(async () => {
       // Photos are shrunk in the browser first: the server caps a file at 4 MB.
       const file = fd.get("file");
       if (file instanceof File && file.size > 0) fd.set("file", await optimizeFile(file));
       const result = await (expense ? updateExpenseAction(expense.id, fd) : createExpenseAction(ledgerId, fd));
-      if (result.ok) onDone(result.message);
-      else setServerError(result.error);
+      if (result.ok) {
+        setDuplicate(null);
+        onDone(result.message);
+      } else if ("duplicate" in result) {
+        // Nothing was saved: the user decides whether the existing entry is this expense.
+        setDuplicate({ existing: result.duplicate, fd });
+      } else {
+        setDuplicate(null);
+        setServerError(result.error);
+      }
     });
+  }
+
+  function answerDuplicate(answer: string) {
+    if (!duplicate) return;
+    duplicate.fd.set("logbookDuplicate", answer);
+    send(duplicate.fd);
   }
 
   return (
@@ -255,7 +299,10 @@ export function ExpenseForm({
             <PesosField
               defaultValue={expense?.value}
               error={errors.value}
-              onEdit={() => clearError("value")}
+              onEdit={(digits) => {
+                setValueDigits(digits);
+                clearError("value");
+              }}
             />
           </FormField>
         </Group>
@@ -404,6 +451,65 @@ export function ExpenseForm({
           </FormField>
         </Group>
 
+        <Group title="Bitácora">
+          <label className={`flex min-h-11 items-start gap-2 ${logbookReason && !toLogbook ? "opacity-70" : ""}`}>
+            <input
+              type="checkbox"
+              name="toLogbook"
+              checked={toLogbook}
+              disabled={logbookReason !== null && !toLogbook}
+              onChange={(e) => setToLogbook(e.target.checked)}
+              aria-describedby="expense-logbook-hint"
+              className="mt-0.5 size-5 shrink-0"
+            />
+            <span>
+              <span className="font-medium text-foreground">A bitácora</span>
+              <span
+                id="expense-logbook-hint"
+                className={`block text-xs ${logbookReason && toLogbook ? "font-medium text-destructive" : "text-muted-foreground"}`}
+              >
+                {logbookReason ?? "Registra este gasto como mantenimiento del vehículo."}
+              </span>
+            </span>
+          </label>
+          {toLogbook && (
+            <>
+              <FormField label="Tipo de mantenimiento" id="expense-logbook-kind" required error={errors.logbookKind}>
+                <NativeSelect
+                  id="expense-logbook-kind"
+                  name="logbookKind"
+                  className="h-11 md:h-10"
+                  value={logbookKind}
+                  onChange={(e) => {
+                    setLogbookKind(e.target.value as ServiceKind | "");
+                    clearError("logbookKind");
+                  }}
+                  {...describe("expense-logbook-kind", errors.logbookKind)}
+                >
+                  <option value="">Elige el tipo…</option>
+                  {SERVICE_KINDS.map((kind) => (
+                    <option key={kind} value={kind}>
+                      {SERVICE_KIND_LABELS[kind]}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </FormField>
+              <FormField label="Kilometraje" id="expense-logbook-km" hint="Opcional.">
+                <Input
+                  id="expense-logbook-km"
+                  name="logbookKm"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  className={`num ${FIELD}`}
+                  defaultValue={expense?.logbook?.km ?? ""}
+                  maxLength={11}
+                  aria-describedby="expense-logbook-km-msg"
+                />
+              </FormField>
+            </>
+          )}
+        </Group>
+
         <Group title="Factura">
           <FormField label="Nº de factura" id="expense-invoice">
             <Input
@@ -489,6 +595,13 @@ export function ExpenseForm({
           </Button>
         </div>
       </div>
+      <LogbookDuplicateDialog
+        existing={duplicate?.existing ?? null}
+        pending={pending}
+        onLink={(serviceId) => answerDuplicate(`link:${serviceId}`)}
+        onCreate={() => answerDuplicate("create")}
+        onCancel={() => setDuplicate(null)}
+      />
     </form>
   );
 }

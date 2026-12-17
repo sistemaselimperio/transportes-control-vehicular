@@ -25,11 +25,15 @@ const BULK_NAMES: Record<BulkKind, string> = {
   fuel: "combustible",
 };
 
+/** A record sent from a petty-cash expense is read-only here: the expense is its source of truth. */
+const FROM_PETTY_CASH = "Este registro viene de la caja menor; corrígelo desde la planilla.";
+
 export function createLogbookCommands(repo: LogbookRepository, today: () => IsoDate) {
   /** The vehicle of an existing record, which must still accept changes. */
   async function loadEntryVehicle(kind: EntryKind, id: number): Promise<VehicleRef> {
     const vehicle = await repo.findEntryVehicle(kind, id);
     if (!vehicle) throw new RuleError("El registro ya no existe.");
+    if (await repo.isFromPettyCash(kind, id)) throw new RuleError(FROM_PETTY_CASH);
     assertEditable(vehicle.status);
     return vehicle;
   }
@@ -67,6 +71,14 @@ export function createLogbookCommands(repo: LogbookRepository, today: () => IsoD
       const vehicle = await repo.findVehicle(plate);
       if (!vehicle) throw new RuleError(`El vehículo ${plate} no existe.`);
       assertEditable(vehicle.status);
+      if (kind === "service") {
+        // Rejected, not skipped: the count the user confirmed is exactly what would be deleted.
+        const linked = await repo.countFromPettyCash(vehicle.id, range);
+        if (linked > 0) {
+          const them = linked === 1 ? "1 registro viene" : `${linked} registros vienen`;
+          throw new RuleError(`${them} de la caja menor: corrígel${linked === 1 ? "o" : "os"} desde la planilla. No se eliminó nada.`);
+        }
+      }
       const count = await repo.removeMany(kind, vehicle.id, range);
       if (count === 0) throw new RuleError("No hay registros para eliminar.");
       const what = count === 1 ? "Se eliminó 1 registro" : `Se eliminaron ${count} registros`;

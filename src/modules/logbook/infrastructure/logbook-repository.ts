@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gte, ilike, inArray, isNull, lte, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, ilike, inArray, isNotNull, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import { db, schema } from "@/db";
 import type { OilItem } from "@/modules/maintenance/domain/oil-items";
@@ -136,23 +136,40 @@ async function selectServices(scope: LogbookScope, page?: number, limit?: number
       km: t.km,
       price: t.price,
       notes: t.notes,
+      pettyCashExpenseId: t.pettyCashExpenseId,
+      ledgerNumber: schema.pettyCashLedgers.number,
+      attachmentPath: schema.pettyCashExpenses.attachmentPath,
     })
     .from(t)
     .innerJoin(schema.vehicles, eq(t.vehicleId, schema.vehicles.id))
+    .leftJoin(schema.pettyCashExpenses, eq(schema.pettyCashExpenses.id, t.pettyCashExpenseId))
+    .leftJoin(schema.pettyCashLedgers, eq(schema.pettyCashLedgers.id, schema.pettyCashExpenses.ledgerId))
     .where(scopeFilter(t, scope, SERVICE_FILTERS))
     .orderBy(desc(t.date), desc(t.id))
     .$dynamic();
   return limitRows(query, page, limit);
 }
 
+/** Folds the joined petty-cash columns into `pettyCash`. */
+async function completeServices(rows: Awaited<ReturnType<typeof selectServices>>): Promise<ServiceRow[]> {
+  const withDriver = await withDrivers(rows);
+  return withDriver.map(({ pettyCashExpenseId, ledgerNumber, attachmentPath, ...row }) => ({
+    ...row,
+    pettyCash:
+      pettyCashExpenseId === null
+        ? null
+        : { expenseId: pettyCashExpenseId, ledgerNumber: ledgerNumber ?? 0, hasAttachment: attachmentPath !== null },
+  }));
+}
+
 export async function loadServiceRows(scope: LogbookScope, limit?: number): Promise<ServiceRow[]> {
-  return withDrivers(await selectServices(scope, undefined, limit));
+  return completeServices(await selectServices(scope, undefined, limit));
 }
 
 /** One page of services; drivers are resolved for those rows only. */
 export async function loadServicePage(scope: LogbookScope, page: number): Promise<RowsPage<ServiceRow>> {
   const found = toPage(await selectServices(scope, page));
-  return { rows: await withDrivers(found.rows), hasNext: found.hasNext };
+  return { rows: await completeServices(found.rows), hasNext: found.hasNext };
 }
 
 async function selectOil(scope: LogbookScope, page?: number, limit?: number) {
@@ -316,6 +333,27 @@ export async function findVehicleIdByPlate(plate: string): Promise<number | null
   return vehicle?.id ?? null;
 }
 
+/**
+ * The invoice attached to the petty-cash expense a service was sent from; null when the service is
+ * not linked or the expense has no attachment. The only way the logbook reaches petty-cash files.
+ */
+export async function findPettyCashAttachmentOfService(
+  serviceId: number,
+): Promise<{ path: string; name: string; mimeType: string } | null> {
+  const [row] = await db
+    .select({
+      path: schema.pettyCashExpenses.attachmentPath,
+      name: schema.pettyCashExpenses.attachmentName,
+      mimeType: schema.pettyCashExpenses.attachmentMime,
+    })
+    .from(schema.vehicleServices)
+    .innerJoin(schema.pettyCashExpenses, eq(schema.pettyCashExpenses.id, schema.vehicleServices.pettyCashExpenseId))
+    .where(eq(schema.vehicleServices.id, serviceId))
+    .limit(1);
+  if (!row?.path) return null;
+  return { path: row.path, name: row.name ?? "factura", mimeType: row.mimeType ?? "application/octet-stream" };
+}
+
 /** Every driver who ever had this vehicle, A to Z (for the driver filter). */
 export async function loadDriversOfVehicle(vehicleId: number): Promise<Array<{ id: number; name: string }>> {
   return db
@@ -387,6 +425,29 @@ export const logbookRepository: LogbookRepository = {
       .innerJoin(schema.vehicleClasses, eq(schema.vehicles.classId, schema.vehicleClasses.id))
       .where(eq(t.id, id));
     return vehicle ? toVehicleRef(vehicle) : null;
+  },
+  async isFromPettyCash(kind, id) {
+    if (kind !== "service") return false;
+    const [row] = await db
+      .select({ expenseId: schema.vehicleServices.pettyCashExpenseId })
+      .from(schema.vehicleServices)
+      .where(eq(schema.vehicleServices.id, id));
+    return row?.expenseId != null;
+  },
+  async countFromPettyCash(vehicleId, range) {
+    const t = schema.vehicleServices;
+    const [row] = await db
+      .select({ count: count() })
+      .from(t)
+      .where(
+        and(
+          eq(t.vehicleId, vehicleId),
+          isNotNull(t.pettyCashExpenseId),
+          range.from ? gte(t.date, range.from) : undefined,
+          range.to ? lte(t.date, range.to) : undefined,
+        ),
+      );
+    return row?.count ?? 0;
   },
   async create(kind, vehicleId, values) {
     // Each branch narrows `values` to its kind; the casts only tell TypeScript what the kind already proved.

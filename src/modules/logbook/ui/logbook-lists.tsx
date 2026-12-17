@@ -12,7 +12,15 @@ import { formatKm } from "@/modules/vehicles/domain/vehicle-row";
 import type { ActionResult } from "@/modules/vehicles/application/vehicle-actions";
 import { deleteOilChangeAction } from "@/modules/vehicles/application/vehicle-actions";
 import { deleteLogbookEntryAction } from "../application/logbook-actions";
-import { SERVICE_KIND_LABELS, type FuelRow, type OilRow, type ServiceRow, type TireRow } from "../domain/logbook";
+import {
+  pettyCashOriginLabel,
+  SERVICE_KIND_LABELS,
+  type FuelRow,
+  type OilRow,
+  type PettyCashOrigin,
+  type ServiceRow,
+  type TireRow,
+} from "../domain/logbook";
 
 const PLATE_LINK = "plate outline-none hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring/70";
 
@@ -30,12 +38,17 @@ interface Summary {
 
 const joinDetail = (parts: Array<string | null | undefined>) => parts.filter(Boolean).join(" · ") || null;
 
+/** What every record the lists show has; `pettyCash` only on services sent from the petty cash. */
+type Row = { id: number; plate: string; date: string; driverName: string | null; pettyCash?: PettyCashOrigin | null };
+
 /** How one kind of record is shown and deleted. */
-interface Spec<T extends { id: number; plate: string; date: string; driverName: string | null }> {
+interface Spec<T extends Row> {
   /** Singular noun for accessible labels ("servicio de ABC-123"). */
   noun: string;
   columns: ReadonlyArray<{ header: string; cell: (row: T) => ReactNode; right?: boolean; muted?: boolean }>;
   summary: (row: T) => Summary;
+  /** Extra content under a record on cards and phone lines (the table puts it in its own column). */
+  footer?: (row: T) => ReactNode;
   remove: (id: number) => Promise<ActionResult>;
 }
 
@@ -45,7 +58,15 @@ export const SERVICE_SPEC: Spec<ServiceRow> = {
     { header: "Fecha", cell: (r) => formatDisplayDate(r.date) },
     { header: "Placa", cell: (r) => <PlateLink plate={r.plate} /> },
     { header: "Tipo", cell: (r) => SERVICE_KIND_LABELS[r.kind] },
-    { header: "Descripción", cell: (r) => <span className="block min-w-64 font-medium break-words whitespace-pre-line">{r.description}</span> },
+    {
+      header: "Descripción",
+      cell: (r) => (
+        <span className="block min-w-64 font-medium break-words whitespace-pre-line">
+          {r.description}
+          {r.pettyCash && <PettyCashNote origin={r.pettyCash} serviceId={r.id} />}
+        </span>
+      ),
+    },
     { header: "Proveedor", cell: (r) => r.provider ?? "—" },
     { header: "Conductor", cell: (r) => r.driverName ?? "—" },
     { header: "Precio", cell: (r) => priceText(r.price), right: true },
@@ -56,6 +77,7 @@ export const SERVICE_SPEC: Spec<ServiceRow> = {
     detail: joinDetail([SERVICE_KIND_LABELS[r.kind], r.provider, r.notes]),
     amount: r.price === null ? null : formatPrice(r.price),
   }),
+  footer: (r) => r.pettyCash && <PettyCashNote origin={r.pettyCash} serviceId={r.id} />,
   remove: (id) => deleteLogbookEntryAction("service", id),
 };
 
@@ -123,6 +145,28 @@ export const FUEL_SPEC: Spec<FuelRow> = {
   }),
   remove: (id) => deleteLogbookEntryAction("fuel", id),
 };
+
+/**
+ * Where a service sent from the petty cash came from, with a link to its invoice. The record is
+ * read-only here: it is corrected from the planilla.
+ */
+function PettyCashNote({ origin, serviceId }: { origin: PettyCashOrigin; serviceId: number }) {
+  return (
+    <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs font-normal whitespace-normal text-muted-foreground">
+      <span>{pettyCashOriginLabel(origin)}</span>
+      {origin.hasAttachment && (
+        <a
+          href={`/api/bitacora/servicios/${serviceId}/factura`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-medium text-foreground underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
+        >
+          Ver factura
+        </a>
+      )}
+    </span>
+  );
+}
 
 function PlateLink({ plate }: { plate: string }) {
   return (
@@ -225,8 +269,6 @@ interface ListProps<T> {
   onResult: (result: ActionResult) => void;
 }
 
-type Row = { id: number; plate: string; date: string; driverName: string | null };
-
 type Column<T extends Row> = Spec<T>["columns"][number];
 
 const cellClass = <T extends Row>(c: Column<T>) =>
@@ -237,9 +279,11 @@ const headerClass = <T extends Row>(c: Column<T>) => `micro-label px-4 py-3 font
 /** A fleet-wide list: a table from `md`, cards on phones. */
 function LogList<T extends Row>({ spec, rows, total, empty, onEdit, onResult }: ListProps<T> & { spec: Spec<T> }) {
   if (rows.length === 0) return <p className="text-sm text-muted-foreground">{empty}</p>;
-  const actions = (r: T) => (
-    <RowActions noun={spec.noun} plate={r.plate} date={r.date} onEdit={() => onEdit(r)} remove={() => spec.remove(r.id)} onResult={onResult} />
-  );
+  // A record sent from the petty cash is corrected from its planilla, never here.
+  const actions = (r: T) =>
+    r.pettyCash ? null : (
+      <RowActions noun={spec.noun} plate={r.plate} date={r.date} onEdit={() => onEdit(r)} remove={() => spec.remove(r.id)} onResult={onResult} />
+    );
   return (
     <>
       <ul className="grid gap-3 md:hidden">
@@ -260,6 +304,7 @@ function LogList<T extends Row>({ spec, rows, total, empty, onEdit, onResult }: 
               </div>
               {s.detail && <p className="text-sm text-muted-foreground">{s.detail}</p>}
               {r.driverName && <p className="text-sm text-muted-foreground">Conductor: {r.driverName}</p>}
+              {spec.footer?.(r)}
             </li>
           );
         })}
@@ -368,6 +413,7 @@ function CompactLines<T extends Row>({ spec, rows }: { spec: Spec<T>; rows: read
               </p>
               {s.detail && <p className="text-muted-foreground">{s.detail}</p>}
               {r.driverName && <p className="text-muted-foreground">Conductor: {r.driverName}</p>}
+              {spec.footer?.(r)}
             </div>
             {s.amount && <span className="num shrink-0 font-medium">{s.amount}</span>}
           </li>
