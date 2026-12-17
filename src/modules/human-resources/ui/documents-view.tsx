@@ -33,6 +33,11 @@ export function DocumentsView({ view }: { view: DocumentsData }) {
     onGenerated: () => setGenerating(false),
     // The link takes the panel's place; closing it brings the panel back as it was.
     onShared: () => setGenerating(false),
+    // Work left open by a reload or a redeploy: show it again where it was.
+    onRestored: () => {
+      setGenerating(true);
+      flash("Se recuperó el documento que estabas haciendo.");
+    },
   });
 
   const copy = async (url: string) => {

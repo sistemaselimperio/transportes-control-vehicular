@@ -1,10 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { saveGeneratedDocumentAction, shareDocumentAction } from "../application/document-actions";
 import type { TemplateView } from "../application/document-queries";
 import { pickableEmployees, pickableTemplates } from "../domain/document-lists";
 import { draftTemplate, fillTemplate, renderDocument } from "../domain/document-text";
+import { DRAFT_STORAGE_KEY, parseDraft, serializeDraft } from "../domain/generator-draft";
 import type { DocumentCompany, DocumentEmployee } from "../domain/document-types";
 import { defaultLogoRef } from "../domain/history-snapshot";
 import { AUTENTIC_URL, signingPath } from "../domain/shared-document";
@@ -23,6 +24,26 @@ interface Options {
   onGenerated: () => void;
   /** After a signing link was created, so the screen can make room for the link. */
   onShared: () => void;
+  /** A draft left by a reload, a closed tab or a redeploy was put back in the generator. */
+  onRestored: () => void;
+}
+
+/* The browser may refuse storage (private mode, full quota): the draft is a convenience, never an error. */
+function readDraft(): string | null {
+  try {
+    return window.localStorage.getItem(DRAFT_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeDraft(value: string | null) {
+  try {
+    if (value === null) window.localStorage.removeItem(DRAFT_STORAGE_KEY);
+    else window.localStorage.setItem(DRAFT_STORAGE_KEY, value);
+  } catch {
+    /* ignored on purpose */
+  }
 }
 
 export interface ShareLink {
@@ -32,7 +53,7 @@ export interface ShareLink {
 }
 
 /** The state and the actions of the generator panel: pick a base document and an employee (in any order), fill, preview, download, print, share. */
-export function useDocumentGenerator({ employees, companies, isleroLogoUrl, templates, flash, onError, onGenerated, onShared }: Options) {
+export function useDocumentGenerator({ employees, companies, isleroLogoUrl, templates, flash, onError, onGenerated, onShared, onRestored }: Options) {
   const [templateId, setTemplateId] = useState("");
   const [employeeId, setEmployeeId] = useState("");
   /* Temporary extra text: used only in the current PDF, never saved in the template. */
@@ -58,6 +79,38 @@ export function useDocumentGenerator({ employees, companies, isleroLogoUrl, temp
   const input = ui && defaults ? (edits?.scope === scope ? edits.input : defaults) : null;
   const setInput = (next: unknown) => setEdits({ scope, input: next });
   const active = ui && input ? ui : undefined;
+
+  /* The draft: restored once after mount (storage does not exist on the server), then saved on every change. */
+  const [hydrated, setHydrated] = useState(false);
+  const restoredOnce = useRef(false);
+  useEffect(() => {
+    if (restoredOnce.current) return;
+    restoredOnce.current = true;
+    const draft = parseDraft(readDraft(), new Date(), {
+      templateIds: new Set(templates.map((t) => t.id)),
+      employeeIds: new Set(employees.map((e) => e.id)),
+    });
+    if (draft) {
+      /* A one-time sync from browser storage, which does not exist during the server render. */
+      /* eslint-disable react-hooks/set-state-in-effect */
+      setTemplateId(draft.templateId);
+      setEmployeeId(draft.employeeId);
+      setExtra(draft.extra);
+      setExtraPos(draft.extraPos);
+      if (draft.input !== undefined) setEdits({ scope: `${draft.templateId}:${draft.employeeId}`, input: draft.input });
+      onRestored();
+    }
+    setHydrated(true);
+    /* eslint-enable react-hooks/set-state-in-effect */
+    // Runs once: later changes to the lists must not bring an old draft back.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const draftInput = edits?.scope === scope ? edits.input : undefined;
+  useEffect(() => {
+    if (!hydrated) return;
+    writeDraft(serializeDraft({ templateId, employeeId, extra, extraPos, input: draftInput, savedAt: new Date().toISOString() }));
+  }, [hydrated, templateId, employeeId, extra, extraPos, draftInput]);
 
   const isIslero = `${employee?.position ?? ""} ${employee?.workLocation ?? ""}`.toLowerCase().includes("isler");
   const defaultLogo = isIslero ? (isleroLogoUrl ?? company?.logoPath ?? null) : (company?.logoPath ?? null);
@@ -180,6 +233,7 @@ export function useDocumentGenerator({ employees, companies, isleroLogoUrl, temp
       return false;
     }
     await saveHistory();
+    writeDraft(null);
     flash(output === "print" ? `Enviado a imprimir: ${template!.name} — ${employee!.fullName}.` : `PDF generado: ${template!.name} — ${employee!.fullName}.`);
     onGenerated();
     return true;
@@ -201,6 +255,7 @@ export function useDocumentGenerator({ employees, companies, isleroLogoUrl, temp
         onError(result.error);
         return;
       }
+      writeDraft(null);
       setShareLink({ url: `${window.location.origin}${signingPath(result.value.token)}`, name: employee.fullName, label: active.spec.label });
       onShared();
     } catch {
