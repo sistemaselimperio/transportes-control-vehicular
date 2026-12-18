@@ -41,15 +41,20 @@ describe("receptionSchema", () => {
 
 describe("enturnSchema", () => {
   const stop = { destination: " Finca La Esperanza ", weightKg: "4,200.00" };
-  const valid = { turnDayId: "3", neededTime: "07:30", stops: [stop] };
+  const valid = { date: "2026-12-14", neededTime: "07:30", stops: [stop] };
 
-  it("coerces the id, trims the address and reads each weight in kilograms", () => {
+  it("keeps the date, trims the address and reads each weight in kilograms", () => {
     expect(enturnSchema.parse(valid)).toEqual({
-      turnDayId: 3,
+      date: "2026-12-14",
       neededTime: "07:30",
       notes: null,
       stops: [{ remissionNumber: null, destination: "Finca La Esperanza", mapsUrl: null, weightKg: 4200, filePath: null, clientLocationId: null, companyPointId: null, puntoId: null }],
     });
+  });
+  it("refuses a date that is not a calendar day", () => {
+    for (const date of ["", "mañana", "14/12/2026", "2026-02-30", "2026-13-01", 3]) {
+      expect(enturnSchema.safeParse({ ...valid, date }).success).toBe(false);
+    }
   });
   it("takes several stops in order", () => {
     const parsed = enturnSchema.parse({ ...valid, stops: [stop, { ...stop, destination: "Obra", weightKg: "1500" }] });

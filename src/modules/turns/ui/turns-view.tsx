@@ -45,7 +45,7 @@ export function TurnsView({
   defaultHours,
   reception,
   enturnOptions,
-  defaultEnturnDayId,
+  defaultEnturnDate,
   tomorrow,
   now,
 }: {
@@ -72,7 +72,7 @@ export function TurnsView({
   reception: { todayDay: TurnDayRow | null; nextDay: TurnDayRow | null };
   /** The jornadas the user may enturn on right now, the next one first. */
   enturnOptions: readonly EnturnOption[];
-  defaultEnturnDayId: number | null;
+  defaultEnturnDate: string;
   /** The next jornada and how many anticipadas it already has; null when it does not exist. */
   tomorrow: { date: string; count: number } | null;
 }) {
@@ -96,7 +96,7 @@ export function TurnsView({
     setMaxWeight("");
   }
   const noJornada = !multiDay && !day;
-  const enturn = { reception, now, today, options: enturnOptions, defaultDayId: defaultEnturnDayId, addresses, requireLocation: requiresClientLocation, requirePoint: requiresCompanyPoint, clients, points };
+  const enturn = { reception, now, today, options: enturnOptions, defaultDate: defaultEnturnDate, addresses, requireLocation: requiresClientLocation, requirePoint: requiresCompanyPoint, clients, points };
   // The strip is for looking ahead: it is not shown while the range already includes that day.
   const showTomorrow = tomorrow !== null && !(range.from <= tomorrow.date && tomorrow.date <= range.to);
 

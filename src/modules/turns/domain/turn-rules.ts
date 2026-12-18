@@ -4,6 +4,7 @@
  * Pure; the commands apply them and the UI uses the same functions.
  */
 import { todayInBogota, type IsoDate } from "@/modules/shared/domain/dates";
+import { isFreeBookingDate } from "./turn-calendar";
 import { TurnError } from "./turn-error";
 import { isClosedStatus, type TurnStatus } from "./turn-status";
 
@@ -55,6 +56,11 @@ export interface JornadaWindows extends TurnWindow {
   dayWindowEnabled: boolean;
 }
 
+/** A jornada with the date it belongs to: the rules of a request depend on how far that date is from today. */
+export interface DatedJornada extends JornadaWindows {
+  date: IsoDate;
+}
+
 /** The early window of a jornada. */
 export function earlyWindowOf(w: JornadaWindows): TurnWindow {
   return { opensAt: w.earlyOpensAt, closesAt: w.earlyClosesAt };
@@ -89,10 +95,13 @@ export function canCreateTurn(actor: TurnActor, day: JornadaWindows, now: Date):
 }
 
 /**
- * The origin to store on a new request, or null when the actor may not create one now. An enturnadora: the window
- * that is open. An admin: "anticipada" when it is still before the jornada's date in Bogotá, "del_dia" from then on.
+ * The origin to store on a new request, or null when the actor may not create one now. A date after the next
+ * working day (up to 30 days ahead) is booked freely, at any hour, by anyone who may enturn: "anticipada". Otherwise
+ * an enturnadora: the window that is open. An admin: "anticipada" when it is still before the jornada's date in
+ * Bogotá, "del_dia" from then on.
  */
 export function creationOrigin(actor: TurnActor, day: JornadaWindows, date: IsoDate, now: Date): WindowOrigin | null {
+  if ((actor.canAdmin || actor.canEnturn) && isFreeBookingDate(date, todayInBogota(now))) return "anticipada";
   if (!canCreateTurn(actor, day, now)) return null;
   if (actor.canAdmin) return todayInBogota(now) < date ? "anticipada" : "del_dia";
   return openWindowOrigin(day, now);
@@ -114,19 +123,23 @@ interface Authored {
   status: TurnStatus;
 }
 
-/** An enturnadora only her own request, still pendiente, while any window of the jornada is open. */
-function isOwnOpenPending(actor: TurnActor, turn: Authored, day: JornadaWindows, now: Date): boolean {
-  return actor.canEnturn && turn.createdBy === actor.userId && turn.status === "pendiente" && openWindowOrigin(day, now) !== null;
+/**
+ * An enturnadora only her own request, still pendiente, while any window of the jornada is open, or at any hour
+ * while its date is after the next working day (booked freely).
+ */
+function isOwnOpenPending(actor: TurnActor, turn: Authored, day: DatedJornada, now: Date): boolean {
+  if (!actor.canEnturn || turn.createdBy !== actor.userId || turn.status !== "pendiente") return false;
+  return isFreeBookingDate(day.date, todayInBogota(now)) || openWindowOrigin(day, now) !== null;
 }
 
 /** An admin a pendiente or asignado request at any time; an enturnadora her own pendiente one while open. */
-export function canCancelTurn(actor: TurnActor, turn: Authored, day: JornadaWindows, now: Date): boolean {
+export function canCancelTurn(actor: TurnActor, turn: Authored, day: DatedJornada, now: Date): boolean {
   if (actor.canAdmin) return turn.status === "pendiente" || turn.status === "asignado";
   return isOwnOpenPending(actor, turn, day, now);
 }
 
 /** An admin any request that is not finished; an enturnadora her own pendiente one while open. */
-export function canEditTurn(actor: TurnActor, turn: Authored, day: JornadaWindows, now: Date): boolean {
+export function canEditTurn(actor: TurnActor, turn: Authored, day: DatedJornada, now: Date): boolean {
   if (actor.canAdmin) return !isClosedStatus(turn.status);
   return isOwnOpenPending(actor, turn, day, now);
 }

@@ -341,10 +341,8 @@ export function receptionSummaryText(input: {
   return `${head}, y de ${formatTime12h(input.day.opens)} a ${formatTime12h(input.day.closes)} para hoy mismo.`;
 }
 
-/** The option of the "¿Para cuándo?" selector: "Para mañana", "Para hoy", "Para el lunes 21 dic", or the weekday and date. */
-export function enturnOptionLabel(option: { date: IsoDate; kind: "next" | "today" | "other"; origin: WindowOrigin }, today: IsoDate): string {
-  if (option.kind === "today") return "Para hoy";
-  if (option.kind === "next") return daysBetween(today, option.date) === 1 ? "Para mañana" : `Para el ${weekdayAndDateLower(option.date)}`;
+/** The option of the "¿Para cuándo?" selector: always the weekday and date ("Viernes 18 dic"), never "hoy" or "mañana". */
+export function enturnOptionLabel(option: { date: IsoDate; kind: "next" | "today" | "other"; origin: WindowOrigin }): string {
   return weekdayAndDate(option.date);
 }
 

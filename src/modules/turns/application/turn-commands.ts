@@ -13,7 +13,7 @@ import { isUuid } from "../domain/company-point";
 import { estimateDurationMinutes, type TripRecord } from "../domain/duration-estimate";
 import { hoursOf, windowsFromHours } from "../domain/jornada-hours";
 import { kgToTons, MAX_WEIGHT_KG, normalizeRemissionNumber } from "../domain/remission";
-import { earlyWindowRunsToday, isSunday, nextWorkingDay } from "../domain/turn-calendar";
+import { bookingDateProblem, earlyWindowRunsToday, isFreeBookingDate, isSunday, nextWorkingDay } from "../domain/turn-calendar";
 import { isTurnFilePath } from "../domain/turn-files";
 import {
   assertVehicleAssignable,
@@ -355,6 +355,21 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
     return day;
   }
 
+  /**
+   * The jornada of `date`, created when it does not exist by copying the hours of the latest one (the defaults when
+   * there is none); its early window falls on the previous working day. A lost insert race falls back to the winner's row.
+   */
+  async function ensureDay(date: IsoDate): Promise<TurnDayRecord> {
+    const existing = await ports.findDayByDate(date);
+    if (existing) return existing;
+    const hours = hoursOf(await ports.findLatestDay());
+    const created = await ports.insertDayIfAbsent({ date, ...windowsFromHours(date, hours), createdBy: null });
+    if (created) return created;
+    const winner = await ports.findDayByDate(date);
+    if (!winner) throw new TurnError("No se pudo crear el horario de ese día.");
+    return winner;
+  }
+
   async function turnOrFail(id: number): Promise<TurnRecord> {
     const turn = await ports.findTurn(id);
     if (!turn) throw new TurnError("La solicitud ya no existe. Recarga la página.");
@@ -503,22 +518,23 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
      * jornada is reused and a lost insert race falls back to the winner's row.
      */
     async ensureNextDay(): Promise<TurnDayRecord> {
-      const date = nextWorkingDay(todayInBogota(clock()));
-      const existing = await ports.findDayByDate(date);
-      if (existing) return existing;
-      const hours = hoursOf(await ports.findLatestDay());
-      const created = await ports.insertDayIfAbsent({ date, ...windowsFromHours(date, hours), createdBy: null });
-      if (created) return created;
-      const winner = await ports.findDayByDate(date);
-      if (!winner) throw new TurnError("No se pudo crear el horario de mañana.");
-      return winner;
+      return ensureDay(nextWorkingDay(todayInBogota(clock())));
     },
 
-    /** Creates a request (pendiente): its stops in order (remission, place, weight in kg each) and the needed hour. */
-    async enturn(actor: TurnActor, input: RequestInput & { turnDayId: number; stops: readonly StopInput[] }): Promise<void> {
+    /**
+     * Creates a request (pendiente) for a date: its stops in order (remission, place, weight in kg each) and the
+     * needed hour. The date is today up to 30 days ahead, never a Sunday. Today's and the next working day's
+     * jornadas must exist and have an open window (an admin: always); a later date is booked freely and its jornada
+     * is created on demand.
+     */
+    async enturn(actor: TurnActor, input: RequestInput & { date: IsoDate; stops: readonly StopInput[] }): Promise<void> {
       assertUser(actor);
-      const day = await dayOrFail(input.turnDayId);
       const now = clock();
+      const today = todayInBogota(now);
+      const problem = bookingDateProblem(input.date, today);
+      if (problem !== null) throw new TurnError(problem);
+      const day = isFreeBookingDate(input.date, today) ? await ensureDay(input.date) : await ports.findDayByDate(input.date);
+      if (!day) throw new TurnError("Ese día no tiene horario de pedidos.");
       const origin = creationOrigin(actor, day, day.date, now);
       if (origin === null) {
         throw new TurnError(

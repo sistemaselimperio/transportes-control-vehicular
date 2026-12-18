@@ -425,15 +425,15 @@ describe("originLabel / originCounts", () => {
 
 describe("enturnOptionLabel", () => {
   const TODAY = "2026-12-11";
-  it("calls the next day Mañana and today Hoy", () => {
-    expect(enturnOptionLabel({ date: "2026-12-12", kind: "next", origin: "anticipada" }, TODAY)).toBe("Para mañana");
-    expect(enturnOptionLabel({ date: TODAY, kind: "today", origin: "del_dia" }, TODAY)).toBe("Para hoy");
+  it("shows the date of the next day and of today instead of Mañana and Hoy", () => {
+    expect(enturnOptionLabel({ date: "2026-12-12", kind: "next", origin: "anticipada" })).toBe("Sábado 12 dic");
+    expect(enturnOptionLabel({ date: TODAY, kind: "today", origin: "del_dia" })).toBe("Viernes 11 dic");
   });
-  it("names the weekday when the next jornada is not tomorrow (Saturday to Monday)", () => {
-    expect(enturnOptionLabel({ date: "2026-12-14", kind: "next", origin: "anticipada" }, "2026-12-12")).toBe("Para el lunes 14 dic");
+  it("shows the date when the next jornada is not tomorrow (Saturday to Monday)", () => {
+    expect(enturnOptionLabel({ date: "2026-12-14", kind: "next", origin: "anticipada" })).toBe("Lunes 14 dic");
   });
   it("shows the date of any other jornada", () => {
-    expect(enturnOptionLabel({ date: "2026-12-09", kind: "other", origin: "del_dia" }, TODAY)).toBe("Miércoles 9 dic");
+    expect(enturnOptionLabel({ date: "2026-12-09", kind: "other", origin: "del_dia" })).toBe("Miércoles 9 dic");
   });
 });
 

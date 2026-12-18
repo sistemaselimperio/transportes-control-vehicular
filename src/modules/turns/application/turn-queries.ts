@@ -49,10 +49,10 @@ export interface TurnPageData {
   defaultHours: JornadaHours;
   /** Today's jornada and the next working day's (what the admin bar shows and edits); null when it does not exist. */
   reception: { todayDay: TurnDayRow | null; nextDay: TurnDayRow | null };
-  /** The jornadas the user may enturn on right now ("¿Para cuándo?"), the next one first; empty when none is open for her. */
+  /** Today and the next working day when the user may enturn on them right now, the next one first; every later date up to 30 days ahead is booked freely. */
   enturnOptions: EnturnOption[];
-  /** The option the selector starts on; null when there is none. */
-  defaultEnturnDayId: number | null;
+  /** The date the picker starts on. */
+  defaultEnturnDate: IsoDate;
   /** The next jornada with how many anticipadas it already has; null when it does not exist. */
   tomorrow: { date: string; dayId: number; count: number } | null;
 }
@@ -108,8 +108,8 @@ export async function getTurnPage(range: TurnRange, today: IsoDate, now: Date): 
   // Each day builds its own board, so the permissions of a row follow the window of its own jornada.
   const turns = days.flatMap((day) => buildTurnBoard({ actor, day, turns: rowsByDay.get(day.id) ?? [], now, history }).turns);
   const controlTurns = controlDay ? (rowsByDay.get(controlDay.id) ?? []) : [];
-  const candidates = [todayDay, nextDay, controlDay].filter((d): d is TurnDayRow => d !== null);
-  const { options, defaultDayId } = enturnOptions({ actor, days: candidates, today, now, controlDate: controlDateValue });
+  const candidates = [todayDay, nextDay].filter((d): d is TurnDayRow => d !== null);
+  const { options, defaultDate } = enturnOptions({ actor, days: candidates, today, now, controlDate: controlDateValue });
   return {
     board: buildTurnBoard({ actor, day: controlDay, turns: controlTurns, now, history }),
     turns,
@@ -123,7 +123,7 @@ export async function getTurnPage(range: TurnRange, today: IsoDate, now: Date): 
     defaultHours: hoursOf(latest),
     reception: { todayDay, nextDay },
     enturnOptions: options,
-    defaultEnturnDayId: defaultDayId,
+    defaultEnturnDate: defaultDate,
     tomorrow: nextDay ? { date: nextDay.date, dayId: nextDay.id, count: await countAnticipadas(nextDay.id) } : null,
   };
 }

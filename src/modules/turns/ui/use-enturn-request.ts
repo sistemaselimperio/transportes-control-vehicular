@@ -33,14 +33,15 @@ const pathsOf = (stops: readonly StopDraft[], current: StopDraft | null) =>
  * unmounts, unless the request kept them.
  */
 export function useEnturnRequest({
-  turnDayId,
+  date,
   clients,
   requireLocation,
   requirePoint,
   points,
   onCreated,
 }: {
-  turnDayId: number;
+  /** The day the request is for ("YYYY-MM-DD"); the server creates its jornada when it does not exist yet. */
+  date: string;
   clients: readonly CatalogClient[];
   requireLocation: boolean;
   /** Every stop must pick a company point; preselected from the series of the remission number. */
@@ -268,7 +269,7 @@ export function useEnturnRequest({
     const all = commitCurrent();
     if (!all || all.length === 0) return;
     run(
-      () => enturnAction({ turnDayId, neededTime: "", notes, stops: all.map(toStopPayload) }),
+      () => enturnAction({ date, neededTime: "", notes, stops: all.map(toStopPayload) }),
       () => {
         // The request keeps the files now: forget them (also for the unmount cleanup) without discarding.
         latest.current = { stops: [], current: null };

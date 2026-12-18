@@ -21,7 +21,7 @@ import { useEnturnRequest } from "./use-enturn-request";
  * checks the window and the remissions again.
  */
 export function EnturnForm({
-  turnDayId,
+  date,
   addresses,
   requireLocation,
   requirePoint,
@@ -29,7 +29,8 @@ export function EnturnForm({
   points,
   onCreated,
 }: {
-  turnDayId: number;
+  /** The day the request is for ("YYYY-MM-DD"). */
+  date: string;
   addresses: readonly string[];
   /** Every stop must link to a client and finca of the catalog. */
   requireLocation: boolean;
@@ -40,7 +41,7 @@ export function EnturnForm({
   /** Runs once the request was created, to close the dialog around the form. */
   onCreated?: () => void;
 }) {
-  const state = useEnturnRequest({ turnDayId, clients, requireLocation, requirePoint, points, onCreated });
+  const state = useEnturnRequest({ date, clients, requireLocation, requirePoint, points, onCreated });
   const hasStops = state.stops.length > 0;
 
   return (

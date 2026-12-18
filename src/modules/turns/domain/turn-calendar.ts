@@ -33,3 +33,30 @@ export function previousWorkingDay(iso: IsoDate): IsoDate {
   const previous = addDays(iso, -1);
   return isSunday(previous) ? addDays(previous, -1) : previous;
 }
+
+/** How many days ahead of today a request can be made. */
+export const MAX_ADVANCE_DAYS = 30;
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The message of a date nobody may enturn on (invalid, past, a Sunday or too far ahead), or null when it is fine. */
+export function bookingDateProblem(date: IsoDate, today: IsoDate): string | null {
+  if (!ISO_DAY.test(date) || addDays(date, 0) !== date) return "La fecha no es válida.";
+  if (date < today) return "Esa fecha ya pasó.";
+  if (isSunday(date)) return "No hay pedidos los domingos.";
+  if (date > addDays(today, MAX_ADVANCE_DAYS)) return `Solo se puede pedir hasta con ${MAX_ADVANCE_DAYS} días de anticipación.`;
+  return null;
+}
+
+/** Whether a request may be made for `date`: today up to today + 30 days, never on a Sunday. */
+export function isBookableDate(date: IsoDate, today: IsoDate): boolean {
+  return bookingDateProblem(date, today) === null;
+}
+
+/**
+ * Whether `date` is booked freely, at any hour and by anyone who may enturn: bookable and after the next working
+ * day. Today and the next working day keep the reception windows.
+ */
+export function isFreeBookingDate(date: IsoDate, today: IsoDate): boolean {
+  return isBookableDate(date, today) && date > nextWorkingDay(today);
+}

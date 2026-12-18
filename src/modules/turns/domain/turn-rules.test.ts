@@ -15,12 +15,13 @@ import {
   TurnError,
   validateWindow,
   windowStatus,
-  type JornadaWindows,
+  type DatedJornada,
   type TurnActor,
 } from "./turn-rules";
 
 // Same-day window 07:00-17:00 Bogotá on Friday 2026-11-27; the anticipada one is Thursday 07:00-17:00.
-const day: JornadaWindows = {
+const day: DatedJornada = {
+  date: "2026-11-27",
   opensAt: new Date("2026-11-27T12:00:00Z"),
   closesAt: new Date("2026-11-27T22:00:00Z"),
   dayWindowEnabled: true,
@@ -219,5 +220,56 @@ describe("closeDayWindowNow", () => {
   it("is null when it is not open, or switched off", () => {
     expect(closeDayWindowNow(day, BETWEEN)).toBeNull();
     expect(closeDayWindowNow({ ...day, dayWindowEnabled: false }, INSIDE)).toBeNull();
+  });
+});
+
+// Friday 2026-11-27 10:00 Bogotá: the next working day is Saturday 11-28, so Monday 11-30 on is freely booked.
+describe("free-booking dates (after the next working day)", () => {
+  const NOW = new Date("2026-11-27T15:00:00Z");
+  const MONDAY = "2026-11-30";
+  // The jornada of Monday: its early window is Saturday 07:00-17:00 and its own one Monday 06:00-18:00.
+  const monday: DatedJornada = {
+    date: MONDAY,
+    opensAt: new Date("2026-11-30T11:00:00Z"),
+    closesAt: new Date("2026-11-30T23:00:00Z"),
+    dayWindowEnabled: true,
+    earlyOpensAt: new Date("2026-11-28T12:00:00Z"),
+    earlyClosesAt: new Date("2026-11-28T22:00:00Z"),
+  };
+  const own = { createdBy: "e1", status: "pendiente" as const };
+
+  it("lets an enturner and an admin create at any hour, stored as anticipada", () => {
+    expect(creationOrigin(enturner, monday, MONDAY, NOW)).toBe("anticipada");
+    expect(creationOrigin(admin, monday, MONDAY, NOW)).toBe("anticipada");
+    expect(creationOrigin(enturner, monday, MONDAY, new Date("2026-11-27T03:00:00Z"))).toBe("anticipada");
+  });
+  it("still refuses a user without a flag", () => expect(creationOrigin(nobody, monday, MONDAY, NOW)).toBeNull());
+  it("keeps the window for the next working day and for today", () => {
+    expect(creationOrigin(enturner, { ...day, dayWindowEnabled: false }, "2026-11-28", NOW)).toBeNull();
+    expect(creationOrigin(enturner, day, "2026-11-27", AT_CLOSE)).toBeNull();
+  });
+  it("refuses a date beyond 30 days or a Sunday as free booking", () => {
+    expect(creationOrigin(enturner, monday, "2027-01-15", NOW)).toBeNull();
+    expect(creationOrigin(enturner, monday, "2026-11-29", NOW)).toBeNull();
+  });
+  it("lets an enturner edit and cancel her own pendiente request at any hour while the date is free", () => {
+    for (const can of [canEditTurn, canCancelTurn]) {
+      expect(can(enturner, own, monday, NOW)).toBe(true);
+      expect(can(enturner, own, monday, new Date("2026-11-27T03:00:00Z"))).toBe(true);
+      expect(can(enturner, { createdBy: "e2", status: "pendiente" }, monday, NOW)).toBe(false);
+      expect(can(enturner, { createdBy: "e1", status: "asignado" }, monday, NOW)).toBe(false);
+    }
+  });
+  it("applies the window again once the date becomes the next working day", () => {
+    // Saturday 11-28 18:00 Bogotá: Monday is now the next working day and its early window (Saturday 07-17) is closed.
+    const saturdayEvening = new Date("2026-11-28T23:00:00Z");
+    for (const can of [canEditTurn, canCancelTurn]) {
+      expect(can(enturner, own, monday, saturdayEvening)).toBe(false);
+      expect(can(enturner, own, monday, new Date("2026-11-28T15:00:00Z"))).toBe(true); // window open
+    }
+  });
+  it("leaves the admin rules unchanged", () => {
+    expect(canCancelTurn(admin, { createdBy: "e1", status: "en_camino" }, monday, NOW)).toBe(false);
+    expect(canEditTurn(admin, { createdBy: "e1", status: "en_camino" }, monday, NOW)).toBe(true);
   });
 });

@@ -136,9 +136,17 @@ const stopEditSchema = z.object({
     .refine((v) => v === undefined || v === null || isTurnFilePath(v), "El archivo de la remisión no es válido."),
 });
 
-/** A new request: the jornada, the hour and note, and its stops in order. */
+/** The day a request is for ("YYYY-MM-DD"): its jornada is found, or created on demand when the date is booked freely. */
+const isoDateField = z.string().refine((v) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const [y, m, d] = v.split("-").map(Number);
+  const parsed = new Date(Date.UTC(y, m - 1, d));
+  return parsed.getUTCFullYear() === y && parsed.getUTCMonth() === m - 1 && parsed.getUTCDate() === d;
+}, "La fecha no es válida.");
+
+/** A new request: the date, the hour and note, and its stops in order. */
 export const enturnSchema = z.object({
-  turnDayId: z.coerce.number().int().positive("El día no es válido."),
+  date: isoDateField,
   ...requestFields,
   stops: z.array(stopSchema).min(1, "Agrega al menos una parada.").max(MAX_STOPS, `Una solicitud admite hasta ${MAX_STOPS} paradas.`),
 });

@@ -337,7 +337,7 @@ describe("ensureNextDay", () => {
 
 describe("enturn (create a request)", () => {
   const stopInput = { destination: " Finca La Esperanza ", weightKg: 4200, remissionNumber: "CEM-320", filePath: FILE };
-  const input = { turnDayId: 1, neededTime: "08:30", stops: [stopInput] };
+  const input = { date: "2026-11-27", neededTime: "08:30", stops: [stopInput] };
   // 08:30 Bogotá on 2026-11-27 is 13:30Z.
   const NEEDED = new Date("2026-11-27T13:30:00Z");
 
@@ -464,6 +464,34 @@ describe("enturn (create a request)", () => {
     await createTurnCommands(ports, () => EARLY).cancel(enturner, 1);
     expect(calls.transitions).toHaveLength(1);
   });
+  describe("her own request on a freely booked date (after the next working day)", () => {
+    // Friday 11-27 is today: Monday 11-30 is free, Saturday 11-28 is the next working day.
+    const MONDAY_DAY: TurnDayRecord = { ...DAY, id: 5, date: "2026-11-30", earlyOpensAt: new Date("2026-11-28T12:00:00Z"), earlyClosesAt: new Date("2026-11-28T22:00:00Z"), dayWindowEnabled: true };
+    const SATURDAY_EVENING = new Date("2026-11-28T23:00:00Z"); // Monday is the next working day and its early window is closed
+    const seeded = () => fakePorts({ days: [DAY, MONDAY_DAY], turns: [turn({ id: 1, turnDayId: 5 })] });
+
+    it("lets an enturner cancel it at any hour", async () => {
+      for (const now of [BEFORE, OPEN, AFTER]) {
+        const { ports, calls } = seeded();
+        await createTurnCommands(ports, () => now).cancel(enturner, 1);
+        expect(calls.transitions).toHaveLength(1);
+      }
+    });
+    it("lets an enturner edit it at any hour", async () => {
+      const { ports, calls } = seeded();
+      await createTurnCommands(ports, () => AFTER).updateTurn(enturner, 1, { neededTime: "10:00", stops: [{ id: 11, destination: " Obra ", weightKg: 1500, remissionNumber: "CEM-5", filePath: null }] });
+      expect(calls.edits).toHaveLength(1);
+    });
+    it("applies the window again once the date becomes the next working day", async () => {
+      const { ports, calls } = seeded();
+      await expect(createTurnCommands(ports, () => SATURDAY_EVENING).cancel(enturner, 1)).rejects.toBeInstanceOf(ForbiddenError);
+      expect(calls.transitions).toEqual([]);
+    });
+    it("is not open to another enturner", async () => {
+      const { ports } = seeded();
+      await expect(createTurnCommands(ports, () => OPEN).cancel({ ...enturner, userId: "e2" }, 1)).rejects.toBeInstanceOf(ForbiddenError);
+    });
+  });
   it("refuses an enturner outside the window", async () => {
     for (const now of [BEFORE, AFTER]) {
       const { ports } = fakePorts();
@@ -479,9 +507,81 @@ describe("enturn (create a request)", () => {
     const { ports } = fakePorts();
     await expect(createTurnCommands(ports, () => OPEN).enturn(nobody, input)).rejects.toBeInstanceOf(ForbiddenError);
   });
-  it("fails on a jornada that does not exist", async () => {
-    const { ports } = fakePorts();
-    await expect(createTurnCommands(ports, () => OPEN).enturn(admin, { ...input, turnDayId: 42 })).rejects.toBeInstanceOf(TurnError);
+  it("fails on today's or the next working day's jornada when it does not exist", async () => {
+    const { ports, calls } = fakePorts({ days: [] });
+    await expect(createTurnCommands(ports, () => OPEN).enturn(admin, input)).rejects.toBeInstanceOf(TurnError);
+    await expect(createTurnCommands(ports, () => OPEN).enturn(admin, { ...input, date: "2026-11-28" })).rejects.toBeInstanceOf(TurnError);
+    expect(calls.insertedDays).toEqual([]);
+  });
+
+  describe("a date after the next working day (booked freely)", () => {
+    // Friday 2026-11-27 is today, Saturday 11-28 the next working day: Monday 11-30 on is free (Sunday skipped).
+    const MONDAY = "2026-11-30";
+    const free = { ...input, date: MONDAY };
+
+    it("creates the jornada on demand copying the hours of the latest one, with its early window on the previous working day", async () => {
+      const custom = { ...DAY, earlyOpensAt: new Date("2026-11-26T13:30:00Z"), earlyClosesAt: new Date("2026-11-26T21:00:00Z"), dayWindowEnabled: false };
+      const { ports, calls } = fakePorts({ days: [custom] });
+      await createTurnCommands(ports, () => OPEN).enturn(enturner, free);
+      const hours = { earlyOpensTime: "08:30", earlyClosesTime: "16:00", opensTime: "07:00", closesTime: "17:00", dayWindowEnabled: false };
+      expect(calls.insertedDays).toEqual([{ date: MONDAY, createdBy: null, ...windowsFromHours(MONDAY, hours) }]);
+      expect((calls.insertedDays[0] as JornadaWindows).earlyOpensAt.toISOString()).toBe("2026-11-28T13:30:00.000Z");
+      expect(calls.inserted).toHaveLength(1);
+      expect(calls.inserted[0]).toMatchObject({ turnDayId: 100, origin: "anticipada", createdBy: "e1" });
+    });
+    it("lets an enturner and an admin do it at any hour", async () => {
+      for (const now of [BEFORE, OPEN, AFTER]) {
+        const { ports, calls } = fakePorts();
+        await createTurnCommands(ports, () => now).enturn(enturner, free);
+        await createTurnCommands(ports, () => now).enturn(admin, free);
+        expect(calls.inserted.map((i) => i.origin)).toEqual(["anticipada", "anticipada"]);
+      }
+    });
+    it("reuses an existing jornada of that date without writing another", async () => {
+      const monday: TurnDayRecord = { ...DAY, id: 5, date: MONDAY };
+      const { ports, calls } = fakePorts({ days: [DAY, monday] });
+      await createTurnCommands(ports, () => AFTER).enturn(enturner, free);
+      expect(calls.insertedDays).toEqual([]);
+      expect(calls.inserted[0]).toMatchObject({ turnDayId: 5, origin: "anticipada" });
+    });
+    it("falls back to the jornada another request created at the same time (insert conflict)", async () => {
+      const racing: TurnDayRecord = { ...DAY, id: 8, date: MONDAY };
+      const { ports, calls } = fakePorts();
+      let reads = 0;
+      const racingPorts: TurnPorts = {
+        ...ports,
+        findDayByDate: async (date) => (date === MONDAY ? (reads++ === 0 ? null : racing) : ports.findDayByDate(date)),
+        insertDayIfAbsent: async () => null,
+      };
+      await createTurnCommands(racingPorts, () => OPEN).enturn(enturner, free);
+      expect(calls.inserted[0]).toMatchObject({ turnDayId: 8 });
+    });
+    it("accepts exactly today + 30 days", async () => {
+      const { ports, calls } = fakePorts();
+      await createTurnCommands(ports, () => OPEN).enturn(enturner, { ...input, date: "2026-12-26" });
+      expect(calls.inserted).toHaveLength(1);
+    });
+    it("still refuses a user without a flag", async () => {
+      const { ports, calls } = fakePorts();
+      await expect(createTurnCommands(ports, () => OPEN).enturn(nobody, free)).rejects.toBeInstanceOf(ForbiddenError);
+      expect(calls.insertedDays).toEqual([]);
+    });
+  });
+
+  describe("dates nobody may enturn on", () => {
+    it.each([
+      ["a past date", "2026-11-26", /ya pasó/],
+      ["a Sunday", "2026-11-29", /domingo/i],
+      ["a date 31 days ahead", "2026-12-28", /30 días/],
+      ["something that is not a date", "mañana", /no es válida/],
+    ])("refuses %s, for an admin too, without creating anything", async (_name, date, message) => {
+      for (const actor of [enturner, admin]) {
+        const { ports, calls } = fakePorts();
+        await expect(createTurnCommands(ports, () => OPEN).enturn(actor, { ...input, date })).rejects.toThrow(message);
+        expect(calls.inserted).toEqual([]);
+        expect(calls.insertedDays).toEqual([]);
+      }
+    });
   });
 
   describe("one remission per live stop", () => {
@@ -554,7 +654,7 @@ describe("company points on a new request", () => {
   const PUNTO_WITH_ROW = "11111111-1111-4111-8111-111111111111";
   const PUNTO_NEW = "22222222-2222-4222-8222-222222222222";
   const base = { destination: "", weightKg: 4200, remissionNumber: "CUB-550", filePath: FILE };
-  const input = { turnDayId: 1, neededTime: "", stops: [{ ...base, puntoId: PUNTO_WITH_ROW }] };
+  const input = { date: "2026-11-27", neededTime: "", stops: [{ ...base, puntoId: PUNTO_WITH_ROW }] };
   const savedStops = (calls: { inserted: Array<Record<string, unknown>> }) => calls.inserted[0].stops as Array<Record<string, unknown>>;
 
   it("links a stop to a public punto that already has a row, keeping no address", async () => {
