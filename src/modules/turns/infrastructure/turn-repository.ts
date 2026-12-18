@@ -260,8 +260,9 @@ const stopColumns = (w: StopWrite) => ({
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /**
- * Inside the write's transaction: locks the vehicle (concurrent assignments to it wait their turn), reads what
- * the other requests of the jornada put on it right now and refuses when the request no longer fits.
+ * Inside the write's transaction: locks the vehicle (concurrent assignments to it wait their turn), reads the
+ * trips the other requests of the jornada give it right now and refuses when it already has the maximum or the
+ * request is heavier than the vehicle.
  */
 async function assertCapacity(tx: Tx, guard: CapacityGuard): Promise<void> {
   const [vehicle] = await tx
@@ -271,24 +272,11 @@ async function assertCapacity(tx: Tx, guard: CapacityGuard): Promise<void> {
     .for("update");
   if (!vehicle) throw new TurnError("El vehículo ya no existe.");
   const rows = await tx
-    .select({
-      id: turns.id,
-      status: turns.status,
-      legacyTons: turns.weightTons,
-      stopCount: sql<number>`count(${turnStops.id})`.mapWith(Number),
-      stopTons: sql<number>`coalesce(sum(${turnStops.weightTons}) filter (where ${turnStops.status} = 'activa'), 0)`.mapWith(Number),
-    })
+    .select({ id: turns.id, status: turns.status })
     .from(turns)
-    .leftJoin(turnStops, eq(turnStops.turnId, turns.id))
-    .where(and(eq(turns.turnDayId, guard.turnDayId), eq(turns.vehicleId, guard.vehicleId), ne(turns.id, guard.exceptTurnId), activeTurn))
-    .groupBy(turns.id);
-  // A request without stops (old ones) carries its legacy weight.
-  const others: LoadTurn[] = rows.map((r) => ({
-    id: r.id,
-    vehicleId: vehicle.id,
-    status: r.status as TurnStatus,
-    weightTons: r.stopCount > 0 ? r.stopTons : r.legacyTons,
-  }));
+    .where(and(eq(turns.turnDayId, guard.turnDayId), eq(turns.vehicleId, guard.vehicleId), ne(turns.id, guard.exceptTurnId), activeTurn));
+  // The trips are the other requests of the vehicle on the jornada; the domain leaves out the not fulfilled ones.
+  const others: LoadTurn[] = rows.map((r) => ({ id: r.id, vehicleId: vehicle.id, status: r.status as TurnStatus }));
   const message = blockMessage(assessVehicle(vehicle, guard.requestTons, others, guard.exceptTurnId), guard.day);
   if (message !== null) throw new TurnError(message);
 }

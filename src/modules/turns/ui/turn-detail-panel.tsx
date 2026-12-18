@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { assignTurnAction, cancelTurnAction, deleteTurnAction } from "../application/turn-actions";
 import { todayInBogota } from "@/modules/shared/domain/dates";
-import { dayLoadLabel, vehicleLoad, type SuggestionVehicle } from "../domain/assignment-suggestions";
+import { tripCount, tripsLabel, type SuggestionVehicle } from "../domain/assignment-suggestions";
 import type { CompanyPointRow } from "../domain/company-point";
 import type { TurnView } from "../domain/turn-board";
 import { turnWhatsAppUrl } from "../domain/turn-whatsapp";
@@ -58,12 +58,8 @@ export function TurnDetailPanel({
   const closePanel = () => setPanel(null);
   const [fileStop, setFileStop] = useState<number | null>(null);
   const label = `${remissionText(turn)} · ${turn.destination}`;
-  const vehicle = turn.vehicleId === null ? null : (vehicles.find((v) => v.id === turn.vehicleId) ?? null);
-  // What the vehicle carries on the jornada of this request (this one included), against its capacity.
-  const dayLoad =
-    vehicle?.capacity != null && turn.vehicleId !== null
-      ? dayLoadLabel({ load: vehicleLoad(turn.vehicleId, turns), capacity: vehicle.capacity, today: turn.date === todayInBogota() })
-      : null;
+  // The trips the vehicle has on the jornada of this request (this one included).
+  const dayLoad = turn.vehicleId !== null ? tripsLabel({ trips: tripCount(turn.vehicleId, turns), today: turn.date === todayInBogota() }) : null;
 
   return (
     <div className="space-y-4">

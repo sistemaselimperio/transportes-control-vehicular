@@ -112,31 +112,30 @@ describe("vehicleStatusText", () => {
     vehicleId: 1,
     plate: "TRN084",
     capacity: 30,
-    load: 27,
-    available: 3,
-    usedRatio: 0.9,
-    exceeded: false,
+    trips: 1,
+    fillRatio: 0.5,
     state: "fits",
     missing: 0,
-    remaining: 0,
+    remaining: 15,
     ...over,
   });
 
-  it("tells what is left of the capacity when the request fits", () => {
-    expect(vehicleStatusText(option({}))).toEqual({ summary: "Disponible 3 t de 30 t", reason: null });
+  it("tells the capacity of the vehicle and its trips of the day when the request fits", () => {
+    expect(vehicleStatusText(option({}))).toEqual({ summary: "Capacidad 30 t", trips: "1/3 viajes", reason: null });
   });
   it("adds how many tons are missing when it does not fit", () => {
-    expect(vehicleStatusText(option({ state: "short", missing: 2 }))).toEqual({ summary: "Disponible 3 t de 30 t", reason: "Faltan 2 t" });
+    expect(vehicleStatusText(option({ state: "short", missing: 2 }))).toEqual({ summary: "Capacidad 30 t", trips: "1/3 viajes", reason: "Faltan 2 t" });
   });
   it("says there is no capacity registered", () => {
-    expect(vehicleStatusText(option({ capacity: null, available: null, state: "no_capacity", usedRatio: 0, remaining: null }))).toEqual({
+    expect(vehicleStatusText(option({ capacity: null, state: "no_capacity", fillRatio: 0, remaining: null }))).toEqual({
       summary: "Sin capacidad registrada",
+      trips: "1/3 viajes",
       reason: null,
     });
   });
-  it("shows an exceeded vehicle by its load, not as negative tons", () => {
-    const text = vehicleStatusText(option({ capacity: 20, load: 27, available: -7, exceeded: true, state: "short", missing: 9, usedRatio: 1.35 }));
-    expect(text).toEqual({ summary: "Excedido: 27 t de 20 t", reason: "Faltan 9 t" });
+  it("says a vehicle with 3 trips cannot take more, naming the day", () => {
+    expect(vehicleStatusText(option({ state: "full", trips: 3 }))).toEqual({ summary: "Capacidad 30 t", trips: "3/3 viajes", reason: "Ya tiene 3 viajes ese día" });
+    expect(vehicleStatusText(option({ state: "full", trips: 3 }), "hoy").reason).toBe("Ya tiene 3 viajes hoy");
   });
 });
 

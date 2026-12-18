@@ -1,10 +1,14 @@
 /**
- * Accumulated capacity of a vehicle per jornada. The load of a vehicle on a day is the sum of the tons of the
- * requests of that day assigned to it, except cancelled and not fulfilled ones; what is left is its capacity
- * minus that load. A request that does not fit in what is left cannot be assigned. Pure.
+ * Trips of a vehicle per jornada. A trip is one request assigned to the vehicle, whatever its number of stops;
+ * a vehicle makes at most {@link MAX_TRIPS_PER_DAY} per jornada, each jornada with its own quota. The capacity
+ * is checked per trip: the tons of the request must fit in the vehicle, and the other trips of the day do not
+ * reduce it. Pure.
  */
 import { formatCapacityTons } from "@/modules/vehicles/domain/capacity";
 import type { TurnStatus } from "./turn-status";
+
+/** The most trips (requests that count) a vehicle can have on one jornada. */
+export const MAX_TRIPS_PER_DAY = 3;
 
 export interface SuggestionVehicle {
   id: number;
@@ -14,70 +18,61 @@ export interface SuggestionVehicle {
   status: string;
 }
 
-/** What a request contributes to the load of its vehicle: all of them must belong to the same jornada. */
+/** What a request contributes to the trips of its vehicle: all of them must belong to the same jornada. */
 export interface LoadTurn {
   id: number;
   vehicleId: number | null;
   status: TurnStatus;
-  /** The total tons of its active stops; null on old requests (counts 0). */
-  weightTons: number | null;
 }
 
-/** fits: it can be assigned. short: it does not fit in what is left. no_capacity: the vehicle has no registered capacity. */
-export type VehicleState = "fits" | "short" | "no_capacity";
+/**
+ * fits: it can be assigned. short: the request is heavier than the vehicle. no_capacity: the vehicle has no
+ * registered capacity. full: the vehicle already has the maximum of trips that day.
+ */
+export type VehicleState = "fits" | "short" | "no_capacity" | "full";
 
 export interface VehicleOption {
   vehicleId: number;
   plate: string;
   capacity: number | null;
-  /** Tons already assigned to the vehicle that day, without the request in question. */
-  load: number;
-  /** Capacity minus load (negative when exceeded); null without a capacity. */
-  available: number | null;
-  /** Load over capacity (above 1 when exceeded); 0 without a capacity. */
-  usedRatio: number;
-  /** The load is above the capacity (it was lowered after assigning). */
-  exceeded: boolean;
+  /** Trips the vehicle already has that day, without the request in question. */
+  trips: number;
+  /** The request over the capacity (above 1 when it does not fit); 0 without a capacity. */
+  fillRatio: number;
   state: VehicleState;
   /** Tons the request lacks to fit; 0 when it fits or there is no capacity. */
   missing: number;
-  /** Tons left once the request is placed; null without a capacity. */
+  /** Tons left in the vehicle once the request is placed; null without a capacity. */
   remaining: number | null;
 }
 
-/** Weights have three decimals: sums and differences are rounded back to them. */
+/** Weights have three decimals: differences are rounded back to them. */
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
-/** The statuses whose tons still count against the vehicle that day. */
+/** The statuses whose trip no longer counts against the vehicle that day. */
 const FREED: readonly TurnStatus[] = ["cancelado", "no_cumplido"];
 
-/** The tons of the vehicle on the day of `turns`, leaving out the request being assigned or edited. */
-export function vehicleLoad(vehicleId: number, turns: readonly LoadTurn[], exceptTurnId: number | null = null): number {
-  let load = 0;
-  for (const t of turns) {
-    if (t.vehicleId !== vehicleId || t.id === exceptTurnId || FREED.includes(t.status)) continue;
-    load += t.weightTons ?? 0;
-  }
-  return round3(load);
+/** The trips of the vehicle on the day of `turns`, leaving out the request being assigned or edited. */
+export function tripCount(vehicleId: number, turns: readonly LoadTurn[], exceptTurnId: number | null = null): number {
+  return turns.filter((t) => t.vehicleId === vehicleId && t.id !== exceptTurnId && !FREED.includes(t.status)).length;
 }
 
-/** How a request of `requestTons` stands against a vehicle that already carries `load` that day. */
-export function assessCapacity(input: { plate: string; capacity: number | null; load: number; requestTons: number; vehicleId?: number }): VehicleOption {
-  const { plate, capacity, load, requestTons } = input;
-  const base = { vehicleId: input.vehicleId ?? 0, plate, capacity, load };
-  if (capacity === null) {
-    return { ...base, available: null, usedRatio: 0, exceeded: false, state: "no_capacity", missing: 0, remaining: null };
+/** How a request of `requestTons` stands against a vehicle that already has `trips` trips that day. */
+export function assessCapacity(input: { plate: string; capacity: number | null; trips: number; requestTons: number; vehicleId?: number }): VehicleOption {
+  const { plate, capacity, trips, requestTons } = input;
+  const base = { vehicleId: input.vehicleId ?? 0, plate, capacity, trips };
+  if (trips >= MAX_TRIPS_PER_DAY) {
+    const fillRatio = capacity !== null && capacity > 0 ? requestTons / capacity : 0;
+    return { ...base, fillRatio, state: "full", missing: 0, remaining: capacity === null ? null : round3(capacity - requestTons) };
   }
-  const available = round3(capacity - load);
-  const fits = requestTons === 0 || requestTons <= available;
+  if (capacity === null) return { ...base, fillRatio: 0, state: "no_capacity", missing: 0, remaining: null };
+  const fits = requestTons === 0 || requestTons <= capacity;
   return {
     ...base,
-    available,
-    usedRatio: capacity > 0 ? load / capacity : 0,
-    exceeded: load > capacity,
+    fillRatio: capacity > 0 ? requestTons / capacity : 0,
     state: fits ? "fits" : "short",
-    missing: fits ? 0 : round3(requestTons - available),
-    remaining: round3(available - requestTons),
+    missing: fits ? 0 : round3(requestTons - capacity),
+    remaining: round3(capacity - requestTons),
   };
 }
 
@@ -92,7 +87,7 @@ export function assessVehicle(
     vehicleId: vehicle.id,
     plate: vehicle.plate,
     capacity: vehicle.capacity,
-    load: vehicleLoad(vehicle.id, turns, exceptTurnId),
+    trips: tripCount(vehicle.id, turns, exceptTurnId),
     requestTons: requestTons ?? 0,
   });
 }
@@ -100,15 +95,15 @@ export function assessVehicle(
 /** Why the request cannot go on the vehicle; null when it can. `day` is how the sentence names the jornada. */
 export function blockMessage(option: VehicleOption, day: string = "ese día"): string | null {
   if (option.state === "fits") return null;
-  if (option.state === "no_capacity") return `El carro ${option.plate} no tiene capacidad registrada; regístrala en Vehículos.`;
-  const left = formatCapacityTons(Math.max(0, option.available ?? 0));
-  return `El carro ${option.plate} solo tiene ${left} disponibles ${day} (faltan ${formatCapacityTons(option.missing)}).`;
+  if (option.state === "full") return `El carro ${option.plate} ya tiene ${MAX_TRIPS_PER_DAY} viajes ${day}.`;
+  if (option.state === "no_capacity" || option.capacity === null) return `El carro ${option.plate} no tiene capacidad registrada; regístrala en Vehículos.`;
+  return `El carro ${option.plate} tiene capacidad de ${formatCapacityTons(option.capacity)}; faltan ${formatCapacityTons(option.missing)}.`;
 }
 
 /**
  * Every active vehicle against a request: the ones that fit first, the tightest fit first (least left after
- * placing it); then the ones that do not fit, the ones missing the fewest tons first; then the ones without
- * a capacity. Ties by plate.
+ * placing it) and, on a tie, the one with fewer trips that day; then the ones that do not fit, the ones missing
+ * the fewest tons first; then the ones without a capacity; last the ones with the maximum of trips. Ties by plate.
  */
 export function rankVehicles(input: {
   requestId: number;
@@ -118,13 +113,12 @@ export function rankVehicles(input: {
 }): VehicleOption[] {
   const { requestId, requestTons, vehicles, turns } = input;
   const options = vehicles.filter((v) => v.status === "ACTIVE").map((v) => assessVehicle(v, requestTons, turns, requestId));
-  const group: Record<VehicleState, number> = { fits: 0, short: 1, no_capacity: 2 };
+  const group: Record<VehicleState, number> = { fits: 0, short: 1, no_capacity: 2, full: 3 };
   const within = (o: VehicleOption) => (o.state === "fits" ? (o.remaining ?? 0) : o.missing);
-  return options.sort((a, b) => group[a.state] - group[b.state] || within(a) - within(b) || a.plate.localeCompare(b.plate));
+  return options.sort((a, b) => group[a.state] - group[b.state] || within(a) - within(b) || a.trips - b.trips || a.plate.localeCompare(b.plate));
 }
 
-/** "27 de 30 t hoy": the load of the vehicle against its capacity on the jornada. */
-export function dayLoadLabel(input: { load: number; capacity: number; today: boolean }): string {
-  const load = String(input.load).replace(".", ",");
-  return `${load} de ${formatCapacityTons(input.capacity)} ${input.today ? "hoy" : "ese día"}`;
+/** "2/3 viajes hoy": the trips of the vehicle on the jornada. */
+export function tripsLabel(input: { trips: number; today: boolean }): string {
+  return `${input.trips}/${MAX_TRIPS_PER_DAY} viajes ${input.today ? "hoy" : "ese día"}`;
 }

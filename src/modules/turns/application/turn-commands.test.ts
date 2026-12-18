@@ -995,36 +995,36 @@ describe("updateTurn", () => {
   });
 
   describe("capacity of an assigned request", () => {
-    // Vehicle 5 (20 t) carries request 3 (4.2 t) with two other requests of 4.2 t: 11.6 t are left for request 3.
+    // Vehicle 5 (20 t) has request 3 (4.2 t) and two other trips: each trip is checked on its own against 20 t.
     const onRoad = [turn({ id: 1 }), assigned(2, 5), assigned(3, 5), assigned(4, 5, "en_camino", { departedAt: OPEN })];
     const edit3 = (weightKg: number, extra: Array<Omit<ReturnType<typeof keep>, "id"> & { id: number | null }> = []) => [keep(31, "Obra", weightKg), ...extra];
 
-    it("rejects raising the weight above what the vehicle has left that day", async () => {
+    it("rejects raising the weight above the capacity of the vehicle, whatever its other trips carry", async () => {
       const { ports, calls } = fakePorts({ turns: onRoad });
-      await expect(createTurnCommands(ports, () => OPEN).updateTurn(admin, 3, { ...fields, stops: edit3(12_000) })).rejects.toThrow(
-        "El carro TRN-005 solo tiene 11,6 t disponibles hoy (faltan 0,4 t).",
+      await expect(createTurnCommands(ports, () => OPEN).updateTurn(admin, 3, { ...fields, stops: edit3(20_500) })).rejects.toThrow(
+        "El carro TRN-005 tiene capacidad de 20 t; faltan 0,5 t.",
       );
       expect(calls.edits).toHaveLength(0);
     });
-    it("accepts a new weight within what is left and sends the guard with the write", async () => {
+    it("accepts a new weight within the capacity and sends the guard with the write", async () => {
       const { ports, calls } = fakePorts({ turns: onRoad });
-      await createTurnCommands(ports, () => OPEN).updateTurn(admin, 3, { ...fields, stops: edit3(11_600) });
+      await createTurnCommands(ports, () => OPEN).updateTurn(admin, 3, { ...fields, stops: edit3(20_000) });
       expect(calls.edits).toHaveLength(1);
-      expect(calls.guards).toEqual([{ vehicleId: 5, turnDayId: 1, exceptTurnId: 3, requestTons: 11.6, day: "hoy" }]);
+      expect(calls.guards).toEqual([{ vehicleId: 5, turnDayId: 1, exceptTurnId: 3, requestTons: 20, day: "hoy" }]);
     });
     it("rejects adding a stop that does not fit", async () => {
       const { ports, calls } = fakePorts({ turns: onRoad });
-      const added = { id: null, destination: "Calle 4", weightKg: 8000, remissionNumber: null, filePath: FILE };
-      await expect(createTurnCommands(ports, () => OPEN).updateTurn(admin, 3, { ...fields, stops: edit3(4200, [added]) })).rejects.toThrow(/faltan 0,6 t/);
+      const added = { id: null, destination: "Calle 4", weightKg: 17_000, remissionNumber: null, filePath: FILE };
+      await expect(createTurnCommands(ports, () => OPEN).updateTurn(admin, 3, { ...fields, stops: edit3(4200, [added]) })).rejects.toThrow(/faltan 1,2 t/);
       expect(calls.edits).toHaveLength(0);
     });
-    it("counts only the active stops: cancelling one frees its tons", async () => {
+    it("counts only the active stops: cancelling one lowers the tons of the request", async () => {
       const t = assigned(3, 5, "asignado", { stops: [stop(31, { weightTons: 6 }), stop(32, { position: 2, weightTons: 6 })], weightTons: 12 });
       const { ports, calls } = fakePorts({ turns: [turn({ id: 1 }), assigned(2, 5), t] });
       await createTurnCommands(ports, () => OPEN).updateTurn(admin, 3, { ...fields, stops: [keep(31, "Obra", 15_000), { ...keep(32, "Obra", 6000), cancelled: true }] });
       expect(calls.edits).toHaveLength(1);
     });
-    it("always allows cancelling stops, even on a vehicle that is exceeded", async () => {
+    it("always allows cancelling stops, even on a vehicle smaller than the request", async () => {
       const small = { 5: { status: "ACTIVE", capacity: 5 } };
       const t = assigned(3, 5, "asignado", { stops: [stop(31, { weightTons: 4 }), stop(32, { position: 2, weightTons: 4 })], weightTons: 8 });
       const { ports, calls } = fakePorts({ turns: [assigned(2, 5), t], vehicles: small });
@@ -1034,14 +1034,14 @@ describe("updateTurn", () => {
       await createTurnCommands(ports, () => OPEN).cancelStop(admin, 3, 32);
       expect(calls.edits).toHaveLength(2);
     });
-    it("lets an exceeded vehicle's request keep or lower its weight, but not raise it", async () => {
+    it("lets a request on a vehicle smaller than it keep or lower its weight, but not raise it", async () => {
       const small = { 5: { status: "ACTIVE", capacity: 5 } };
       const { ports, calls } = fakePorts({ turns: [assigned(2, 5), assigned(3, 5)], vehicles: small });
       const commands = createTurnCommands(ports, () => OPEN);
       await commands.updateTurn(admin, 3, { ...fields, stops: edit3(4200) });
       await commands.updateTurn(admin, 3, { ...fields, stops: edit3(3000) });
       expect(calls.edits).toHaveLength(2);
-      await expect(commands.updateTurn(admin, 3, { ...fields, stops: edit3(4300) })).rejects.toThrow(/solo tiene 0,8 t|solo tiene 0 t/);
+      await expect(commands.updateTurn(admin, 3, { ...fields, stops: edit3(5100) })).rejects.toThrow(/faltan 0,1 t/);
     });
     it("does not check a pendiente request, that has no vehicle", async () => {
       const { ports, calls } = fakePorts({ turns: onRoad });
@@ -1169,57 +1169,53 @@ describe("assign", () => {
     await createTurnCommands(ports, () => OPEN).assign(admin, 1, { vehicleId: 9 });
     expect(calls.transitions[0].patch.estimatedDurationMinutes).toBe(75);
   });
-  it("assigns a vehicle that has room left that day, checking it again with the write", async () => {
-    const { ports, calls } = fakePorts({ turns: queue });
-    // Vehicle 5 (20 t) carries 4.2 + 4.2 + 4.2 on this jornada: 7.4 t are left for the 4.2 t of request 1.
+  it("assigns a vehicle that has a trip left that day, checking it again with the write", async () => {
+    // Vehicle 5 (20 t) already has two trips on this jornada: this is its third.
+    const { ports, calls } = fakePorts({ turns: queue.slice(0, 3) });
     await createTurnCommands(ports, () => OPEN).assign(admin, 1, { vehicleId: 5 });
     expect(calls.transitions).toHaveLength(1);
     expect(calls.guards).toEqual([{ vehicleId: 5, turnDayId: 1, exceptTurnId: 1, requestTons: 4.2, day: "hoy" }]);
   });
-  describe("accumulated capacity of the jornada", () => {
-    /** Vehicle 9 (30 t) with 10 + 8 + 5 + 4 assigned. */
-    const loaded = (extra: TurnRecord[] = []) => [
-      turn({ id: 1, weightTons: 5 }),
-      ...[10, 8, 5, 4].map((w, i) => assigned(20 + i, 9, "asignado", { weightTons: w })),
-      ...extra,
-    ];
+  describe("trips per jornada and capacity per trip", () => {
+    /** Vehicle 9 (30 t) with three trips assigned. */
+    const threeTrips = (extra: TurnRecord[] = []) => [turn({ id: 1, weightTons: 5 }), ...[20, 21, 22].map((id) => assigned(id, 9, "asignado", { weightTons: 25 })), ...extra];
 
-    it("blocks a request that does not fit in what is left and says how much is missing", async () => {
-      const { ports, calls } = fakePorts({ turns: loaded() });
-      await expect(createTurnCommands(ports, () => OPEN).assign(admin, 1, { vehicleId: 9 })).rejects.toThrow(
-        "El carro TRN-009 solo tiene 3 t disponibles hoy (faltan 2 t).",
-      );
+    it("blocks a fourth trip", async () => {
+      const { ports, calls } = fakePorts({ turns: threeTrips() });
+      await expect(createTurnCommands(ports, () => OPEN).assign(admin, 1, { vehicleId: 9 })).rejects.toThrow("El carro TRN-009 ya tiene 3 viajes hoy.");
       expect(calls.transitions).toHaveLength(0);
     });
-    it("assigns a request that fills exactly what is left", async () => {
-      const { ports, calls } = fakePorts({ turns: [turn({ id: 1, weightTons: 3 }), ...loaded().slice(1)] });
+    it("names the day instead of today when the jornada is another day", async () => {
+      const { ports } = fakePorts({ turns: threeTrips() });
+      await expect(createTurnCommands(ports, () => new Date("2026-11-28T15:00:00Z")).assign(admin, 1, { vehicleId: 9 })).rejects.toThrow("El carro TRN-009 ya tiene 3 viajes ese día.");
+    });
+    it("assigns the third trip even when the other trips are heavy: the capacity is per trip", async () => {
+      const { ports, calls } = fakePorts({ turns: [turn({ id: 1, weightTons: 30 }), ...threeTrips().slice(1, 3)] });
       await createTurnCommands(ports, () => OPEN).assign(admin, 1, { vehicleId: 9 });
       expect(calls.transitions).toHaveLength(1);
     });
-    it("names the day instead of today when the jornada is another day", async () => {
-      const { ports } = fakePorts({ turns: loaded() });
-      await expect(createTurnCommands(ports, () => new Date("2026-11-28T15:00:00Z")).assign(admin, 1, { vehicleId: 9 })).rejects.toThrow(/disponibles ese día/);
-    });
-    it("does not count cancelled, not fulfilled or other days' requests", async () => {
+    it("does not count cancelled, not fulfilled or other days requests", async () => {
       const others = [
-        assigned(40, 9, "cancelado", { weightTons: 20 }),
-        assigned(41, 9, "no_cumplido", { weightTons: 20 }),
-        assigned(42, 9, "asignado", { weightTons: 20, turnDayId: 2 }),
+        assigned(40, 9, "cancelado"),
+        assigned(41, 9, "no_cumplido"),
+        assigned(42, 9, "asignado", { turnDayId: 2 }),
+        assigned(43, 9, "asignado", { turnDayId: 2 }),
+        assigned(44, 9, "asignado", { turnDayId: 2 }),
       ];
       const { ports, calls } = fakePorts({ turns: [turn({ id: 1, weightTons: 30 }), ...others] });
-      // The fake lists by jornada, like the real port: request 42 lives in another one.
+      // The fake lists by jornada, like the real port: requests 42 to 44 live in another one.
       await createTurnCommands(ports, () => OPEN).assign(admin, 1, { vehicleId: 9 });
       expect(calls.transitions).toHaveLength(1);
     });
-    it("leaves out the request itself when its vehicle is changed or confirmed again", async () => {
-      const { ports, calls } = fakePorts({ turns: [assigned(1, 9, "asignado", { weightTons: 30 })] });
+    it("leaves out the request itself when its vehicle is confirmed again", async () => {
+      const { ports, calls } = fakePorts({ turns: [assigned(1, 9, "asignado", { weightTons: 30 }), ...threeTrips().slice(2)] });
       await createTurnCommands(ports, () => OPEN).assign(admin, 1, { vehicleId: 9 });
       expect(calls.transitions).toHaveLength(1);
     });
-    it("counts requests on the road and fulfilled ones", async () => {
-      const turns = [turn({ id: 1, weightTons: 5 }), assigned(2, 9, "en_camino", { weightTons: 20 }), assigned(3, 9, "cumplido", { weightTons: 7 })];
+    it("counts requests on the road and fulfilled ones as trips", async () => {
+      const turns = [turn({ id: 1, weightTons: 5 }), assigned(2, 9, "en_camino"), assigned(3, 9, "cumplido"), assigned(4, 9, "asignado")];
       const { ports } = fakePorts({ turns });
-      await expect(createTurnCommands(ports, () => OPEN).assign(admin, 1, { vehicleId: 9 })).rejects.toThrow(/solo tiene 3 t/);
+      await expect(createTurnCommands(ports, () => OPEN).assign(admin, 1, { vehicleId: 9 })).rejects.toThrow(/ya tiene 3 viajes/);
     });
     it("blocks a vehicle without a registered capacity", async () => {
       const { ports, calls } = fakePorts({ turns: queue });
@@ -1230,12 +1226,7 @@ describe("assign", () => {
     });
     it("blocks a vehicle smaller than the request", async () => {
       const { ports } = fakePorts({ turns: queue });
-      await expect(createTurnCommands(ports, () => OPEN).assign(admin, 1, { vehicleId: 7 })).rejects.toThrow("El carro TRN-007 solo tiene 3 t disponibles hoy (faltan 1,2 t).");
-    });
-    it("does not undo anything when a capacity was lowered: only new assignments are blocked", async () => {
-      const { ports, calls } = fakePorts({ turns: [turn({ id: 1, weightTons: 1 }), assigned(2, 7, "asignado", { weightTons: 10 })] });
-      await expect(createTurnCommands(ports, () => OPEN).assign(admin, 1, { vehicleId: 7 })).rejects.toThrow(/solo tiene 0 t/);
-      expect(calls.transitions).toHaveLength(0);
+      await expect(createTurnCommands(ports, () => OPEN).assign(admin, 1, { vehicleId: 7 })).rejects.toThrow("El carro TRN-007 tiene capacidad de 3 t; faltan 1,2 t.");
     });
     it("takes a request back to pendiente without checking any capacity", async () => {
       const { ports, calls } = fakePorts({ turns: [assigned(2, 7, "asignado", { weightTons: 10 })] });

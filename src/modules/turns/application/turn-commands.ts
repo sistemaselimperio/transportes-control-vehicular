@@ -151,8 +151,9 @@ export interface TurnPatch extends TurnTransition {
 
 /**
  * What a write that puts tons on a vehicle must still hold inside its own transaction: the request being
- * written (`exceptTurnId`) fits in what the vehicle has left on the jornada. Checked against the stored data,
- * so two admins assigning at the same time cannot overload it.
+ * written (`exceptTurnId`) is a trip the vehicle can still take on the jornada (below the maximum of trips and
+ * within its capacity). Checked against the stored data, so two admins assigning at the same time cannot
+ * give it a fourth trip.
  */
 export interface CapacityGuard {
   vehicleId: number;
@@ -427,8 +428,9 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
   }
 
   /**
-   * Refuses when `requestTons` (the whole request) does not fit in what the vehicle has left on the request's
-   * jornada, counting the other requests of that day; returns the guard the write checks again.
+   * Refuses when the vehicle already has the maximum of trips on the request's jornada (the other requests of
+   * that day assigned to it) or `requestTons` (the whole request) is heavier than the vehicle, whatever the other
+   * trips carry; returns the guard the write checks again.
    */
   async function capacityGuard(
     vehicle: { id: number; plate: string; capacity: number | null },
@@ -620,7 +622,7 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
       const earlier = turn.stops.filter((s) => s.status !== "activa" && !listed.has(s.id)).sort((x, y) => x.position - y.position);
       writes.push(...earlier.map(unchangedWrite));
 
-      // Raising the total of an assigned request must still fit in its vehicle's day; lowering or keeping it never blocks.
+      // Raising the total of an assigned request must still fit in its vehicle (per trip); lowering or keeping it never blocks.
       let guard: CapacityGuard | undefined;
       if (turn.vehicleId !== null && live.length > 0) {
         const total = Math.round(writes.reduce((sum, w) => (w.status === "activa" ? sum + (w.weightTons ?? 0) : sum), 0) * 1000) / 1000;
@@ -653,8 +655,9 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
     /**
      * Assigns or changes the vehicle, or null to go back to pendiente (admin, any time). The expected duration
      * of the trip is saved with it (the one given, else the usual one for the address). The vehicle must have
-     * a registered capacity and enough of it left on the jornada for the whole request (the tons of the other
-     * requests of that day assigned to it, except cancelled and not fulfilled ones, are already taken).
+     * a registered capacity of at least the tons of the whole request (each trip is checked on its own) and fewer
+     * than the maximum of trips on the jornada (the other requests of that day assigned to it, except cancelled
+     * and not fulfilled ones, are already trips).
      */
     async assign(actor: TurnActor, turnId: number, input: { vehicleId: number | null; durationMinutes?: number }): Promise<void> {
       assertAdmin(actor);
