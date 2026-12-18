@@ -120,8 +120,14 @@ describe("createReceipts", () => {
     ]);
   });
 
-  it("still refuses a private vehicle without a plate", async () => {
-    await expect(createCoteroCommands(ports(), storage()).createReceipts(USER, [item({ privateVehicle: true, vehiclePlate: "" })])).rejects.toThrow(/falta Placa/);
+  it("stores a private vehicle without a plate", async () => {
+    const p = ports();
+    await createCoteroCommands(p, storage()).createReceipts(USER, [item({ privateVehicle: true, vehiclePlate: "", driverName: "" })]);
+    expect(p.insertReceipts).toHaveBeenCalledWith(USER, [expect.objectContaining({ privateVehicle: true, vehicleId: null, vehiclePlate: "" })]);
+  });
+
+  it("still refuses a fleet vehicle without a plate", async () => {
+    await expect(createCoteroCommands(ports(), storage()).createReceipts(USER, [item({ vehiclePlate: "" })])).rejects.toThrow(/falta Placa/);
   });
 
   it("stores no trailer reference when there is no trailer", async () => {

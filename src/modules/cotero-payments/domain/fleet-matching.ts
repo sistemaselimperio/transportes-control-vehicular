@@ -287,8 +287,8 @@ export interface FleetRefs {
 /**
  * Strict resolution of what a receipt names: each value must be exactly (ignoring case, hyphens, accents)
  * an entry of the active fleet. Used by the review to block saving and by the server as the real check.
- * A private vehicle skips the fleet: its plate is still required, but plates and driver are taken as written
- * and no fleet reference is kept.
+ * A private vehicle skips the fleet: plates and driver are optional, taken as written, and no fleet
+ * reference is kept.
  */
 export function resolveFleetRefs(
   fields: FleetFields,
@@ -322,9 +322,8 @@ export function resolveFleetRefs(
   };
 }
 
-function resolvePrivateRefs(fields: FleetFields): { ok: true; refs: FleetRefs } | { ok: false; issues: FleetIssue[] } {
+function resolvePrivateRefs(fields: FleetFields): { ok: true; refs: FleetRefs } {
   const vehiclePlate = normalizeVehiclePlate(fields.vehiclePlate);
-  if (vehiclePlate === "") return { ok: false, issues: [{ field: "vehiclePlate", kind: "missing", value: "" }] };
   const trailerPlate = normalizeVehiclePlate(fields.trailerPlate);
   return {
     ok: true,

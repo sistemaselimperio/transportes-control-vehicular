@@ -164,7 +164,7 @@ export function ReceiptFields({
         />
         Vehículo particular (no es de la flota)
       </label>
-      {fleetField("vehiclePlate", "Placa del vehículo", "vehicle", true)}
+      {fleetField("vehiclePlate", "Placa del vehículo", "vehicle", !isPrivate)}
       {fleetField("trailerPlate", "Placa del trailer", "trailer")}
       {fleetField("driverName", "Conductor", "driver", !isPrivate, "sm:col-span-2")}
       {!hideCotero && text("coteroName", "Nombre del cotero", { required: true, className: "sm:col-span-2", list: "cotero-names" })}

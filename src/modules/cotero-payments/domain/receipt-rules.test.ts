@@ -53,11 +53,17 @@ describe("parseDraft", () => {
     });
   });
 
-  it("does not require the driver of a private vehicle, but still the plate", () => {
+  it("requires neither the driver nor the plate of a private vehicle", () => {
     const result = parseDraft(draft({ privateVehicle: true, driverName: "  " }));
     expect(result.issues).toEqual([]);
     expect(result.values).toMatchObject({ privateVehicle: true, driverName: "", vehiclePlate: "ABC123" });
-    expect(parseDraft(draft({ privateVehicle: true, vehiclePlate: "" })).issues).toEqual([{ field: "vehiclePlate", kind: "missing" }]);
+    const noPlate = parseDraft(draft({ privateVehicle: true, vehiclePlate: " " }));
+    expect(noPlate.issues).toEqual([]);
+    expect(noPlate.values).toMatchObject({ privateVehicle: true, vehiclePlate: "" });
+  });
+
+  it("still requires the plate of a fleet vehicle", () => {
+    expect(parseDraft(draft({ vehiclePlate: "" })).issues).toEqual([{ field: "vehiclePlate", kind: "missing" }]);
   });
 
   it("still requires the driver of a fleet vehicle", () => {

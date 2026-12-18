@@ -145,7 +145,7 @@ export const emptyDraft = (date = ""): ReceiptDraft => ({
 
 /**
  * Validates and normalizes a draft. `values` is null while any `issues` remain. The destination, the
- * remissions, the trailer and the cédula are optional, and so is the driver of a private vehicle (that the plates and the driver exist in
+ * remissions, the trailer and the cédula are optional, and so are the plate and the driver of a private vehicle (that the plates and the driver exist in
  * the fleet is checked apart, by `resolveFleetRefs`).
  */
 export function parseDraft(draft: ReceiptDraft): { values: ReceiptValues | null; issues: DraftIssue[] } {
@@ -173,7 +173,7 @@ export function parseDraft(draft: ReceiptDraft): { values: ReceiptValues | null;
   if (perBag && (bagsText === "" || bags === null)) issues.push({ field: "bags", kind: bagsText === "" ? "missing" : "invalid" });
 
   const vehiclePlate = normalizeVehiclePlate(draft.vehiclePlate);
-  if (vehiclePlate === "") issues.push({ field: "vehiclePlate", kind: "missing" });
+  if (vehiclePlate === "" && !draft.privateVehicle) issues.push({ field: "vehiclePlate", kind: "missing" });
 
   const coteroName = canonicalName(draft.coteroName);
   if (coteroName === "") issues.push({ field: "coteroName", kind: "missing" });

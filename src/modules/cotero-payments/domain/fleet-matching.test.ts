@@ -237,14 +237,14 @@ describe("private vehicle", () => {
     });
   });
 
-  it("allows an empty trailer and an empty driver, but still requires the plate", () => {
+  it("allows an empty plate, trailer and driver", () => {
     expect(resolveFleetRefs({ vehiclePlate: "ZZZ999", trailerPlate: "", driverName: "", privateVehicle: true }, FLEET)).toEqual({
       ok: true,
       refs: { vehicleId: null, trailerId: null, driverId: null, vehiclePlate: "ZZZ999", trailerPlate: null, driverName: "" },
     });
     expect(resolveFleetRefs({ vehiclePlate: " ", trailerPlate: "", driverName: "", privateVehicle: true }, FLEET)).toEqual({
-      ok: false,
-      issues: [{ field: "vehiclePlate", kind: "missing", value: "" }],
+      ok: true,
+      refs: { vehicleId: null, trailerId: null, driverId: null, vehiclePlate: "", trailerPlate: null, driverName: "" },
     });
   });
 });
