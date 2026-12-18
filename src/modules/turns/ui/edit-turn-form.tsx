@@ -9,16 +9,18 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { ALLOWED_MIME, MAX_FILE_BYTES } from "@/modules/documents/domain/vehicle-file-rules";
 import { optimizeFile } from "@/modules/documents/ui/optimize-file";
-import { discardTurnUploadsAction, prepareTurnUploadAction, updateTurnAction } from "../application/turn-actions";
+import { renderForReading } from "@/modules/cotero-payments/ui/page-renditions";
+import { checkRemissionAction, discardTurnUploadsAction, prepareTurnUploadAction, updateTurnAction } from "../application/turn-actions";
 import { NOTES_MAX } from "../application/turn-schemas";
 import type { CompanyPointRow } from "../domain/company-point";
 import type { TurnView } from "../domain/turn-board";
 import { MAX_STOPS } from "../domain/turn-stops";
 import { formatBogotaTime } from "../domain/turn-window";
 import { REMISSION_ACCEPT } from "./remission-upload";
-import { uploadToStorage } from "./remission-io";
+import { readRemission, uploadToStorage } from "./remission-io";
 import { SortableStops } from "./sortable-stops";
 import {
+  draftFromReading,
   draftFromStop,
   duplicateRemission,
   newStopDraft,
@@ -31,6 +33,7 @@ import {
 } from "./stop-draft";
 import { StopFields } from "./stop-fields";
 import { BTN } from "./turn-styles";
+import { remissionTakenMessage } from "./turn-view-model";
 import { useTurnAction } from "./use-turn-action";
 
 /**
@@ -73,7 +76,11 @@ export function EditTurnForm({
     setDrafts((list) => list.map((d) => (d.key === key ? { ...d, ...patch } : d)));
   }
 
-  /** A new stop always starts from its remission file: it is stored first and the fields are filled by hand. */
+  /**
+   * A new stop always starts from its remission file, read by the AI like in the new-request flow: a repeated or
+   * already used remission stops before anything is uploaded, and the fields are filled from the reading (by hand
+   * only when it could not be read).
+   */
   async function addWithFile(file: File) {
     if (!(ALLOWED_MIME as readonly string[]).includes(file.type)) {
       toast.error("Solo se permiten archivos PDF, JPG, PNG o WebP.");
@@ -81,6 +88,27 @@ export function EditTurnForm({
     }
     setUploading(true);
     try {
+      let page: Blob | null = null;
+      try {
+        page = (await renderForReading(file))[0]?.blob ?? null;
+      } catch {
+        page = null;
+      }
+      const result = page ? await readRemission(page) : { ok: false as const, error: "No se pudo abrir el archivo para leerlo." };
+      const readNumber = result.ok ? result.draft.remissionNumber.trim() : "";
+      if (readNumber !== "") {
+        const repeated = duplicateRemission([...drafts, { ...newStopDraft("candidate"), remissionNumber: readNumber }]);
+        if (repeated) {
+          toast.error(`La remisión ${repeated} ya está en otra parada de esta solicitud.`);
+          return;
+        }
+        const check = await checkRemissionAction(readNumber);
+        if (check.ok && check.taken) {
+          toast.error(remissionTakenMessage(check.number ?? readNumber));
+          return;
+        }
+      }
+
       const stored = await optimizeFile(file);
       if (stored.size > MAX_FILE_BYTES) {
         toast.error("El archivo supera el límite de 4 MB incluso comprimido.");
@@ -95,7 +123,11 @@ export function EditTurnForm({
         toast.error("No se pudo subir el archivo. Intenta de nuevo.");
         return;
       }
-      const draft = { ...newStopDraft(`new-${++keySeq.current}`), filePath: target.path };
+      const key = `new-${++keySeq.current}`;
+      const draft = result.ok
+        ? draftFromReading(key, target.path, result.draft, clients, requireLocation, { requirePoint, points })
+        : { ...newStopDraft(key), filePath: target.path };
+      if (!result.ok) toast.error(`${result.error} Completa los datos a mano mirando la remisión.`);
       setDrafts((list) => [...list, draft]);
       setOpenKey(draft.key);
     } catch (e) {
@@ -223,7 +255,7 @@ export function EditTurnForm({
         <input ref={picker} type="file" accept={REMISSION_ACCEPT} className="hidden" tabIndex={-1} aria-hidden onChange={onPickFile} />
         <Button type="button" variant="outline" className={BTN} disabled={pending || uploading || live.length >= MAX_STOPS} onClick={() => picker.current?.click()}>
           {uploading ? <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden /> : <FileUp aria-hidden />}
-          {uploading ? "Subiendo la remisión…" : "Agregar parada con remisión"}
+          {uploading ? "Leyendo la remisión…" : "Agregar parada con remisión"}
         </Button>
       </section>
 
