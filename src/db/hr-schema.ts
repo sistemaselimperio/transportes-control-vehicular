@@ -278,6 +278,10 @@ export const generatedDocuments = recursosHumanos.table("generated_documents", {
   /** What rebuilds the PDF as it came out: `{ input, logoRef }` of a special document, `{ logoRef }` of a text one. Null on rows saved before snapshots existed. */
   data: jsonb().$type<Record<string, unknown>>(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  /** Set when the row was edited after it was generated (a liquidation rewritten from the history). */
+  updatedAt: timestamp("updated_at", { withTimezone: true }),
+  /** The signed-in user who last edited it. */
+  updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
 });
 
 /**

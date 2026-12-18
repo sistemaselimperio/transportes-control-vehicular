@@ -41,6 +41,10 @@ export interface GeneratedDocumentView {
   data: Record<string, unknown> | null;
   /** ISO day. */
   createdAt: string;
+  /** ISO day of the last edit; null when the row was never edited. */
+  updatedAt: string | null;
+  /** Name of the user who edited it, when known. */
+  updatedByName: string | null;
 }
 
 export interface SharedDocumentView {
@@ -86,7 +90,7 @@ export async function getDocumentsView(): Promise<DocumentsView> {
     companies: companies.map((c) => ({ ...c, logoPath: isImageLogo(c.logoPath) ? `/api/recursos-humanos/empresas/${c.id}/logo` : null })),
     isleroLogoUrl: isleroLogo && isImageLogo(isleroLogo.path) ? "/api/recursos-humanos/configuracion/logo-islero" : null,
     templates: templates.map((t) => ({ ...t, createdAt: day(t.createdAt) })),
-    history: history.map((h) => ({ ...h, createdAt: day(h.createdAt) })),
+    history: history.map((h) => ({ ...h, createdAt: day(h.createdAt), updatedAt: h.updatedAt ? day(h.updatedAt) : null })),
     shared: shared.map((s) => ({ id: s.id, token: s.token, kind: s.kind, employeeName: s.employeeName, data: s.data, signedAt: s.signedAt ? day(s.signedAt) : null, createdAt: day(s.createdAt), expired: isSigningLinkExpired(s.createdAt, now, s.linkRenewedAt), expiresAtTime: formatTimeInBogota(signingLinkExpiresAt(s.createdAt, s.linkRenewedAt)) })),
     today: todayInBogota(),
   };

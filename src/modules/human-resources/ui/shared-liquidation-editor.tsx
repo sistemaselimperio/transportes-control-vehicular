@@ -5,16 +5,26 @@ import { SlideOver } from "@/components/app/slide-over";
 import { Button } from "@/components/ui/button";
 import { updateSharedLiquidationAction } from "../application/document-actions";
 import type { SharedDocumentView } from "../application/document-queries";
+import type { ActionResult } from "@/modules/vehicles/application/vehicle-actions";
 import type { DocumentCompany } from "../domain/document-types";
 import { calcLiquidacion, legacyEmpresaId, liquidacionLogoPath, type LiquidacionInput } from "../domain/liquidation";
 import { liquidationInputFromShared } from "../domain/shared-document";
 import { LiquidacionPreview } from "./liquidation-preview";
 import { LiquidacionForm } from "./special-doc-forms";
 
-function EditorBody({ shared, companies, isleroLogoUrl, onClose, onDone }: { shared: SharedDocumentView; companies: readonly DocumentCompany[]; isleroLogoUrl: string | null; onClose: () => void; onDone: (message: string) => void }) {
+/** What the editor needs of a liquidation: its id, the person's name and the stored `data` (`{ input }`). */
+export interface EditableLiquidation {
+  id: string;
+  employeeName: string;
+  data: Record<string, unknown>;
+}
+
+type SaveLiquidation = (id: string, input: unknown) => Promise<ActionResult>;
+
+function EditorBody({ target, save: saveAction, companies, isleroLogoUrl, onClose, onDone }: { target: EditableLiquidation; save: SaveLiquidation; companies: readonly DocumentCompany[]; isleroLogoUrl: string | null; onClose: () => void; onDone: (message: string) => void }) {
   const [input, setInput] = useState<LiquidacionInput>(() => {
-    // A link shared before companies were chosen by id opens with the company its old key pointed to.
-    const stored = liquidationInputFromShared(shared.data);
+    // A row stored before companies were chosen by id opens with the company its old key pointed to.
+    const stored = liquidationInputFromShared(target.data);
     return { ...stored, empresaId: legacyEmpresaId(stored, companies) };
   });
   const [error, setError] = useState<string | null>(null);
@@ -25,7 +35,7 @@ function EditorBody({ shared, companies, isleroLogoUrl, onClose, onDone }: { sha
   const save = () => {
     setError(null);
     startTransition(async () => {
-      const result = await updateSharedLiquidationAction(shared.id, input);
+      const result = await saveAction(target.id, input);
       if (result.ok) {
         onDone(result.message);
         onClose();
@@ -58,18 +68,23 @@ function EditorBody({ shared, companies, isleroLogoUrl, onClose, onDone }: { sha
   );
 }
 
-/** Edits a liquidation shared by link that the worker has not signed yet; the link stays the same. */
-export function SharedLiquidationEditor({ shared, companies, isleroLogoUrl, onClose, onDone }: { shared: SharedDocumentView | null; companies: readonly DocumentCompany[]; isleroLogoUrl: string | null; onClose: () => void; onDone: (message: string) => void }) {
+/** The slide-over that edits a liquidation: the form prefilled with the stored input and the live preview. */
+export function LiquidationEditor({ target, save, description, companies, isleroLogoUrl, onClose, onDone }: { target: EditableLiquidation | null; save: SaveLiquidation; description: string; companies: readonly DocumentCompany[]; isleroLogoUrl: string | null; onClose: () => void; onDone: (message: string) => void }) {
   return (
     <SlideOver
-      open={shared !== null}
+      open={target !== null}
       onOpenChange={(o) => !o && onClose()}
-      title={`Editar liquidación de ${shared?.employeeName ?? ""}`}
-      description="Los cambios se verán en el mismo link que ya compartiste."
+      title={`Editar liquidación de ${target?.employeeName ?? ""}`}
+      description={description}
       wide="xl"
       bodyClassName="flex min-h-0 flex-1 flex-col p-0"
     >
-      {shared && <EditorBody key={shared.id} shared={shared} companies={companies} isleroLogoUrl={isleroLogoUrl} onClose={onClose} onDone={onDone} />}
+      {target && <EditorBody key={target.id} target={target} save={save} companies={companies} isleroLogoUrl={isleroLogoUrl} onClose={onClose} onDone={onDone} />}
     </SlideOver>
   );
+}
+
+/** Edits a liquidation shared by link that the worker has not signed yet; the link stays the same. */
+export function SharedLiquidationEditor({ shared, companies, isleroLogoUrl, onClose, onDone }: { shared: SharedDocumentView | null; companies: readonly DocumentCompany[]; isleroLogoUrl: string | null; onClose: () => void; onDone: (message: string) => void }) {
+  return <LiquidationEditor target={shared} save={updateSharedLiquidationAction} description="Los cambios se verán en el mismo link que ya compartiste." companies={companies} isleroLogoUrl={isleroLogoUrl} onClose={onClose} onDone={onDone} />;
 }

@@ -1,18 +1,19 @@
 "use client";
 
-import { FileDown, Trash2 } from "lucide-react";
+import { FileDown, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ActionMenu } from "@/modules/petty-cash/ui/action-menu";
 import { ConfirmDeleteDialog } from "@/modules/petty-cash/ui/confirm-delete-dialog";
 import { formatDisplayDate } from "@/modules/shared/domain/dates";
-import { deleteGeneratedDocumentAction } from "../application/document-actions";
+import { deleteGeneratedDocumentAction, updateGeneratedLiquidationAction } from "../application/document-actions";
 import type { GeneratedDocumentView } from "../application/document-queries";
 import { filterHistory } from "../domain/document-lists";
 import type { DocumentCompany } from "../domain/document-types";
-import { planHistoryDownload } from "../domain/history-snapshot";
+import { isEditableHistory, planHistoryDownload } from "../domain/history-snapshot";
 import { downloadDocumentPdf } from "./document-pdf";
 import { ListSearch } from "./document-row-list";
+import { LiquidationEditor, type EditableLiquidation } from "./shared-liquidation-editor";
 import { specialDocByKey } from "./special-docs";
 
 /**
@@ -34,6 +35,7 @@ export function DocumentHistoryTab({
 }) {
   const [term, setTerm] = useState("");
   const [deleting, setDeleting] = useState<GeneratedDocumentView | null>(null);
+  const [editing, setEditing] = useState<EditableLiquidation | null>(null);
 
   const download = async (h: GeneratedDocumentView) => {
     try {
@@ -69,19 +71,38 @@ export function DocumentHistoryTab({
                     <span className="uppercase">{h.employeeName}</span>
                     {h.companyName && ` · ${h.companyName}`}
                     <span className="num"> · {formatDisplayDate(h.createdAt)}</span>
+                    {h.updatedAt && (
+                      <span className="num" title="Este documento se editó después de generarse">
+                        {" "}
+                        · Editada {formatDisplayDate(h.updatedAt)}
+                        {h.updatedByName && ` por ${h.updatedByName}`}
+                      </span>
+                    )}
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center justify-end gap-1">
                   <Button type="button" variant="outline" size="sm" className="h-10 gap-1.5 px-3 md:h-8" onClick={() => void download(h)}>
                     <FileDown aria-hidden /> Descargar
                   </Button>
-                  <ActionMenu label={`Acciones de ${h.templateName}`} items={[{ label: "Eliminar", icon: Trash2, onSelect: () => setDeleting(h), destructive: true }]} />
+                  <ActionMenu label={`Acciones de ${h.templateName}`} items={[
+                      ...(isEditableHistory(h) ? [{ label: "Editar", icon: Pencil, onSelect: () => setEditing({ id: h.id, employeeName: h.employeeName, data: h.data ?? {} }) }] : []),
+                      { label: "Eliminar", icon: Trash2, onSelect: () => setDeleting(h), destructive: true },
+                    ]} />
                 </div>
               </li>
             ))}
           </ul>
         )}
       </div>
+      <LiquidationEditor
+        target={editing}
+        save={updateGeneratedLiquidationAction}
+        description="Se reescribe este registro del historial; el empleado no cambia. Descarga el PDF de nuevo para obtener la versión corregida."
+        companies={companies}
+        isleroLogoUrl={isleroLogoUrl}
+        onClose={() => setEditing(null)}
+        onDone={onDone}
+      />
       <ConfirmDeleteDialog
         open={deleting !== null}
         title="Eliminar del historial"

@@ -35,6 +35,11 @@ export function parseSnapshot(raw: unknown): ParsedSnapshot | null {
   return { input: o.input, hasInput: "input" in o && o.input !== undefined && o.input !== null, logoRef: typeof o.logoRef === "string" ? o.logoRef : null };
 }
 
+/** Only a liquidation that kept its input in the snapshot can be edited; older rows cannot be rebuilt. */
+export function isEditableHistory(row: { kind: string | null; data: unknown }): boolean {
+  return row.kind === "liquidacion" && parseSnapshot(row.data)?.hasInput === true;
+}
+
 export type HistoryDownloadPlan = { mode: "special"; kind: string; input: unknown; logo: string | null } | { mode: "text"; text: string; logo: string | null };
 
 /** How a history row is downloaded again: rebuilt from its snapshot, or as text; both with the logo. */

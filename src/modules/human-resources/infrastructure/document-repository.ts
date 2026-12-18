@@ -4,7 +4,7 @@ import type { DocumentPorts } from "../application/document-commands";
 import { ISLERO_LOGO_KEY, logoExtension, parseStoredLogo } from "../domain/company";
 import type { DocumentCompany, DocumentEmployee } from "../domain/document-types";
 
-const { companies, employees, documentTemplates, generatedDocuments, sharedLiquidations, appSettings } = schema;
+const { companies, employees, documentTemplates, generatedDocuments, sharedLiquidations, appSettings, user } = schema;
 
 export interface TemplateRow {
   id: string;
@@ -26,6 +26,9 @@ export interface GeneratedDocumentRow {
   data: Record<string, unknown> | null;
   employeeCedula: string | null;
   createdAt: Date;
+  updatedAt: Date | null;
+  /** Name of the user who last edited it. */
+  updatedByName: string | null;
 }
 
 export interface SharedListRow {
@@ -100,9 +103,12 @@ export async function loadGeneratedDocuments(): Promise<GeneratedDocumentRow[]> 
       data: generatedDocuments.data,
       employeeCedula: employees.cedula,
       createdAt: generatedDocuments.createdAt,
+      updatedAt: generatedDocuments.updatedAt,
+      updatedByName: user.name,
     })
     .from(generatedDocuments)
     .leftJoin(employees, eq(employees.id, generatedDocuments.employeeId))
+    .leftJoin(user, eq(user.id, generatedDocuments.updatedBy))
     .leftJoin(documentTemplates, eq(documentTemplates.id, generatedDocuments.templateId))
     .orderBy(desc(generatedDocuments.createdAt));
 }
@@ -163,6 +169,17 @@ export const documentRepository: DocumentPorts = {
   },
   async deleteGeneratedDocument(id) {
     return (await db.delete(generatedDocuments).where(eq(generatedDocuments.id, id)).returning({ id: generatedDocuments.id })).length > 0;
+  },
+  async findGeneratedDocument(id) {
+    const [row] = await db
+      .select({ id: generatedDocuments.id, kind: generatedDocuments.kind, content: generatedDocuments.content, data: generatedDocuments.data, updatedAt: generatedDocuments.updatedAt, updatedBy: generatedDocuments.updatedBy })
+      .from(generatedDocuments)
+      .where(eq(generatedDocuments.id, id))
+      .limit(1);
+    return row ?? null;
+  },
+  async updateGeneratedDocument(id, values) {
+    return (await db.update(generatedDocuments).set(values).where(eq(generatedDocuments.id, id)).returning({ id: generatedDocuments.id })).length > 0;
   },
   async loadLogoSources() {
     const [list, isleroLogoPath] = await Promise.all([loadCompanyLogoSources(), loadIsleroLogoPath()]);

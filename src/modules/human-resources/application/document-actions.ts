@@ -76,6 +76,18 @@ export async function deleteGeneratedDocumentAction(id: string): Promise<ActionR
   });
 }
 
+/** Rewrites a liquidation of the history in place (the same row keeps its date; it gains who edited it and when). */
+export async function updateGeneratedLiquidationAction(id: string, input: unknown): Promise<ActionResult> {
+  try {
+    const session = await requireHumanResources();
+    await commands.updateGeneratedLiquidation(session.user.id, idSchema.parse(id), input);
+    revalidatePath("/recursos-humanos/documentos");
+    return { ok: true, message: "Liquidación actualizada en el historial." };
+  } catch (e) {
+    return failure(e);
+  }
+}
+
 /* ------------------------------- signing links ------------------------------- */
 
 const shareSchema = z.object({ employeeId: z.uuid(), kind: shareKindSchema, input: z.unknown() });

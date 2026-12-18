@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DocumentCompany } from "./document-types";
-import { defaultLogoRef, parseSnapshot, planHistoryDownload } from "./history-snapshot";
+import { defaultLogoRef, isEditableHistory, parseSnapshot, planHistoryDownload } from "./history-snapshot";
 
 const company = (id: string, name: string, logoPath: string | null): DocumentCompany => ({ id, name, nit: null, logoPath, legalRepresentative: null, address: null, city: null });
 const A = "7d6b28d9-5e3b-4640-ba37-8da21a421604";
@@ -53,5 +53,22 @@ describe("planHistoryDownload", () => {
   it("treats a special kind without input, or an unknown kind, as plain text", () => {
     expect(planHistoryDownload({ ...base, kind: "liquidacion", data: null }, ctx)).toMatchObject({ mode: "text" });
     expect(planHistoryDownload({ ...base, kind: "desconocido", data: { input: {}, logoRef: null } }, ctx)).toMatchObject({ mode: "text" });
+  });
+});
+
+describe("isEditableHistory", () => {
+  it("allows a liquidation that kept its input", () => {
+    expect(isEditableHistory({ kind: "liquidacion", data: { input: { nombre: "A" }, logoRef: null } })).toBe(true);
+  });
+
+  it("refuses a liquidation of an old row without data or without input", () => {
+    expect(isEditableHistory({ kind: "liquidacion", data: null })).toBe(false);
+    expect(isEditableHistory({ kind: "liquidacion", data: { logoRef: null } })).toBe(false);
+    expect(isEditableHistory({ kind: "liquidacion", data: { input: null, logoRef: null } })).toBe(false);
+  });
+
+  it("refuses any other kind, even with input", () => {
+    expect(isEditableHistory({ kind: "dotacion", data: { input: {}, logoRef: null } })).toBe(false);
+    expect(isEditableHistory({ kind: null, data: { input: {}, logoRef: null } })).toBe(false);
   });
 });

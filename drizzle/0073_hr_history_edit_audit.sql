@@ -1,0 +1,3 @@
+ALTER TABLE "recursos_humanos"."generated_documents" ADD COLUMN "updated_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "recursos_humanos"."generated_documents" ADD COLUMN "updated_by" text;--> statement-breakpoint
+ALTER TABLE "recursos_humanos"."generated_documents" ADD CONSTRAINT "generated_documents_updated_by_user_id_fk" FOREIGN KEY ("updated_by") REFERENCES "transportes"."user"("id") ON DELETE set null ON UPDATE no action;

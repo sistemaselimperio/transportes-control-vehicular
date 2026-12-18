@@ -6,6 +6,7 @@
 import { HumanResourcesError } from "../domain/employee";
 import type { DocumentCompany } from "../domain/document-types";
 import { findSignableSpec, findSpecialSpec, shareData, specLogoPath } from "../domain/document-kinds";
+import { isEditableHistory } from "../domain/history-snapshot";
 import { isEditableShared } from "../domain/shared-document";
 import { canRenewSigningLink } from "../domain/signing";
 import { parseShareInput, type TemplateValues } from "./document-schemas";
@@ -42,6 +43,16 @@ export interface GeneratedDocumentValues {
   data: Record<string, unknown> | null;
 }
 
+/** A history row as the edit reads it. */
+export interface GeneratedDocumentRecord {
+  id: string;
+  kind: string | null;
+  content: string;
+  data: Record<string, unknown> | null;
+  updatedAt: Date | null;
+  updatedBy: string | null;
+}
+
 export interface DocumentPorts {
   findTemplate(id: string): Promise<TemplateRecord | null>;
   insertTemplate(values: TemplateValues): Promise<{ id: string }>;
@@ -51,6 +62,9 @@ export interface DocumentPorts {
   findEmployeeSummary(id: string): Promise<{ id: string; fullName: string; companyName: string | null } | null>;
   insertGeneratedDocument(values: GeneratedDocumentValues): Promise<{ id: string }>;
   deleteGeneratedDocument(id: string): Promise<boolean>;
+  findGeneratedDocument(id: string): Promise<GeneratedDocumentRecord | null>;
+  /** Overwrites the text and the snapshot of a history row; false when it is gone. */
+  updateGeneratedDocument(id: string, values: { content: string; data: Record<string, unknown>; updatedAt: Date; updatedBy: string }): Promise<boolean>;
   /** The companies with their logo paths in storage and the islero logo path. */
   loadLogoSources(): Promise<{ companies: DocumentCompany[]; isleroLogoPath: string | null }>;
   insertShared(values: { employeeId: string; employeeName: string; kind: string; data: Record<string, unknown>; logoPath: string | null; createdBy: string }): Promise<{ id: string; token: string }>;
@@ -64,6 +78,7 @@ export interface DocumentPorts {
 
 const GONE_TEMPLATE = "El documento base ya no existe.";
 const GONE_EMPLOYEE = "El empleado ya no existe.";
+const GONE_HISTORY = "El registro ya no existe.";
 const GONE_SHARED = "El documento compartido ya no existe.";
 const SIGNED = "El trabajador ya firmó esta liquidación; no se puede editar.";
 const ALREADY_SIGNED = "El documento ya está firmado; no necesita renovarse.";
@@ -109,8 +124,27 @@ export function createDocumentCommands(deps: { ports: DocumentPorts; now?: () =>
       });
     },
 
+    /** Rewrites a liquidation of the history: the input is validated again and the text is rebuilt like the generator does. */
+    async updateGeneratedLiquidation(actorId: string, id: string, input: unknown): Promise<void> {
+      const row = await ports.findGeneratedDocument(id);
+      if (!row) throw new HumanResourcesError(GONE_HISTORY);
+      if (!isEditableHistory(row)) throw new HumanResourcesError("Solo se pueden editar las liquidaciones.");
+      const spec = findSignableSpec("liquidacion")!;
+      const liquidation = parseShareInput("liquidacion", input);
+      const problem = spec.validate(liquidation);
+      if (problem) throw new HumanResourcesError(problem);
+      const updated = await ports.updateGeneratedDocument(id, {
+        content: spec.toText(liquidation),
+        // The logo reference the row was generated with stays; the liquidation picks its own logo from the input.
+        data: { ...row.data, input: liquidation },
+        updatedAt: now(),
+        updatedBy: actorId,
+      });
+      if (!updated) throw new HumanResourcesError(GONE_HISTORY);
+    },
+
     async deleteGeneratedDocument(id: string): Promise<void> {
-      if (!(await ports.deleteGeneratedDocument(id))) throw new HumanResourcesError("El registro ya no existe.");
+      if (!(await ports.deleteGeneratedDocument(id))) throw new HumanResourcesError(GONE_HISTORY);
     },
 
     /* ------------------------------ signing links ----------------------------- */

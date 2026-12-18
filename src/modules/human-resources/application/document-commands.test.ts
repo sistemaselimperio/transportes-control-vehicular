@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { findSpecialSpec } from "../domain/document-kinds";
 import { HumanResourcesError } from "../domain/employee";
 import type { DocumentCompany } from "../domain/document-types";
 import type { DotacionInput } from "../domain/equipment-delivery";
 import type { LiquidacionInput } from "../domain/liquidation";
-import { createDocumentCommands, type DocumentPorts, type GeneratedDocumentValues, type SharedDocumentRow, type TemplateRecord } from "./document-commands";
+import { createDocumentCommands, type DocumentPorts, type GeneratedDocumentRecord, type GeneratedDocumentValues, type SharedDocumentRow, type TemplateRecord } from "./document-commands";
 
 const COMPANIES: DocumentCompany[] = [
   { id: "7d6b28d9-5e3b-4640-ba37-8da21a421604", name: "Transportes El Imperio SAS", nit: null, logoPath: "logos/tra.png", legalRepresentative: null, address: null, city: null },
@@ -14,6 +15,8 @@ interface World {
   templates: Map<string, TemplateRecord>;
   employees: Map<string, { id: string; fullName: string; companyName: string | null }>;
   generated: GeneratedDocumentValues[];
+  /** The rows of the history by id, for the edit. */
+  history: Map<string, GeneratedDocumentRecord>;
   shared: Map<string, SharedDocumentRow>;
   isleroLogoPath: string | null;
   /** When the links were created. */
@@ -30,6 +33,7 @@ function setup() {
     ]),
     employees: new Map([["e1", { id: "e1", fullName: "LUIS PINEDA", companyName: "Transportes El Imperio SAS" }]]),
     generated: [],
+    history: new Map(),
     shared: new Map(),
     isleroLogoPath: "logos/islero.png",
     now: new Date("2026-01-01T10:00:00Z"),
@@ -55,6 +59,13 @@ function setup() {
       return { id: `g-${world.generated.length}` };
     },
     deleteGeneratedDocument: async (id) => id.startsWith("g-"),
+    findGeneratedDocument: async (id) => world.history.get(id) ?? null,
+    updateGeneratedDocument: async (id, v) => {
+      const row = world.history.get(id);
+      if (!row) return false;
+      world.history.set(id, { ...row, content: v.content, data: v.data, updatedAt: v.updatedAt, updatedBy: v.updatedBy });
+      return true;
+    },
     loadLogoSources: async () => ({ companies: COMPANIES, isleroLogoPath: world.isleroLogoPath }),
     insertShared: async (v) => {
       const id = `s-${++counter}`;
@@ -137,6 +148,52 @@ describe("saveGeneratedDocument", () => {
     const { commands } = setup();
     await commands.deleteGeneratedDocument("g-1");
     await expect(commands.deleteGeneratedDocument("zzz")).rejects.toThrow("El registro ya no existe.");
+  });
+});
+
+describe("updateGeneratedLiquidation", () => {
+  const at = new Date("2026-01-05T09:00:00Z");
+  const seed = (world: World, patch: Partial<GeneratedDocumentRecord> = {}) =>
+    world.history.set("g-1", { id: "g-1", kind: "liquidacion", content: "viejo", data: { input: liquidation(), logoRef: "islero" }, updatedAt: null, updatedBy: null, ...patch });
+
+  it("overwrites the row: input, regenerated text, same logo reference, who and when", async () => {
+    const { commands, world } = setup();
+    world.clock = at;
+    seed(world);
+    await commands.updateGeneratedLiquidation("user-9", "g-1", liquidation({ salario: 2_000_000 }));
+    const row = world.history.get("g-1")!;
+    expect((row.data!.input as LiquidacionInput).salario).toBe(2_000_000);
+    expect(row.data!.logoRef).toBe("islero");
+    expect(row.content).toBe(findSpecialSpec({ name: "Liquidación", category: "retiro" })!.toText(liquidation({ salario: 2_000_000 })));
+    expect(row.content).not.toBe("viejo");
+    expect(row.updatedAt).toEqual(at);
+    expect(row.updatedBy).toBe("user-9");
+  });
+
+  it("refuses a row that is gone, is not a liquidation or has no input", async () => {
+    const { commands, world } = setup();
+    await expect(commands.updateGeneratedLiquidation("u", "nope", liquidation())).rejects.toThrow("El registro ya no existe.");
+    seed(world, { kind: "dotacion" });
+    await expect(commands.updateGeneratedLiquidation("u", "g-1", liquidation())).rejects.toThrow("Solo se pueden editar las liquidaciones.");
+    seed(world, { data: null });
+    await expect(commands.updateGeneratedLiquidation("u", "g-1", liquidation())).rejects.toThrow("Solo se pueden editar las liquidaciones.");
+  });
+
+  it("refuses an invalid input and leaves the row untouched", async () => {
+    const { commands, world } = setup();
+    seed(world);
+    await expect(commands.updateGeneratedLiquidation("u", "g-1", liquidation({ fechaHasta: "2025-01-01" }))).rejects.toThrow("Revisa las fechas de ingreso y retiro.");
+    expect(world.history.get("g-1")?.content).toBe("viejo");
+    expect(world.history.get("g-1")?.updatedAt).toBeNull();
+  });
+
+  it("tells when the row vanished between the read and the write", async () => {
+    const { world } = setup();
+    seed(world);
+    const racing = createDocumentCommands({
+      ports: { findGeneratedDocument: async () => world.history.get("g-1")!, loadLogoSources: async () => ({ companies: COMPANIES, isleroLogoPath: null }), updateGeneratedDocument: async () => false } as unknown as DocumentPorts,
+    });
+    await expect(racing.updateGeneratedLiquidation("u", "g-1", liquidation())).rejects.toThrow("El registro ya no existe.");
   });
 });
 
