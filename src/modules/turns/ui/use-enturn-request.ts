@@ -215,7 +215,7 @@ export function useEnturnRequest({
   /** The stop under review joins the list; returns the new list, or null (with a toast) when it cannot yet. */
   function commitCurrent(): readonly StopDraft[] | null {
     if (!current) return stops;
-    const problem = stopDraftProblem(current, requireLocation, requirePoint);
+    const problem = stopDraftProblem(current, requireLocation, requirePoint, clients);
     if (problem) {
       toast.error(problem);
       return null;

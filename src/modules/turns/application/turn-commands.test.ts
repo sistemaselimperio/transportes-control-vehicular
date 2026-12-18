@@ -100,6 +100,8 @@ interface Seed {
   files?: Record<number, { filePath: string | null; createdBy: string | null }>;
   /** Fincas of the catalog. */
   locations?: number[];
+  /** Fincas of the catalog without a Google Maps link. */
+  locationsWithoutMaps?: number[];
   /** Company points (rows of `company_points`). */
   points?: number[];
   /** Active public puntos by uuid: the `company_points` id they already have, or null when they have no row yet (created on demand as 500). */
@@ -111,6 +113,7 @@ function fakePorts(seed: Seed = {}) {
   const turns = [...(seed.turns ?? [])];
   const vehicles = seed.vehicles ?? { 5: { status: "ACTIVE", capacity: 20 }, 6: { status: "IDLE", capacity: 20 }, 7: { status: "ACTIVE", capacity: 3 }, 8: { status: "ACTIVE", capacity: null }, 9: { status: "ACTIVE", capacity: 30 } };
   const locations = seed.locations ?? [9, 10];
+  const locationsWithoutMaps = seed.locationsWithoutMaps ?? [];
   const points = seed.points ?? [4, 5];
   const puntos = seed.puntos ?? { "11111111-1111-4111-8111-111111111111": 4, "22222222-2222-4222-8222-222222222222": null };
   const calls = {
@@ -139,7 +142,7 @@ function fakePorts(seed: Seed = {}) {
     findLatestDay: async () => [...days].sort((a, b) => b.date.localeCompare(a.date))[0] ?? null,
     saveDays: async (rows, createdBy) => void calls.savedDays.push({ rows: [...rows], createdBy }),
     findVehicle: async (id) => (id in vehicles ? { id, plate: `TRN-${String(id).padStart(3, "0")}`, ...vehicles[id] } : null),
-    findExistingLocationIds: async (ids) => ids.filter((id) => locations.includes(id)),
+    findLocations: async (ids) => ids.filter((id) => locations.includes(id)).map((id) => ({ id, name: `Finca ${id}`, hasMapsUrl: !locationsWithoutMaps.includes(id) })),
     findExistingPointIds: async (ids) => ids.filter((id) => points.includes(id)),
     ensurePointForPunto: async (puntoId, createdBy) => {
       calls.ensured.push({ puntoId, createdBy });
@@ -636,6 +639,14 @@ describe("enturn (create a request)", () => {
     it("refuses a finca that is not in the catalog (any more)", async () => {
       const { ports } = fakePorts();
       await expect(createTurnCommands(ports, () => OPEN).enturn(cataloger, { ...input, stops: [{ ...linked, clientLocationId: 77 }] })).rejects.toThrow(/La finca ya no existe/);
+    });
+    it("refuses a finca without a Google Maps link", async () => {
+      const { ports, calls } = fakePorts({ locationsWithoutMaps: [10] });
+      const commands = createTurnCommands(ports, () => OPEN);
+      await expect(commands.enturn(cataloger, { ...input, stops: [linked, { ...linked, remissionNumber: "CEM-321", clientLocationId: 10 }] })).rejects.toThrow(
+        'La finca "Finca 10" no tiene enlace de Google Maps. Agrégalo en Clientes antes de enturnar.',
+      );
+      expect(calls.inserted).toHaveLength(0);
     });
     it("does not need the address of a linked stop", async () => {
       const { ports, calls } = fakePorts();

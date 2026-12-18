@@ -127,6 +127,23 @@ describe("draftFromStop of a stop at a company point", () => {
   });
 });
 
+describe("stopDraftProblem with the catalog", () => {
+  const location = (id: number, mapsUrl: string | null) => ({ id, clientId: 3, name: `Finca ${id}`, address: null, mapsUrl, latitude: null, longitude: null });
+  const clients = [{ id: 3, name: "Cliente", locations: [location(9, "https://maps.app.goo.gl/x"), location(10, null), location(11, "  ")] }];
+  it("refuses a finca without a Google Maps link", () => {
+    expect(stopDraftProblem(draft("a", { address: "", clientId: 3, clientLocationId: 10 }), true, false, clients)).toBe(
+      'La finca "Finca 10" no tiene enlace de Google Maps. Agrégalo en Clientes antes de enturnar.',
+    );
+    expect(stopDraftProblem(draft("a", { address: "", clientId: 3, clientLocationId: 11 }), true, false, clients)).toMatch(/Google Maps/);
+  });
+  it("accepts a finca with a Google Maps link, with or without address", () => {
+    expect(stopDraftProblem(draft("a", { address: "", clientId: 3, clientLocationId: 9 }), true, false, clients)).toBeNull();
+  });
+  it("leaves a finca it does not know to the server", () => {
+    expect(stopDraftProblem(draft("a", { address: "", clientId: 3, clientLocationId: 77 }), true, false, clients)).toBeNull();
+  });
+});
+
 describe("stopDraftProblem", () => {
   it("accepts a stop with an address and a weight when the catalog is not required", () => {
     expect(stopDraftProblem(draft("a"), false)).toBeNull();

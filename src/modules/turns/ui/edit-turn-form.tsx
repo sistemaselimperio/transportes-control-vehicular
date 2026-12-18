@@ -125,7 +125,7 @@ export function EditTurnForm({
 
   function submit() {
     for (const [index, draft] of live.entries()) {
-      const problem = stopDraftProblem(draft, requireLocation, requirePoint);
+      const problem = stopDraftProblem(draft, requireLocation, requirePoint, clients);
       if (problem) {
         setOpenKey(draft.key);
         toast.error(`Parada ${index + 1}: ${problem}`);

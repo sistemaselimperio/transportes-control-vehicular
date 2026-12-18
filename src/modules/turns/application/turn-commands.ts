@@ -34,7 +34,7 @@ import {
   type WindowOrigin,
 } from "../domain/turn-rules";
 import { applyTurnEvent, type TurnEvent, type TurnState, type TurnStatus, type TurnTransition } from "../domain/turn-status";
-import { MAX_STOPS, renumberStops, type StopStatus } from "../domain/turn-stops";
+import { fincaWithoutMapsMessage, MAX_STOPS, renumberStops, type StopStatus } from "../domain/turn-stops";
 import { bogotaInstant, isTimeOfDay } from "../domain/turn-window";
 
 export interface TurnDayRecord extends JornadaWindows {
@@ -174,8 +174,8 @@ export interface TurnPorts {
   /** Writes the windows of several jornadas in ONE transaction: a row with an id is updated, one without is created. */
   saveDays(rows: ReadonlyArray<{ id: number | null; date: IsoDate; windows: JornadaWindows }>, createdBy: string): Promise<void>;
   findVehicle(id: number): Promise<{ id: number; plate: string; status: string; capacity: number | null } | null>;
-  /** Which of these fincas of the clients catalog still exist. */
-  findExistingLocationIds(ids: readonly number[]): Promise<number[]>;
+  /** Those of these fincas of the clients catalog that still exist, with their name and whether they have a Google Maps link. */
+  findLocations(ids: readonly number[]): Promise<Array<{ id: number; name: string; hasMapsUrl: boolean }>>;
   /** Which of these company points (rows of `company_points`) still exist. */
   findExistingPointIds(ids: readonly number[]): Promise<number[]>;
   /**
@@ -274,7 +274,7 @@ interface CheckedStop {
  * One stop's own fields cleaned and checked: the finca and the point must exist, a stop links at most one of
  * them, and a user that requires a point (or a finca) must pick it.
  */
-function stopValues(input: StopInput, rules: PlaceRules, existingLocations: ReadonlySet<number>, existingPoints: ReadonlySet<number>): CheckedStop {
+function stopValues(input: StopInput, rules: PlaceRules, existingLocations: ReadonlyMap<number, { name: string; hasMapsUrl: boolean }>, existingPoints: ReadonlySet<number>): CheckedStop {
   const clientLocationId = input.clientLocationId ?? null;
   const companyPointId = input.companyPointId ?? null;
   const puntoId = companyPointId === null ? (input.puntoId ?? null) : null;
@@ -285,7 +285,12 @@ function stopValues(input: StopInput, rules: PlaceRules, existingLocations: Read
   } else if (clientLocationId === null && rules.requireLocation) {
     throw new TurnError(CATALOG_REQUIRED);
   }
-  if (clientLocationId !== null && !existingLocations.has(clientLocationId)) throw new TurnError("La finca ya no existe. Elige otra del catálogo.");
+  if (clientLocationId !== null) {
+    const location = existingLocations.get(clientLocationId);
+    if (!location) throw new TurnError("La finca ya no existe. Elige otra del catálogo.");
+    // The driver finds the finca through its Maps link: a finca without one cannot receive a request.
+    if (!location.hasMapsUrl) throw new TurnError(fincaWithoutMapsMessage(location.name));
+  }
   if (companyPointId !== null && !existingPoints.has(companyPointId)) throw new TurnError(POINT_GONE);
   if (puntoId !== null && !isUuid(puntoId)) throw new TurnError(POINT_GONE);
   // A stop linked to a finca or a point keeps no address of its own: the catalog is the only source.
@@ -400,7 +405,7 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
     if (inputs.length === 0) throw new TurnError("Agrega al menos una parada.");
     if (inputs.length > MAX_STOPS) throw new TurnError(`Una solicitud admite hasta ${MAX_STOPS} paradas.`);
     const locationIds = [...new Set(inputs.flatMap((s) => s.clientLocationId ?? []))];
-    const existingLocations = new Set(locationIds.length > 0 ? await ports.findExistingLocationIds(locationIds) : []);
+    const existingLocations = new Map((locationIds.length > 0 ? await ports.findLocations(locationIds) : []).map((l) => [l.id, l] as const));
     const pointIds = [...new Set(inputs.flatMap((s) => s.companyPointId ?? []))];
     const existingPoints = new Set(pointIds.length > 0 ? await ports.findExistingPointIds(pointIds) : []);
     const checked = inputs.map((input) => stopValues(input, rules, existingLocations, existingPoints));

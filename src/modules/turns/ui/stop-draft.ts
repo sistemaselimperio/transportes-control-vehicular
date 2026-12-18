@@ -5,7 +5,7 @@ import type { RemissionDraft } from "../application/remission-extractor";
 import { matchClientByName } from "../domain/client-match";
 import { matchPointByRemission, type CompanyPointRow } from "../domain/company-point";
 import { normalizeRemissionNumber, parseWeightKg, tonsToKg } from "../domain/remission";
-import type { StopRow } from "../domain/turn-stops";
+import { fincaWithoutMapsMessage, type StopRow } from "../domain/turn-stops";
 import { formatWeightTons } from "./turn-view-model";
 
 /** A client of the catalog with its fincas, as the pickers show them. */
@@ -107,8 +107,11 @@ export function draftFromStop(key: string, stop: StopRow, points: readonly Compa
   };
 }
 
-/** What is wrong with a stop before it joins the request, in words for the user; null when it is fine. */
-export function stopDraftProblem(draft: StopDraft, requireLocation: boolean, requirePoint = false): string | null {
+/**
+ * What is wrong with a stop before it joins the request, in words for the user; null when it is fine. A finca of
+ * `clients` without a Google Maps link is refused; one not in the list is left to the server.
+ */
+export function stopDraftProblem(draft: StopDraft, requireLocation: boolean, requirePoint = false, clients: readonly CatalogClient[] = []): string | null {
   if (parseWeightKg(draft.weightKg) === null) return "Escribe el peso en kilos (hasta 100 toneladas).";
   if (requirePoint) {
     if (draft.pointKey === null) return "Elige el punto de la empresa.";
@@ -116,6 +119,10 @@ export function stopDraftProblem(draft: StopDraft, requireLocation: boolean, req
     if (draft.clientId === null || draft.clientLocationId === null) return "Elige el cliente y la finca.";
   } else if (draft.clientLocationId === null && draft.address.trim() === "") {
     return "Escribe el lugar de entrega.";
+  }
+  if (draft.clientLocationId !== null) {
+    const finca = clients.flatMap((c) => c.locations).find((l) => l.id === draft.clientLocationId);
+    if (finca && (finca.mapsUrl ?? "").trim() === "") return fincaWithoutMapsMessage(finca.name);
   }
   const link = draft.mapsUrl.trim();
   if (link !== "" && !isGoogleMapsLink(link)) return "El enlace debe ser de Google Maps.";

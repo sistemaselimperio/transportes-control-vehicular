@@ -124,3 +124,8 @@ export function renumberStops<T extends { status: StopStatus }>(stops: readonly 
   const ordered = [...stops.filter((s) => s.status === "activa"), ...stops.filter((s) => s.status !== "activa")];
   return ordered.map((s, i) => ({ ...s, position: i + 1 }));
 }
+
+/** The toast for a stop whose finca has no Google Maps link: the driver needs it to get there. */
+export function fincaWithoutMapsMessage(name: string): string {
+  return `La finca "${name}" no tiene enlace de Google Maps. Agrégalo en Clientes antes de enturnar.`;
+}

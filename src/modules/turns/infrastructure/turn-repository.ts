@@ -347,10 +347,13 @@ export const turnRepository: TurnPorts = {
     return row ?? null;
   },
 
-  async findExistingLocationIds(ids) {
+  async findLocations(ids) {
     if (ids.length === 0) return [];
-    const rows = await db.select({ id: clientLocations.id }).from(clientLocations).where(inArray(clientLocations.id, [...ids]));
-    return rows.map((r) => r.id);
+    const rows = await db
+      .select({ id: clientLocations.id, name: clientLocations.name, mapsUrl: clientLocations.mapsUrl })
+      .from(clientLocations)
+      .where(inArray(clientLocations.id, [...ids]));
+    return rows.map((r) => ({ id: r.id, name: r.name, hasMapsUrl: (r.mapsUrl ?? "").trim() !== "" }));
   },
 
   findExistingPointIds,
