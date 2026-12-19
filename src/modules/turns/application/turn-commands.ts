@@ -151,9 +151,9 @@ export interface TurnPatch extends TurnTransition {
 
 /**
  * What a write that puts tons on a vehicle must still hold inside its own transaction: the request being
- * written (`exceptTurnId`) is a trip the vehicle can still take on the jornada (below the maximum of trips and
- * within its capacity). Checked against the stored data, so two admins assigning at the same time cannot
- * give it a fourth trip.
+ * written (`exceptTurnId`) is a trip the vehicle can take: it fits in its capacity (each trip is checked on its
+ * own; the number of trips and the day load never block). Checked against the stored data, so a concurrent
+ * change of the vehicle cannot slip past it.
  */
 export interface CapacityGuard {
   vehicleId: number;
@@ -161,8 +161,6 @@ export interface CapacityGuard {
   exceptTurnId: number;
   /** The total tons of the request once written. */
   requestTons: number;
-  /** How the refusal names the jornada: "hoy" or "ese día". */
-  day: string;
 }
 
 export interface TurnPorts {
@@ -428,20 +426,17 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
   }
 
   /**
-   * Refuses when the vehicle already has the maximum of trips on the request's jornada (the other requests of
-   * that day assigned to it) or `requestTons` (the whole request) is heavier than the vehicle, whatever the other
-   * trips carry; returns the guard the write checks again.
+   * Refuses when `requestTons` (the whole request) is heavier than the vehicle, whatever the other trips of the
+   * jornada carry (they never block); returns the guard the write checks again.
    */
   async function capacityGuard(
     vehicle: { id: number; plate: string; capacity: number | null },
     turn: TurnRecord,
-    day: TurnDayRecord,
     requestTons: number,
   ): Promise<CapacityGuard> {
-    const dayName = day.date === todayInBogota(clock()) ? "hoy" : "ese día";
-    const message = blockMessage(assessVehicle(vehicle, requestTons, await ports.listActiveTurns(turn.turnDayId), turn.id), dayName);
+    const message = blockMessage(assessVehicle(vehicle, requestTons, await ports.listActiveTurns(turn.turnDayId), turn.id));
     if (message !== null) throw new TurnError(message);
-    return { vehicleId: vehicle.id, turnDayId: turn.turnDayId, exceptTurnId: turn.id, requestTons, day: dayName };
+    return { vehicleId: vehicle.id, turnDayId: turn.turnDayId, exceptTurnId: turn.id, requestTons };
   }
 
   /** Applies an event to the stored state and writes it, refusing when the request changed meanwhile. */
@@ -628,7 +623,7 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
         const total = Math.round(writes.reduce((sum, w) => (w.status === "activa" ? sum + (w.weightTons ?? 0) : sum), 0) * 1000) / 1000;
         if (total > (turn.weightTons ?? 0)) {
           const vehicle = await ports.findVehicle(turn.vehicleId);
-          if (vehicle) guard = await capacityGuard(vehicle, turn, day, total);
+          if (vehicle) guard = await capacityGuard(vehicle, turn, total);
         }
       }
 
@@ -655,9 +650,8 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
     /**
      * Assigns or changes the vehicle, or null to go back to pendiente (admin, any time). The expected duration
      * of the trip is saved with it (the one given, else the usual one for the address). The vehicle must have
-     * a registered capacity of at least the tons of the whole request (each trip is checked on its own) and fewer
-     * than the maximum of trips on the jornada (the other requests of that day assigned to it, except cancelled
-     * and not fulfilled ones, are already trips).
+     * a registered capacity of at least the tons of the whole request (each trip is checked on its own; the
+     * number of trips and the day load of the vehicle never block).
      */
     async assign(actor: TurnActor, turnId: number, input: { vehicleId: number | null; durationMinutes?: number }): Promise<void> {
       assertAdmin(actor);
@@ -670,7 +664,7 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
         return;
       }
       const vehicle = await assignableVehicle(vehicleId);
-      const guard = await capacityGuard(vehicle, turn, await dayOrFail(turn.turnDayId), turn.weightTons ?? 0);
+      const guard = await capacityGuard(vehicle, turn, turn.weightTons ?? 0);
       const durationMinutes = input.durationMinutes ?? estimateDurationMinutes(turn.destination, await ports.listFulfilledTrips());
       await transition(turn, { type: "assign", vehicleId }, { estimatedDurationMinutes: durationMinutes }, guard);
     },

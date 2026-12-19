@@ -1,7 +1,7 @@
 /** Pure view logic of the enturnamientos screen: labels, tones, counts and filters. No React here. */
 import { daysBetween, formatShortDate, type IsoDate } from "@/modules/shared/domain/dates";
 import { formatCapacityTons } from "@/modules/vehicles/domain/capacity";
-import { MAX_TRIPS_PER_DAY, type VehicleOption } from "../domain/assignment-suggestions";
+import { tripsLabel, type VehicleOption } from "../domain/assignment-suggestions";
 import { STATUS_LABELS, TURN_STATUSES, type TurnStatus } from "../domain/turn-status";
 import { kgToTons, normalizeAddress, parseWeightKg } from "../domain/remission";
 import { dayWindowOf, earlyWindowOf, windowStatus, type JornadaWindows, type WindowOrigin, type WindowStatus } from "../domain/turn-rules";
@@ -82,13 +82,13 @@ export function filterTurns<T extends { status: TurnStatus }>(turns: readonly T[
 }
 
 /**
- * The lines the assign panel writes about a vehicle: its capacity, its trips of the jornada ("1/3 viajes") and
- * why it cannot take the request (null when it can). `day` names the jornada: "hoy" or "ese día".
+ * The lines the assign panel writes about a vehicle: what is left of its capacity that day (or "Excedido", visual
+ * only), its trips of the jornada ("1 viaje") and why it cannot take the request (null when it can).
  */
-export function vehicleStatusText(o: VehicleOption, day: string = "ese día"): { summary: string; trips: string; reason: string | null } {
-  const trips = `${o.trips}/${MAX_TRIPS_PER_DAY} viajes`;
-  const summary = o.capacity === null ? "Sin capacidad registrada" : `Capacidad ${formatCapacityTons(o.capacity)}`;
-  if (o.state === "full") return { summary, trips, reason: `Ya tiene ${MAX_TRIPS_PER_DAY} viajes ${day}` };
+export function vehicleStatusText(o: VehicleOption): { summary: string; trips: string; reason: string | null } {
+  const trips = tripsLabel(o.trips);
+  if (o.state === "no_capacity" || o.capacity === null) return { summary: "Sin capacidad registrada", trips, reason: null };
+  const summary = o.exceeded ? `Excedido: ${formatCapacityTons(o.load)} de ${formatCapacityTons(o.capacity)}` : `Disponible ${formatCapacityTons(o.available ?? 0)} de ${formatCapacityTons(o.capacity)}`;
   return { summary, trips, reason: o.state === "short" ? `Faltan ${formatCapacityTons(o.missing)}` : null };
 }
 

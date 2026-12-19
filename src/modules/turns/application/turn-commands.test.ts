@@ -1010,7 +1010,7 @@ describe("updateTurn", () => {
       const { ports, calls } = fakePorts({ turns: onRoad });
       await createTurnCommands(ports, () => OPEN).updateTurn(admin, 3, { ...fields, stops: edit3(20_000) });
       expect(calls.edits).toHaveLength(1);
-      expect(calls.guards).toEqual([{ vehicleId: 5, turnDayId: 1, exceptTurnId: 3, requestTons: 20, day: "hoy" }]);
+      expect(calls.guards).toEqual([{ vehicleId: 5, turnDayId: 1, exceptTurnId: 3, requestTons: 20 }]);
     });
     it("rejects adding a stop that does not fit", async () => {
       const { ports, calls } = fakePorts({ turns: onRoad });
@@ -1169,25 +1169,26 @@ describe("assign", () => {
     await createTurnCommands(ports, () => OPEN).assign(admin, 1, { vehicleId: 9 });
     expect(calls.transitions[0].patch.estimatedDurationMinutes).toBe(75);
   });
-  it("assigns a vehicle that has a trip left that day, checking it again with the write", async () => {
-    // Vehicle 5 (20 t) already has two trips on this jornada: this is its third.
+  it("assigns a vehicle that already has trips that day, checking it again with the write", async () => {
+    // Vehicle 5 (20 t) already has two trips on this jornada: this is its third (any number is allowed).
     const { ports, calls } = fakePorts({ turns: queue.slice(0, 3) });
     await createTurnCommands(ports, () => OPEN).assign(admin, 1, { vehicleId: 5 });
     expect(calls.transitions).toHaveLength(1);
-    expect(calls.guards).toEqual([{ vehicleId: 5, turnDayId: 1, exceptTurnId: 1, requestTons: 4.2, day: "hoy" }]);
+    expect(calls.guards).toEqual([{ vehicleId: 5, turnDayId: 1, exceptTurnId: 1, requestTons: 4.2 }]);
   });
   describe("trips per jornada and capacity per trip", () => {
     /** Vehicle 9 (30 t) with three trips assigned. */
     const threeTrips = (extra: TurnRecord[] = []) => [turn({ id: 1, weightTons: 5 }), ...[20, 21, 22].map((id) => assigned(id, 9, "asignado", { weightTons: 25 })), ...extra];
 
-    it("blocks a fourth trip", async () => {
+    it("assigns a fourth trip: the number of trips never blocks", async () => {
       const { ports, calls } = fakePorts({ turns: threeTrips() });
-      await expect(createTurnCommands(ports, () => OPEN).assign(admin, 1, { vehicleId: 9 })).rejects.toThrow("El carro TRN-009 ya tiene 3 viajes hoy.");
-      expect(calls.transitions).toHaveLength(0);
+      await createTurnCommands(ports, () => OPEN).assign(admin, 1, { vehicleId: 9 });
+      expect(calls.transitions).toHaveLength(1);
     });
-    it("names the day instead of today when the jornada is another day", async () => {
-      const { ports } = fakePorts({ turns: threeTrips() });
-      await expect(createTurnCommands(ports, () => new Date("2026-11-28T15:00:00Z")).assign(admin, 1, { vehicleId: 9 })).rejects.toThrow("El carro TRN-009 ya tiene 3 viajes ese día.");
+    it("assigns even when the day already carries more tons than the vehicle", async () => {
+      const { ports, calls } = fakePorts({ turns: [...threeTrips(), assigned(23, 9, "asignado", { weightTons: 25 })] });
+      await createTurnCommands(ports, () => OPEN).assign(admin, 1, { vehicleId: 9 });
+      expect(calls.transitions).toHaveLength(1);
     });
     it("assigns the third trip even when the other trips are heavy: the capacity is per trip", async () => {
       const { ports, calls } = fakePorts({ turns: [turn({ id: 1, weightTons: 30 }), ...threeTrips().slice(1, 3)] });
@@ -1212,10 +1213,11 @@ describe("assign", () => {
       await createTurnCommands(ports, () => OPEN).assign(admin, 1, { vehicleId: 9 });
       expect(calls.transitions).toHaveLength(1);
     });
-    it("counts requests on the road and fulfilled ones as trips", async () => {
+    it("assigns on a vehicle with requests on the road and fulfilled ones", async () => {
       const turns = [turn({ id: 1, weightTons: 5 }), assigned(2, 9, "en_camino"), assigned(3, 9, "cumplido"), assigned(4, 9, "asignado")];
-      const { ports } = fakePorts({ turns });
-      await expect(createTurnCommands(ports, () => OPEN).assign(admin, 1, { vehicleId: 9 })).rejects.toThrow(/ya tiene 3 viajes/);
+      const { ports, calls } = fakePorts({ turns });
+      await createTurnCommands(ports, () => OPEN).assign(admin, 1, { vehicleId: 9 });
+      expect(calls.transitions).toHaveLength(1);
     });
     it("blocks a vehicle without a registered capacity", async () => {
       const { ports, calls } = fakePorts({ turns: queue });

@@ -113,29 +113,39 @@ describe("vehicleStatusText", () => {
     plate: "TRN084",
     capacity: 30,
     trips: 1,
-    fillRatio: 0.5,
+    load: 12,
+    available: 18,
+    usedRatio: 0.4,
+    exceeded: false,
     state: "fits",
     missing: 0,
     remaining: 15,
     ...over,
   });
 
-  it("tells the capacity of the vehicle and its trips of the day when the request fits", () => {
-    expect(vehicleStatusText(option({}))).toEqual({ summary: "Capacidad 30 t", trips: "1/3 viajes", reason: null });
+  it("tells what is left of the capacity that day and its trips when the request fits", () => {
+    expect(vehicleStatusText(option({}))).toEqual({ summary: "Disponible 18 t de 30 t", trips: "1 viaje", reason: null });
   });
-  it("adds how many tons are missing when it does not fit", () => {
-    expect(vehicleStatusText(option({ state: "short", missing: 2 }))).toEqual({ summary: "Capacidad 30 t", trips: "1/3 viajes", reason: "Faltan 2 t" });
+  it("uses the plural for several trips, with no maximum", () => {
+    expect(vehicleStatusText(option({ trips: 2 })).trips).toBe("2 viajes");
+    expect(vehicleStatusText(option({ trips: 5 })).trips).toBe("5 viajes");
   });
-  it("says there is no capacity registered", () => {
-    expect(vehicleStatusText(option({ capacity: null, state: "no_capacity", fillRatio: 0, remaining: null }))).toEqual({
-      summary: "Sin capacidad registrada",
-      trips: "1/3 viajes",
+  it("adds how many tons are missing when the request is heavier than the vehicle", () => {
+    expect(vehicleStatusText(option({ state: "short", missing: 2 }))).toEqual({ summary: "Disponible 18 t de 30 t", trips: "1 viaje", reason: "Faltan 2 t" });
+  });
+  it("says the day is exceeded, informatively, without a reason to block", () => {
+    expect(vehicleStatusText(option({ load: 35, available: -5, usedRatio: 35 / 30, exceeded: true }))).toEqual({
+      summary: "Excedido: 35 t de 30 t",
+      trips: "1 viaje",
       reason: null,
     });
   });
-  it("says a vehicle with 3 trips cannot take more, naming the day", () => {
-    expect(vehicleStatusText(option({ state: "full", trips: 3 }))).toEqual({ summary: "Capacidad 30 t", trips: "3/3 viajes", reason: "Ya tiene 3 viajes ese día" });
-    expect(vehicleStatusText(option({ state: "full", trips: 3 }), "hoy").reason).toBe("Ya tiene 3 viajes hoy");
+  it("says there is no capacity registered", () => {
+    expect(vehicleStatusText(option({ capacity: null, available: null, usedRatio: 0, state: "no_capacity", remaining: null }))).toEqual({
+      summary: "Sin capacidad registrada",
+      trips: "1 viaje",
+      reason: null,
+    });
   });
 });
 

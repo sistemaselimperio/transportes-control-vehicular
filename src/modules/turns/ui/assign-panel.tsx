@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
-import { todayInBogota } from "@/modules/shared/domain/dates";
 import { formatCapacityTons } from "@/modules/vehicles/domain/capacity";
 import { assignTurnAction } from "../application/turn-actions";
 import { rankVehicles, type SuggestionVehicle, type VehicleOption } from "../domain/assignment-suggestions";
@@ -18,8 +17,9 @@ import { useTurnAction } from "./use-turn-action";
 
 /**
  * Inline vehicle chooser for the admin. Every active vehicle is listed with its trips on the jornada of the
- * request ("1/3 viajes"): the ones where the request fits in the vehicle and that have a trip free come first
- * (tightest fit first) and can be picked; the others are shown disabled with the reason. The server checks again and its refusal arrives as a toast.
+ * request ("1 viaje") and what is left of its capacity that day (informative: an exceeded day does not block).
+ * The ones where the request fits in the vehicle come first (tightest fit first) and can be picked; the ones it is
+ * heavier than are shown disabled with the reason. The server checks again and its refusal arrives as a toast.
  */
 export function AssignPanel({
   turn,
@@ -35,7 +35,6 @@ export function AssignPanel({
   const { run, pending } = useTurnAction();
   const searchId = useId();
   const [query, setQuery] = useState("");
-  const day = turn.date === todayInBogota() ? "hoy" : "ese día";
 
   const options = useMemo(() => rankVehicles({ requestId: turn.id, requestTons: turn.weightTons, vehicles, turns }), [turn.id, turn.weightTons, vehicles, turns]);
   const shown = useMemo(() => options.filter((o) => matchesPlate(o.plate, query)), [options, query]);
@@ -87,7 +86,7 @@ export function AssignPanel({
         <ul className="grid gap-2 sm:grid-cols-2" aria-label="Vehículos">
           {shown.map((o) => (
             <li key={o.vehicleId}>
-              <VehicleRow option={o} day={day} disabled={pending || o.state !== "fits"} onPick={() => assign(o.vehicleId)} />
+              <VehicleRow option={o} disabled={pending || o.state !== "fits"} onPick={() => assign(o.vehicleId)} />
             </li>
           ))}
         </ul>
@@ -97,8 +96,8 @@ export function AssignPanel({
 }
 
 /** One vehicle: plate, what is left of its capacity that day with a bar of what is used, and why it cannot be picked. */
-function VehicleRow({ option: o, day, disabled, onPick }: { option: VehicleOption; day: string; disabled: boolean; onPick: () => void }) {
-  const status = vehicleStatusText(o, day);
+function VehicleRow({ option: o, disabled, onPick }: { option: VehicleOption; disabled: boolean; onPick: () => void }) {
+  const status = vehicleStatusText(o);
   const blocked = o.state !== "fits";
   return (
     <button
@@ -112,19 +111,19 @@ function VehicleRow({ option: o, day, disabled, onPick }: { option: VehicleOptio
         <span className="num font-semibold">
           <PlateText plate={o.plate} />
         </span>
-        <span className={cn("num text-xs font-medium", o.state === "full" ? "text-danger-foreground" : "text-muted-foreground")}>{status.trips}</span>
+        <span className="num text-xs font-medium text-muted-foreground">{status.trips}</span>
       </span>
-      <span className="text-xs text-muted-foreground">{status.summary}</span>
+      <span className={cn("text-xs", o.exceeded ? "font-medium text-danger-foreground" : "text-muted-foreground")}>{status.summary}</span>
       {o.capacity !== null && (
         <span aria-hidden className="block h-1.5 w-full overflow-hidden rounded-full bg-muted">
           <span
-            className={cn("block h-full rounded-full", o.state === "short" ? "bg-danger-foreground" : "bg-brand")}
-            style={{ width: `${Math.min(100, Math.round(o.fillRatio * 100))}%` }}
+            className={cn("block h-full rounded-full", o.exceeded ? "bg-danger-foreground" : "bg-brand")}
+            style={{ width: `${Math.min(100, Math.round(o.usedRatio * 100))}%` }}
           />
         </span>
       )}
       {status.reason && (
-        <span className={cn("inline-flex items-center gap-1 text-xs font-medium", o.state === "short" || o.state === "full" ? "text-danger-foreground" : "text-muted-foreground")}>
+        <span className={cn("inline-flex items-center gap-1 text-xs font-medium", o.state === "short" ? "text-danger-foreground" : "text-muted-foreground")}>
           <AlertTriangle className="size-3.5" aria-hidden />
           {status.reason}
         </span>
