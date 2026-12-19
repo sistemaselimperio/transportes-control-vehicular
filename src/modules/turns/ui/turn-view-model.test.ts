@@ -124,20 +124,21 @@ describe("vehicleStatusText", () => {
   });
 
   it("tells what is left of the capacity that day and its trips when the request fits", () => {
-    expect(vehicleStatusText(option({}))).toEqual({ summary: "Disponible 18 t de 30 t", trips: "1 viaje", reason: null });
+    expect(vehicleStatusText(option({}))).toEqual({ summary: "Disponible 18 t de 30 t", trips: "1 viaje", reason: null, onRoad: null });
   });
   it("uses the plural for several trips, with no maximum", () => {
     expect(vehicleStatusText(option({ trips: 2 })).trips).toBe("2 viajes");
     expect(vehicleStatusText(option({ trips: 5 })).trips).toBe("5 viajes");
   });
   it("adds how many tons are missing when the request is heavier than the vehicle", () => {
-    expect(vehicleStatusText(option({ state: "short", missing: 2 }))).toEqual({ summary: "Disponible 18 t de 30 t", trips: "1 viaje", reason: "Faltan 2 t" });
+    expect(vehicleStatusText(option({ state: "short", missing: 2 }))).toEqual({ summary: "Disponible 18 t de 30 t", trips: "1 viaje", reason: "Faltan 2 t", onRoad: null });
   });
   it("says the day is exceeded, informatively, without a reason to block", () => {
     expect(vehicleStatusText(option({ load: 35, available: -5, usedRatio: 35 / 30, exceeded: true }))).toEqual({
       summary: "Excedido: 35 t de 30 t",
       trips: "1 viaje",
       reason: null,
+      onRoad: null,
     });
   });
   it("says there is no capacity registered", () => {
@@ -145,7 +146,12 @@ describe("vehicleStatusText", () => {
       summary: "Sin capacidad registrada",
       trips: "1 viaje",
       reason: null,
+      onRoad: null,
     });
+  });
+  it("tells since when the vehicle is on the road, in the Bogotá clock, without touching the rest", () => {
+    const text = vehicleStatusText(option({ onRoadSince: new Date("2026-11-27T13:20:00Z") }));
+    expect(text).toEqual({ summary: "Disponible 18 t de 30 t", trips: "1 viaje", reason: null, onRoad: "En camino desde 8:20 a. m." });
   });
 });
 

@@ -104,7 +104,7 @@ function VehicleRow({ option: o, disabled, onPick }: { option: VehicleOption; di
       type="button"
       disabled={disabled}
       onClick={onPick}
-      aria-label={`${blocked ? "No se puede asignar" : "Asignar"} el vehículo ${o.plate}: ${status.summary}, ${status.trips}${status.reason ? `, ${status.reason}` : ""}`}
+      aria-label={`${blocked ? "No se puede asignar" : "Asignar"} el vehículo ${o.plate}: ${status.summary}, ${status.trips}${status.onRoad ? `, ${status.onRoad}` : ""}${status.reason ? `, ${status.reason}` : ""}`}
       className="flex min-h-11 w-full flex-col gap-1.5 rounded-lg border bg-card px-3 py-2 text-left text-sm outline-none transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-70 disabled:hover:bg-card motion-reduce:transition-none"
     >
       <span className="flex items-baseline justify-between gap-2">
@@ -113,6 +113,7 @@ function VehicleRow({ option: o, disabled, onPick }: { option: VehicleOption; di
         </span>
         <span className="num text-xs font-medium text-muted-foreground">{status.trips}</span>
       </span>
+      {status.onRoad && <span className="text-xs font-medium text-brand">{status.onRoad}</span>}
       <span className={cn("text-xs", o.exceeded ? "font-medium text-danger-foreground" : "text-muted-foreground")}>{status.summary}</span>
       {o.capacity !== null && (
         <span aria-hidden className="block h-1.5 w-full overflow-hidden rounded-full bg-muted">

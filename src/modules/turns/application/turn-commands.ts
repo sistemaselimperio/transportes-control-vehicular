@@ -697,6 +697,18 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
       await transition(await turnOrFail(turnId), { type: "arrive" });
     },
 
+    /** Deshacer salida: an en_camino request goes back to asignado; the vehicle stays assigned (admin). */
+    async undoDepart(actor: TurnActor, turnId: number): Promise<void> {
+      assertAdmin(actor);
+      await transition(await turnOrFail(turnId), { type: "undoDepart" });
+    },
+
+    /** Deshacer llegada: a cumplido request goes back to en_camino (asignado when it never had a departure); the vehicle stays assigned (admin). */
+    async undoArrive(actor: TurnActor, turnId: number): Promise<void> {
+      assertAdmin(actor);
+      await transition(await turnOrFail(turnId), { type: "undoArrive" });
+    },
+
     /** No cumplido: the trip did not happen, with a short reason; the vehicle is free (admin). */
     async markNotFulfilled(actor: TurnActor, turnId: number, reason: string): Promise<void> {
       assertAdmin(actor);

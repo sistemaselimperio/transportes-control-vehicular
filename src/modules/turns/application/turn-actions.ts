@@ -173,6 +173,22 @@ export async function arriveTurnAction(turnId: number): Promise<TurnActionResult
   });
 }
 
+/** Deshacer salida: back to asignado (admin). */
+export async function undoDepartTurnAction(turnId: number): Promise<TurnActionResult> {
+  return run(async (actor) => {
+    await commands.undoDepart(actor, idSchema.parse(turnId));
+    return "Salida deshecha.";
+  });
+}
+
+/** Deshacer llegada: back to en camino, or asignado when it never left (admin). */
+export async function undoArriveTurnAction(turnId: number): Promise<TurnActionResult> {
+  return run(async (actor) => {
+    await commands.undoArrive(actor, idSchema.parse(turnId));
+    return "Llegada deshecha.";
+  });
+}
+
 /** No cumplido: the trip did not happen, with a short reason (admin). */
 export async function notFulfilledTurnAction(turnId: number, reason: unknown): Promise<TurnActionResult> {
   return run(async (actor) => {

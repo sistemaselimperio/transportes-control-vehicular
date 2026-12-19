@@ -1348,6 +1348,24 @@ describe("trip steps (Salió, Llegó, No cumplido)", () => {
     await createTurnCommands(ports, () => OPEN).arrive(admin, 2);
     expect(calls.transitions[0].patch).toMatchObject({ status: "cumplido", departedAt: new Date("2026-11-27T13:00:00Z"), arrivedAt: OPEN });
   });
+  it("undoes the departure of an en_camino request: back to asignado, departedAt cleared, vehicle kept", async () => {
+    const { ports, calls } = fakePorts({ turns: queue });
+    await createTurnCommands(ports, () => OPEN).undoDepart(admin, 3);
+    expect(calls.transitions[0]).toMatchObject({ id: 3, expected: "en_camino", patch: { status: "asignado", departedAt: null, vehicleId: 5 } });
+  });
+  it("undoes the arrival of a cumplido request: back to en_camino, arrivedAt cleared, vehicle kept", async () => {
+    const { ports, calls } = fakePorts({ turns: queue });
+    await createTurnCommands(ports, () => OPEN).undoArrive(admin, 4);
+    expect(calls.transitions[0]).toMatchObject({ id: 4, expected: "cumplido", patch: { status: "en_camino", arrivedAt: null, departedAt: new Date("2026-11-27T13:20:00Z"), vehicleId: 5 } });
+  });
+  it("refuses an undo the status does not allow, and from a non-admin", async () => {
+    const { ports } = fakePorts({ turns: queue });
+    const commands = createTurnCommands(ports, () => OPEN);
+    await expect(commands.undoDepart(admin, 2)).rejects.toBeInstanceOf(TurnError);
+    await expect(commands.undoArrive(admin, 3)).rejects.toBeInstanceOf(TurnError);
+    await expect(commands.undoDepart(enturner, 3)).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(commands.undoArrive(enturner, 4)).rejects.toBeInstanceOf(ForbiddenError);
+  });
   it("marks not fulfilled with a reason", async () => {
     const { ports, calls } = fakePorts({ turns: queue });
     await createTurnCommands(ports, () => OPEN).markNotFulfilled(admin, 3, "  Se varó el camión ");

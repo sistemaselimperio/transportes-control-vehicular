@@ -28,6 +28,8 @@ const EVENTS: Record<string, TurnEvent> = {
   unassign: { type: "assign", vehicleId: null },
   depart: { type: "depart" },
   arrive: { type: "arrive" },
+  undoDepart: { type: "undoDepart" },
+  undoArrive: { type: "undoArrive" },
   notFulfilled: { type: "notFulfilled", reason: "El cliente no estaba" },
   cancel: { type: "cancel" },
 };
@@ -36,8 +38,8 @@ const EVENTS: Record<string, TurnEvent> = {
 const ALLOWED: Record<TurnStatus, string[]> = {
   pendiente: ["assign", "cancel"],
   asignado: ["assign", "unassign", "depart", "arrive", "notFulfilled", "cancel"],
-  en_camino: ["arrive", "notFulfilled"],
-  cumplido: [],
+  en_camino: ["arrive", "undoDepart", "notFulfilled"],
+  cumplido: ["undoArrive"],
   no_cumplido: [],
   cancelado: [],
 };
@@ -84,6 +86,20 @@ describe("applyTurnEvent: results", () => {
       departedAt: null,
       arrivedAt: NOW,
     });
+  });
+
+  it("undoing the departure goes back to asignado, clears departedAt and keeps the vehicle", () => {
+    expect(applyTurnEvent(state("en_camino"), EVENTS.undoDepart, NOW)).toMatchObject({ status: "asignado", departedAt: null, arrivedAt: null, vehicleId: 5 });
+  });
+  it("undoing the arrival goes back to en_camino, clears arrivedAt and keeps departedAt and the vehicle", () => {
+    expect(applyTurnEvent(state("cumplido"), EVENTS.undoArrive, NOW)).toMatchObject({ status: "en_camino", departedAt: DEPARTED, arrivedAt: null, vehicleId: 5 });
+  });
+  it("undoing the arrival of a trip that never had a departure goes back to asignado", () => {
+    expect(applyTurnEvent(state("cumplido", { departedAt: null }), EVENTS.undoArrive, NOW)).toMatchObject({ status: "asignado", departedAt: null, arrivedAt: null, vehicleId: 5 });
+  });
+  it("explains in Spanish why an undo is refused", () => {
+    expect(() => applyTurnEvent(state("asignado"), EVENTS.undoDepart, NOW)).toThrow(/salida/i);
+    expect(() => applyTurnEvent(state("en_camino"), EVENTS.undoArrive, NOW)).toThrow(/llegada/i);
   });
 
   it("keeps the vehicle on a finished request (the history) but it is no longer busy", () => {

@@ -8,7 +8,7 @@ import { dayWindowOf, earlyWindowOf, windowStatus, type JornadaWindows, type Win
 import { activeStops, stopPlaceText, type StopRow } from "../domain/turn-stops";
 import { townIn } from "../domain/town";
 import { earlyWindowRunsToday, nextWorkingDay } from "../domain/turn-calendar";
-import { formatBogotaTime } from "../domain/turn-window";
+import { formatBogotaClock, formatBogotaTime } from "../domain/turn-window";
 
 export type StatusTone = "warning" | "info" | "progress" | "success" | "danger" | "muted";
 export type StatusIconKey = "clock" | "truck" | "route" | "check" | "x" | "ban";
@@ -85,11 +85,12 @@ export function filterTurns<T extends { status: TurnStatus }>(turns: readonly T[
  * The lines the assign panel writes about a vehicle: what is left of its capacity that day (or "Excedido", visual
  * only), its trips of the jornada ("1 viaje") and why it cannot take the request (null when it can).
  */
-export function vehicleStatusText(o: VehicleOption): { summary: string; trips: string; reason: string | null } {
+export function vehicleStatusText(o: VehicleOption): { summary: string; trips: string; reason: string | null; onRoad: string | null } {
   const trips = tripsLabel(o.trips);
-  if (o.state === "no_capacity" || o.capacity === null) return { summary: "Sin capacidad registrada", trips, reason: null };
+  const onRoad = o.onRoadSince ? `En camino desde ${formatBogotaClock(o.onRoadSince)}` : null;
+  if (o.state === "no_capacity" || o.capacity === null) return { summary: "Sin capacidad registrada", trips, reason: null, onRoad };
   const summary = o.exceeded ? `Excedido: ${formatCapacityTons(o.load)} de ${formatCapacityTons(o.capacity)}` : `Disponible ${formatCapacityTons(o.available ?? 0)} de ${formatCapacityTons(o.capacity)}`;
-  return { summary, trips, reason: o.state === "short" ? `Faltan ${formatCapacityTons(o.missing)}` : null };
+  return { summary, trips, reason: o.state === "short" ? `Faltan ${formatCapacityTons(o.missing)}` : null, onRoad };
 }
 
 /** Plates compare without spaces, dashes or case: "trn-084" finds "TRN084"; any part of the plate matches. */

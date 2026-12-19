@@ -73,7 +73,7 @@ describe("buildTurnBoard", () => {
     expect(b.canManage).toBe(false);
     expect(b.turns.map((t) => t.canCancel)).toEqual([true, false, false]);
     expect(b.turns.map((t) => t.canEdit)).toEqual([true, false, false]);
-    expect(b.turns.some((t) => t.canDelete || t.canAssign || t.canDepart || t.canArrive || t.canMarkNotFulfilled)).toBe(false);
+    expect(b.turns.some((t) => t.canDelete || t.canAssign || t.canDepart || t.canArrive || t.canUndoDepart || t.canUndoArrive || t.canMarkNotFulfilled)).toBe(false);
   });
 
   it("locks an enturner out once closed but keeps the list visible", () => {
@@ -105,6 +105,8 @@ describe("buildTurnBoard", () => {
     expect(flags("canDepart")).toEqual([false, true, false, false, false]);
     expect(flags("canArrive")).toEqual([false, true, true, false, false]);
     expect(flags("canMarkNotFulfilled")).toEqual([false, true, true, false, false]);
+    expect(b.turns.map((t) => t.canUndoDepart)).toEqual([false, false, true, false, false]);
+    expect(b.turns.map((t) => t.canUndoArrive)).toEqual([false, false, false, true, false]);
     expect(b.turns.map((t) => t.canCancel)).toEqual([true, true, false, false, false]);
   });
 

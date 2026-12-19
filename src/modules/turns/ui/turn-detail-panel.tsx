@@ -1,9 +1,9 @@
 "use client";
 
-import { ExternalLink, MessageCircle, Pencil, Trash2, Truck, X, XCircle } from "lucide-react";
+import { ExternalLink, Flag, MessageCircle, Pencil, Route, Trash2, Truck, Undo2, X, XCircle } from "lucide-react";
 import { useState } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { assignTurnAction, cancelTurnAction, deleteTurnAction } from "../application/turn-actions";
+import { arriveTurnAction, assignTurnAction, cancelTurnAction, deleteTurnAction, departTurnAction, undoArriveTurnAction, undoDepartTurnAction } from "../application/turn-actions";
 import { todayInBogota } from "@/modules/shared/domain/dates";
 import { dayLoadLabel, tripCount, tripsLabel, vehicleLoad, type SuggestionVehicle } from "../domain/assignment-suggestions";
 import type { CompanyPointRow } from "../domain/company-point";
@@ -101,6 +101,30 @@ export function TurnDetailPanel({
         {turn.canAssign && turn.status === "asignado" && (
           <Button variant="outline" className={BTN} disabled={pending} onClick={() => run(() => assignTurnAction(turn.id, { vehicleId: null }))}>
             Quitar vehículo
+          </Button>
+        )}
+        {turn.canDepart && (
+          <Button className={BTN} disabled={pending} onClick={() => run(() => departTurnAction(turn.id))} aria-label={`Salió: solicitud ${label}`}>
+            <Route aria-hidden />
+            Salió
+          </Button>
+        )}
+        {turn.canArrive && (
+          <Button variant={turn.canDepart ? "outline" : "default"} className={BTN} disabled={pending} onClick={() => run(() => arriveTurnAction(turn.id))} aria-label={`Llegó: solicitud ${label}`}>
+            <Flag aria-hidden />
+            Llegó
+          </Button>
+        )}
+        {turn.canUndoDepart && (
+          <Button variant="outline" className={BTN} disabled={pending} onClick={() => run(() => undoDepartTurnAction(turn.id))} aria-label={`Deshacer salida: solicitud ${label}`}>
+            <Undo2 aria-hidden />
+            Deshacer salida
+          </Button>
+        )}
+        {turn.canUndoArrive && (
+          <Button variant="outline" className={BTN} disabled={pending} onClick={() => run(() => undoArriveTurnAction(turn.id))} aria-label={`Deshacer llegada: solicitud ${label}`}>
+            <Undo2 aria-hidden />
+            Deshacer llegada
           </Button>
         )}
         {turn.vehicleId !== null && turn.status !== "cancelado" && (

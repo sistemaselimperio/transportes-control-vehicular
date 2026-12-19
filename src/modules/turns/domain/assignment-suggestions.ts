@@ -22,6 +22,8 @@ export interface LoadTurn {
   status: TurnStatus;
   /** The total tons of its active stops; null on old requests (counts 0). */
   weightTons: number | null;
+  /** When it left; only read to tell since when a vehicle is on the road. */
+  departedAt?: Date | null;
 }
 
 /** fits: it can be assigned. short: the request is heavier than the vehicle. no_capacity: the vehicle has no registered capacity. */
@@ -46,6 +48,8 @@ export interface VehicleOption {
   missing: number;
   /** Tons left in the vehicle once the request is placed; null without a capacity. */
   remaining: number | null;
+  /** Since when the vehicle is on the road with an en_camino request of `turns`; informative only (never blocks or reorders). */
+  onRoadSince?: Date | null;
 }
 
 /** Weights have three decimals: sums and differences are rounded back to them. */
@@ -92,7 +96,8 @@ export function assessVehicle(
   turns: readonly LoadTurn[],
   exceptTurnId: number | null = null,
 ): VehicleOption {
-  return assessCapacity({
+  const onRoad = turns.find((t) => t.vehicleId === vehicle.id && t.id !== exceptTurnId && t.status === "en_camino");
+  const option = assessCapacity({
     vehicleId: vehicle.id,
     plate: vehicle.plate,
     capacity: vehicle.capacity,
@@ -100,6 +105,7 @@ export function assessVehicle(
     load: vehicleLoad(vehicle.id, turns, exceptTurnId),
     requestTons: requestTons ?? 0,
   });
+  return onRoad?.departedAt ? { ...option, onRoadSince: onRoad.departedAt } : option;
 }
 
 /** Why the request cannot go on the vehicle; null when it can. */

@@ -73,6 +73,9 @@ export interface TurnView extends TurnRow {
   /** Salió, Llegó, No cumplido: the admin's trip steps. */
   canDepart: boolean;
   canArrive: boolean;
+  /** Admin only: take back Salió (en camino) or Llegó (cumplido). */
+  canUndoDepart: boolean;
+  canUndoArrive: boolean;
   canMarkNotFulfilled: boolean;
   canViewFile: boolean;
   /** Created by the actor: the enturner sees her own rows marked. */
@@ -134,6 +137,8 @@ export function buildTurnBoard(input: {
       canAssign: canManage && (turn.status === "pendiente" || turn.status === "asignado"),
       canDepart: canManage && turn.status === "asignado",
       canArrive: canManage && isBusyStatus(turn.status),
+      canUndoDepart: canManage && turn.status === "en_camino",
+      canUndoArrive: canManage && turn.status === "cumplido",
       canMarkNotFulfilled: canManage && isBusyStatus(turn.status),
       canViewFile: turn.hasFile && canViewTurnFile(actor, turn),
       isOwn: turn.createdBy !== null && turn.createdBy === actor.userId,

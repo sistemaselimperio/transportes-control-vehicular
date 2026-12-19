@@ -5,6 +5,7 @@
  *   asignado | en_camino -> no_cumplido (with a reason)
  *   pendiente | asignado -> cancelado
  *   asignado -> pendiente (the vehicle is taken back)
+ *   en_camino -> asignado (undo Salió); cumplido -> en_camino, or asignado without a departure (undo Llegó)
  *
  * Pure: `applyTurnEvent` returns what changes or refuses with a message meant for the user.
  */
@@ -43,6 +44,8 @@ export type TurnEvent =
   | { type: "assign"; vehicleId: number | null }
   | { type: "depart" }
   | { type: "arrive" }
+  | { type: "undoDepart" }
+  | { type: "undoArrive" }
   | { type: "notFulfilled"; reason: string }
   | { type: "cancel" };
 
@@ -99,6 +102,15 @@ export function applyTurnEvent(state: TurnState, event: TurnEvent, now: Date): T
         return { ...keep, status: "cumplido", departedAt, arrivedAt: now };
       }
       return refuse("Solo una solicitud asignada o en camino puede marcarse como llegada.");
+    }
+    case "undoDepart": {
+      if (state.status !== "en_camino") refuse("Solo se puede deshacer la salida de una solicitud en camino.");
+      return { ...keep, status: "asignado", departedAt: null };
+    }
+    case "undoArrive": {
+      if (state.status !== "cumplido") refuse("Solo se puede deshacer la llegada de una solicitud cumplida.");
+      // Back on the road when it has a departure; a trip that never had one goes back to asignado.
+      return { ...keep, status: state.departedAt === null ? "asignado" : "en_camino", arrivedAt: null };
     }
     case "notFulfilled": {
       if (!isBusyStatus(state.status)) refuse("Solo una solicitud asignada o en camino puede marcarse como no cumplida.");

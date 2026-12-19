@@ -188,6 +188,20 @@ describe("rankVehicles", () => {
     const out = rankVehicles({ requestId: 100, requestTons: 9, vehicles, turns });
     expect(out.find((o) => o.vehicleId === 1)).toMatchObject({ trips: 2, state: "fits" });
   });
+  it("reports when an en_camino request of the vehicle left, without changing the order or the state", () => {
+    const vehicles = [vehicle(1, 20), vehicle(2, 20)];
+    const departedAt = new Date("2026-11-27T13:20:00Z");
+    const turns = [turn(10, 1, { status: "en_camino", departedAt }), turn(11, 2, { status: "asignado", departedAt: null })];
+    const out = rankVehicles({ requestId: 100, requestTons: 5, vehicles, turns });
+    expect(out.map((o) => o.vehicleId)).toEqual(rankVehicles({ requestId: 100, requestTons: 5, vehicles, turns: [turn(10, 1), turn(11, 2)] }).map((o) => o.vehicleId));
+    expect(out.find((o) => o.vehicleId === 1)).toMatchObject({ onRoadSince: departedAt, state: "fits" });
+    expect(out.find((o) => o.vehicleId === 2)?.onRoadSince ?? null).toBeNull();
+  });
+  it("does not report a finished trip as on the road", () => {
+    const turns = [turn(10, 1, { status: "cumplido", departedAt: new Date("2026-11-27T13:20:00Z") })];
+    const out = rankVehicles({ requestId: 100, requestTons: 5, vehicles: [vehicle(1, 20)], turns });
+    expect(out[0].onRoadSince ?? null).toBeNull();
+  });
   it("treats a request without weight as fitting every vehicle with capacity", () => {
     const vehicles = [vehicle(1, 5), vehicle(2, 30)];
     expect(rankVehicles({ requestId: 100, requestTons: null, vehicles, turns: [] }).map((o) => o.state)).toEqual(["fits", "fits"]);
