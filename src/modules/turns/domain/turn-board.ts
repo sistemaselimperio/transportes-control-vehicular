@@ -65,6 +65,8 @@ export interface TurnView extends TurnRow {
   /** The date of the request's jornada: the table spans several days. */
   date: IsoDate;
   canEdit: boolean;
+  /** Only the admin moves a request to another date; an enturnadora keeps the date as is. */
+  canChangeDate: boolean;
   canCancel: boolean;
   canDelete: boolean;
   canAssign: boolean;
@@ -126,6 +128,7 @@ export function buildTurnBoard(input: {
       // A request only exists inside a jornada, so `day` is set whenever there are turns.
       date: day?.date ?? "",
       canEdit: day !== null && canEditTurn(actor, turn, day, now),
+      canChangeDate: day !== null && canManage && canEditTurn(actor, turn, day, now),
       canCancel: day !== null && canCancelTurn(actor, turn, day, now),
       canDelete: canDeleteTurn(actor),
       canAssign: canManage && (turn.status === "pendiente" || turn.status === "asignado"),

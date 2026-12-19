@@ -5,15 +5,18 @@ import { useId, useRef, useState, type ChangeEvent } from "react";
 import { toast } from "sonner";
 import { Field } from "@/components/app/action-form";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { ALLOWED_MIME, MAX_FILE_BYTES } from "@/modules/documents/domain/vehicle-file-rules";
 import { optimizeFile } from "@/modules/documents/ui/optimize-file";
+import { todayInBogota } from "@/modules/shared/domain/dates";
 import { renderForReading } from "@/modules/cotero-payments/ui/page-renditions";
 import { checkRemissionAction, discardTurnUploadsAction, prepareTurnUploadAction, updateTurnAction } from "../application/turn-actions";
 import { NOTES_MAX } from "../application/turn-schemas";
 import type { CompanyPointRow } from "../domain/company-point";
 import type { TurnView } from "../domain/turn-board";
+import { addDays, bookingDateProblem, MAX_ADVANCE_DAYS } from "../domain/turn-calendar";
 import { MAX_STOPS } from "../domain/turn-stops";
 import { formatBogotaTime } from "../domain/turn-window";
 import { REMISSION_ACCEPT } from "./remission-upload";
@@ -32,12 +35,12 @@ import {
   type StopDraft,
 } from "./stop-draft";
 import { StopFields } from "./stop-fields";
-import { BTN } from "./turn-styles";
+import { BTN, FIELD } from "./turn-styles";
 import { remissionTakenMessage } from "./turn-view-model";
 import { useTurnAction } from "./use-turn-action";
 
 /**
- * Inline form to change a request: the note and its stops. Stops are reordered by dragging the ⋮⋮ handle, edited,
+ * Inline form to change a request: the date (admin only, up to 30 days ahead, never a Sunday), the note and its stops. Stops are reordered by dragging the ⋮⋮ handle, edited,
  * added (always with their remission file), or cancelled; nothing is saved until "Guardar". The catalog is required when the user who made
  * the request must pick a client and finca for every stop, a company point when she must pick one. The remission file of a stop stays as it is.
  */
@@ -58,6 +61,9 @@ export function EditTurnForm({
   const id = useId();
   const keySeq = useRef(0);
   const [notes, setNotes] = useState(turn.notes ?? "");
+  const [date, setDate] = useState<string>(turn.date);
+  const today = todayInBogota();
+  const dateProblem = turn.canChangeDate && date !== turn.date ? (date === "" ? "Elige una fecha." : bookingDateProblem(date, today)) : null;
   const [drafts, setDrafts] = useState<readonly StopDraft[]>(() =>
     [...turn.stops]
       .filter((s) => s.status === "activa")
@@ -156,6 +162,10 @@ export function EditTurnForm({
   }
 
   function submit() {
+    if (dateProblem) {
+      toast.error(dateProblem);
+      return;
+    }
     for (const [index, draft] of live.entries()) {
       const problem = stopDraftProblem(draft, requireLocation, requirePoint, clients);
       if (problem) {
@@ -171,7 +181,14 @@ export function EditTurnForm({
     }
     // The saved stops are sent in their new order; the form never sends a stop that was cancelled earlier.
     run(
-      () => updateTurnAction(turn.id, { neededTime: turn.neededAt ? formatBogotaTime(turn.neededAt) : "", notes, stops: drafts.map(toStopPayload) }),
+      () =>
+        updateTurnAction(turn.id, {
+          // Only the admin sends a date; the hour is kept and read on the new day.
+          ...(turn.canChangeDate && date !== turn.date ? { date } : {}),
+          neededTime: turn.neededAt ? formatBogotaTime(turn.neededAt) : "",
+          notes,
+          stops: drafts.map(toStopPayload),
+        }),
       onClose,
     );
   }
@@ -185,6 +202,30 @@ export function EditTurnForm({
         submit();
       }}
     >
+      {turn.canChangeDate && (
+        <div className="sm:max-w-xs">
+          <Field label="Fecha de la solicitud" htmlFor={`${id}-date`} hint="Hasta 30 días, sin domingos">
+            <Input
+              id={`${id}-date`}
+              type="date"
+              className={FIELD}
+              value={date}
+              min={today}
+              max={addDays(today, MAX_ADVANCE_DAYS)}
+              aria-invalid={dateProblem !== null}
+              aria-describedby={dateProblem ? `${id}-date-problem` : undefined}
+              onChange={(e) => setDate(e.target.value)}
+              required
+            />
+          </Field>
+          {dateProblem && (
+            <p id={`${id}-date-problem`} role="alert" className="mt-1.5 text-sm text-destructive">
+              {dateProblem}
+            </p>
+          )}
+        </div>
+      )}
+
       <section aria-label="Paradas de la solicitud" className="space-y-2">
         <h3 className="text-sm font-semibold">
           Paradas <span className="font-normal text-muted-foreground">· arrastra ⋮⋮ para cambiar el orden</span>

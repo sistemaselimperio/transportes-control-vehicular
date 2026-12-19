@@ -151,8 +151,12 @@ export const enturnSchema = z.object({
   stops: z.array(stopSchema).min(1, "Agrega al menos una parada.").max(MAX_STOPS, `Una solicitud admite hasta ${MAX_STOPS} paradas.`),
 });
 
-/** Editing the request: hour, note and every stop (existing ones with their id, new ones with none). */
+/**
+ * Editing the request: hour, note and every stop (existing ones with their id, new ones with none). The date is
+ * optional: only an admin may send one different from the request's jornada (the command enforces it).
+ */
 export const updateTurnSchema = z.object({
+  date: isoDateField.optional(),
   ...requestFields,
   // The cancelled stops the form still shows count here too, so the cap is above the active one.
   stops: z.array(stopEditSchema).max(MAX_STOPS * 3, "La solicitud tiene demasiadas paradas."),

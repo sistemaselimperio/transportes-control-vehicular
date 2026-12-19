@@ -138,6 +138,11 @@ describe("updateTurnSchema", () => {
     });
     expect(updateTurnSchema.parse({ notes: " Portón ", stops: [stop] }).notes).toBe("Portón");
   });
+  it("takes an optional date, valid or refused", () => {
+    expect(updateTurnSchema.parse({ stops: [stop] })).not.toHaveProperty("date");
+    expect(updateTurnSchema.parse({ date: "2026-12-14", stops: [stop] }).date).toBe("2026-12-14");
+    expect(updateTurnSchema.safeParse({ date: "2026-02-30", stops: [stop] }).success).toBe(false);
+  });
   it("leaves the file out when the form does not send it (keep), and removes or replaces it otherwise", () => {
     const filePath = (extra: object) => updateTurnSchema.parse({ stops: [{ ...stop, ...extra }] }).stops[0].filePath;
     expect(filePath({})).toBeUndefined();

@@ -122,6 +122,8 @@ export interface NewTurn {
 export interface TurnFields {
   neededAt: Date | null;
   notes: string | null;
+  /** Present only when the edit moves the request to another jornada. */
+  turnDayId?: number;
 }
 
 /** One stop as an edit leaves it: new when `id` is null. Cancelled stops keep their values. */
@@ -194,7 +196,7 @@ export interface TurnPorts {
   listFulfilledTrips(): Promise<TripRecord[]>;
   /** Creates the request with its stops in one go. */
   insertTurn(input: NewTurn): Promise<void>;
-  /** Writes the edit only while the request still has the expected status; false when it changed meanwhile. With a guard, throws a TurnError when the vehicle would be overloaded. */
+  /** Writes the edit (including a move to another jornada, `fields.turnDayId`) only while the request still has the expected status; false when it changed meanwhile. With a guard, throws a TurnError when the vehicle would be overloaded. */
   saveEdit(id: number, expected: TurnStatus, edit: TurnEdit, guard?: CapacityGuard): Promise<boolean>;
   /** Writes the patch only while the request still has the expected status; false when it changed meanwhile. A cancellation also cancels its stops. With a guard, throws a TurnError when the vehicle would be overloaded. */
   saveTransition(id: number, expected: TurnStatus, patch: TurnPatch, guard?: CapacityGuard): Promise<boolean>;
@@ -562,13 +564,27 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
      * Saves the whole request as the form leaves it: the hour, the note and every stop in the order given (new
      * ones have no id, `cancelled` ones are cancelled). An admin while it is not finished, an enturnadora her
      * own pendiente one while open. When no stop is left active the request is cancelled.
+     *
+     * Only an admin may change the date (`date` other than the current jornada's): it follows the rules of a new
+     * request (today up to 30 days ahead, never a Sunday; a later date's jornada is created on demand, the admin
+     * bypasses the reception windows) and the request keeps its vehicle. The needed hour is read on the new date.
      */
-    async updateTurn(actor: TurnActor, turnId: number, input: RequestInput & { stops: readonly StopEdit[] }): Promise<void> {
+    async updateTurn(actor: TurnActor, turnId: number, input: RequestInput & { date?: IsoDate; stops: readonly StopEdit[] }): Promise<void> {
       const turn = await turnOrFail(turnId);
-      const day = await dayOrFail(turn.turnDayId);
+      const currentDay = await dayOrFail(turn.turnDayId);
       const now = clock();
-      if (!canEditTurn(actor, turn, day, now)) throw new ForbiddenError();
-      const fields = requestFields(input, day);
+      if (!canEditTurn(actor, turn, currentDay, now)) throw new ForbiddenError();
+      let day = currentDay;
+      if (input.date !== undefined && input.date !== currentDay.date) {
+        if (!actor.canAdmin) throw new ForbiddenError();
+        const today = todayInBogota(now);
+        const problem = bookingDateProblem(input.date, today);
+        if (problem !== null) throw new TurnError(problem);
+        const target = isFreeBookingDate(input.date, today) ? await ensureDay(input.date) : await ports.findDayByDate(input.date);
+        if (!target) throw new TurnError("Ese día no tiene horario de pedidos.");
+        day = target;
+      }
+      const fields: TurnFields = { ...requestFields(input, day), ...(day.id === currentDay.id ? {} : { turnDayId: day.id }) };
 
       const saved = new Map(turn.stops.map((s) => [s.id, s]));
       const seen = new Set<number>();
@@ -623,7 +639,7 @@ export function createTurnCommands(ports: TurnPorts, clock: () => Date = () => n
         const total = Math.round(writes.reduce((sum, w) => (w.status === "activa" ? sum + (w.weightTons ?? 0) : sum), 0) * 1000) / 1000;
         if (total > (turn.weightTons ?? 0)) {
           const vehicle = await ports.findVehicle(turn.vehicleId);
-          if (vehicle) guard = await capacityGuard(vehicle, turn, total);
+          if (vehicle) guard = await capacityGuard(vehicle, { ...turn, turnDayId: day.id }, total);
         }
       }
 

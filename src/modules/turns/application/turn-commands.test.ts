@@ -802,6 +802,57 @@ describe("updateTurn", () => {
     expect(calls.edits).toHaveLength(1);
     expect(calls.edits[0].expected).toBe("asignado");
   });
+  describe("date", () => {
+    // OPEN is Friday 2026-11-27: Monday 2026-11-30 is booked freely (its jornada is created on demand); Saturday is the next working day.
+    const MONDAY = "2026-11-30";
+    it("lets an admin move an assigned request to a free future date: the jornada is created, the vehicle stays and the hour is read on the new day", async () => {
+      const { ports, calls } = fakePorts({ turns: queue });
+      await createTurnCommands(ports, () => OPEN).updateTurn(admin, 3, { ...fields, date: MONDAY, stops: [oneStop(3)] });
+      expect(calls.insertedDays).toHaveLength(1);
+      expect(calls.edits[0].expected).toBe("asignado");
+      expect(calls.edits[0].edit.fields).toEqual({ neededAt: bogotaInstant(MONDAY, "10:00"), notes: null, turnDayId: 100 });
+      expect(calls.edits[0].edit.cancellation).toBeNull();
+    });
+    it("moves to the existing jornada of the next working day", async () => {
+      const { ports, calls } = fakePorts({ days: [DAY, NEXT], turns: queue });
+      await createTurnCommands(ports, () => OPEN).updateTurn(admin, 1, { ...fields, date: "2026-11-28", stops: [oneStop(1)] });
+      expect(calls.insertedDays).toHaveLength(0);
+      expect(calls.edits[0].edit.fields).toMatchObject({ turnDayId: 2, neededAt: bogotaInstant("2026-11-28", "10:00") });
+    });
+    it("refuses the next working day when it has no jornada, as creating does", async () => {
+      const { ports, calls } = fakePorts({ turns: queue });
+      await expect(createTurnCommands(ports, () => OPEN).updateTurn(admin, 1, { ...fields, date: "2026-11-28", stops: [oneStop(1)] })).rejects.toThrow("Ese día no tiene horario de pedidos.");
+      expect(calls.edits).toHaveLength(0);
+    });
+    it("refuses a Sunday, a past date and one more than 30 days ahead with the creation messages", async () => {
+      const { ports, calls } = fakePorts({ turns: queue });
+      const commands = createTurnCommands(ports, () => OPEN);
+      const move = (date: string) => commands.updateTurn(admin, 1, { ...fields, date, stops: [oneStop(1)] });
+      await expect(move("2026-11-29")).rejects.toThrow("No hay pedidos los domingos.");
+      await expect(move("2026-11-26")).rejects.toThrow("Esa fecha ya pasó.");
+      await expect(move("2026-12-28")).rejects.toThrow(/30 días/);
+      await expect(move("30/11/2026")).rejects.toThrow("La fecha no es válida.");
+      expect(calls.edits).toHaveLength(0);
+      expect(calls.insertedDays).toHaveLength(0);
+    });
+    it("refuses an enturner who sends a different date, and accepts the same one", async () => {
+      const { ports, calls } = fakePorts({ turns: queue });
+      const commands = createTurnCommands(ports, () => OPEN);
+      await expect(commands.updateTurn(enturner, 1, { ...fields, date: MONDAY, stops: [oneStop(1)] })).rejects.toBeInstanceOf(ForbiddenError);
+      expect(calls.edits).toHaveLength(0);
+      await commands.updateTurn(enturner, 1, { ...fields, date: "2026-11-27", stops: [oneStop(1)] });
+      expect(calls.edits[0].edit.fields).toEqual({ neededAt: new Date("2026-11-27T15:00:00Z"), notes: null });
+    });
+    it("leaves the jornada alone when an admin sends the current date", async () => {
+      const { ports, calls } = fakePorts({ turns: queue });
+      await createTurnCommands(ports, () => OPEN).updateTurn(admin, 3, { ...fields, date: "2026-11-27", stops: [oneStop(3)] });
+      expect(calls.edits[0].edit.fields).not.toHaveProperty("turnDayId");
+    });
+    it("still refuses a finished request when the date changes", async () => {
+      const { ports } = fakePorts({ turns: queue });
+      await expect(createTurnCommands(ports, () => OPEN).updateTurn(admin, 5, { ...fields, date: MONDAY, stops: [oneStop(5)] })).rejects.toBeInstanceOf(ForbiddenError);
+    });
+  });
   it("refuses a finished request, even to an admin", async () => {
     const { ports } = fakePorts({ turns: queue });
     await expect(createTurnCommands(ports, () => OPEN).updateTurn(admin, 5, { ...fields, stops: [oneStop(5)] })).rejects.toBeInstanceOf(ForbiddenError);
