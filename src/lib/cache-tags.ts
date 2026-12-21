@@ -24,10 +24,11 @@ export const CACHE_TAGS = {
   files: "fleet-files",
   /** Commercial area (schema `comercial`). */
   clients: "clients",
-  deliveries: "deliveries",
   loads: "loads",
   /** Concentrate orders, their lines, the reference catalog and the kg-per-bag setting. */
   orders: "orders",
+  /** Enturnamientos (turns and their stops). Only the reads derived from them are cached (the clients' arrivals); the turn pages read live. */
+  turns: "turns",
   /** Cotero payments: receipts, settlements, tariffs and cotero profiles (flag-gated, company-wide). */
   coteroPayments: "cotero-payments",
 } as const;
@@ -40,9 +41,9 @@ type EntityTag =
   | typeof CACHE_TAGS.logbook
   | typeof CACHE_TAGS.inspections
   | typeof CACHE_TAGS.clients
-  | typeof CACHE_TAGS.deliveries
   | typeof CACHE_TAGS.loads
   | typeof CACHE_TAGS.orders
+  | typeof CACHE_TAGS.turns
   | typeof CACHE_TAGS.coteroPayments;
 
 /** Files attached to one vehicle (listed on its detail page; the bytes are served by a route). */
@@ -59,9 +60,9 @@ const {
   expiredCounts,
   files,
   clients,
-  deliveries,
   loads,
   orders,
+  turns,
   coteroPayments,
 } = CACHE_TAGS;
 
@@ -78,7 +79,6 @@ export type ReadName =
   | "ownerRows"
   | "saleRows"
   | "clientRows"
-  | "deliveryRows"
   | "loadRows"
   | "orderRows"
   | "orderReferences"
@@ -103,10 +103,8 @@ export const READ_DEPENDENCIES: Record<ReadName, readonly string[]> = {
   driverOptions: [drivers],
   ownerRows: [owners, fleet],
   saleRows: [sales, fleet, owners],
-  /** Each client row carries its fincas and its number of deliveries. */
-  clientRows: [clients, deliveries],
-  /** Rows show the client name; deleting a vehicle unlinks its deliveries. */
-  deliveryRows: [deliveries, clients, fleet],
+  /** Each client row carries its fincas and its number of arrivals (fulfilled turns); deleting a vehicle deletes its turns. */
+  clientRows: [clients, turns, fleet],
   /** Deleting a vehicle unlinks its loads; each load lists its orders, with client and finca names. */
   loadRows: [loads, fleet, orders, clients],
   /** Rows carry the client and finca names. */
@@ -142,9 +140,10 @@ export type Change =
   /** An inspection submitted or deleted. */
   | { kind: "inspection" }
   | { kind: "client" }
-  | { kind: "delivery" }
   | { kind: "load" }
   | { kind: "order" }
+  /** Any enturnamiento write: it can change a client's arrivals. */
+  | { kind: "turn" }
   | { kind: "cotero-payments" }
   | { kind: "vehicle-file"; plate: string };
 
@@ -157,10 +156,10 @@ const WRITTEN_ENTITIES: Record<Exclude<Change["kind"], "vehicle-file">, EntityTa
   "logbook-with-oil": [logbook, fleet],
   inspection: [inspections],
   client: [clients],
-  delivery: [deliveries],
   /** A load links and unlinks orders, so it also changes their status. */
   load: [loads, orders],
   order: [orders],
+  turn: [turns],
   "cotero-payments": [coteroPayments],
 };
 

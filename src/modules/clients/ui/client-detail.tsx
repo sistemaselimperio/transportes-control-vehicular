@@ -90,7 +90,7 @@ function DataSection({
           <Detail label="NIT" value={client.nit ? formatNit(client.nit) : null} />
           <Detail label="Teléfono" value={client.phone} />
           <Detail label="Notas" value={client.notes} />
-          <Detail label="Entregas registradas" value={String(client.deliveryCount)} />
+          <Detail label="Llegadas registradas" value={String(client.arrivalCount)} />
         </dl>
       )}
     </section>
@@ -336,7 +336,7 @@ function LocationsSection({
         open={deleting !== undefined}
         title="Eliminar finca"
         description={deleting && `${client.name} · ${deleting.name}`}
-        warning={`Se eliminará la finca ${deleting?.name ?? ""}. Las entregas que la usaban quedan sin finca.`}
+        warning={`Se eliminará la finca ${deleting?.name ?? ""}. Solo se puede eliminar si no tiene enturnamientos.`}
         action={() => (deleting ? deleteLocationAction(deleting.id) : Promise.resolve({ ok: false as const, error: "Sin finca." }))}
         onClose={() => setDeleting(undefined)}
         onDone={onSaved}

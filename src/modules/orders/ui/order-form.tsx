@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
-import { ClientPicker, type ClientOption } from "@/modules/deliveries/ui/client-picker";
+import { ClientPicker, type ClientOption } from "@/modules/clients/ui/client-picker";
 import { todayInBogota } from "@/modules/shared/domain/dates";
 import { formatDecimal } from "@/modules/shared/domain/decimal";
 import { createOrderAction, updateOrderAction } from "../application/order-actions";

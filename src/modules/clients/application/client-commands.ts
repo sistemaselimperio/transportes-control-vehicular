@@ -12,7 +12,6 @@ export interface ClientPorts {
   insertClient(values: ClientInput): Promise<void>;
   /** False when no client has that id. */
   updateClient(id: number, values: ClientInput): Promise<boolean>;
-  countDeliveries(clientId: number): Promise<number>;
   /** Turn stops (enturnamientos) linked to any finca of the client; they block the delete. */
   countTurnStops(clientId: number): Promise<number>;
   /** False when no client has that id. */
@@ -48,12 +47,6 @@ export function createClientCommands(ports: ClientPorts) {
     },
 
     async remove(id: number) {
-      const deliveries = await ports.countDeliveries(id);
-      if (deliveries > 0) {
-        throw new ClientError(
-          `No se puede eliminar: el cliente tiene ${deliveries} ${deliveries === 1 ? "entrega registrada" : "entregas registradas"}.`,
-        );
-      }
       const stops = await ports.countTurnStops(id);
       if (stops > 0) throw new ClientError(turnStopsMessage("El cliente", stops));
       if (!(await ports.deleteClient(id))) throw new ClientError(GONE);
@@ -70,7 +63,7 @@ export interface LocationPorts {
   insertLocation(clientId: number, values: LocationInput): Promise<void>;
   /** False when no finca has that id. */
   updateLocation(id: number, values: LocationInput): Promise<boolean>;
-  /** False when no finca has that id. Deliveries that used it keep existing without a finca. */
+  /** False when no finca has that id. */
   deleteLocation(id: number): Promise<boolean>;
   /** Turn stops (enturnamientos) linked to the finca; they block the delete. */
   countTurnStops(id: number): Promise<number>;

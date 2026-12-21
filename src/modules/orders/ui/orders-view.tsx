@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
-import type { ClientOption } from "@/modules/deliveries/ui/client-picker";
+import type { ClientOption } from "@/modules/clients/ui/client-picker";
 import { deliverOrdersAction } from "../application/order-actions";
 import type { CatalogProduct } from "../domain/catalog";
 import { formatDisplayDate } from "@/modules/shared/domain/dates";

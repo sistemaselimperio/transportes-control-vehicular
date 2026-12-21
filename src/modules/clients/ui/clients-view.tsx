@@ -24,7 +24,7 @@ function clientSummary(client: ClientRow): string {
   return [
     client.nit ? `NIT ${formatNit(client.nit)}` : null,
     plural(client.locations.length, "finca", "fincas"),
-    plural(client.deliveryCount, "entrega", "entregas"),
+    plural(client.arrivalCount, "llegada", "llegadas"),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -109,7 +109,7 @@ export function ClientsView({ rows, canManage }: { rows: readonly ClientRow[]; c
         open={deleting !== undefined}
         title="Eliminar cliente"
         description={deleting?.name}
-        warning={`Se eliminará el cliente ${deleting?.name ?? ""}. Solo se puede eliminar si no tiene entregas registradas.`}
+        warning={`Se eliminará el cliente ${deleting?.name ?? ""}. Solo se puede eliminar si no tiene enturnamientos.`}
         action={() => (deleting ? deleteClientAction(deleting.id) : Promise.resolve({ ok: false as const, error: "Sin cliente." }))}
         onClose={() => setDeleting(undefined)}
         onDone={flash}

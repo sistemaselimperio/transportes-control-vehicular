@@ -7,6 +7,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
+import { expireAfterAction } from "@/lib/cache-invalidation";
 import { requireTurns } from "@/lib/session";
 import { ALLOWED_MIME, MAX_FILE_BYTES } from "@/modules/documents/domain/vehicle-file-rules";
 import { createSignedUploadUrl, supabaseFileStorage } from "@/modules/documents/infrastructure/supabase-file-storage";
@@ -48,6 +49,8 @@ async function run(fn: (actor: ReturnType<typeof turnActorOf>) => Promise<Outcom
     const session = await requireTurns();
     const outcome = await fn(turnActorOf(session));
     revalidatePath("/enturnamientos");
+    // The clients list counts arrivals (fulfilled turns), so any turn write expires it.
+    expireAfterAction({ kind: "turn" });
     return typeof outcome === "string" ? successResult(outcome) : successResult(outcome.message, outcome.warnings);
   } catch (e) {
     return actionFailure(e, { label: "turns", expected: [TurnError], unique: UNIQUE });

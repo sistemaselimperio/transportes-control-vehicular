@@ -2,15 +2,18 @@
  * Reads of the enturnamientos. Not cached: several people enturn at once and each must see the others'
  * turns right away. The guard runs on every call.
  */
+import { canSeeClientAlerts, parseRole } from "@/lib/permissions";
 import { requireTurns } from "@/lib/session";
 import { loadClientCatalog, type ClientCatalogEntry } from "@/modules/clients/infrastructure/client-repository";
 import type { IsoDate } from "@/modules/shared/domain/dates";
+import { computeClientAlerts, type ClientAlert } from "../domain/client-alerts";
 import type { CompanyPointRow } from "../domain/company-point";
 import { enturnOptions, type EnturnOption } from "../domain/enturn-options";
 import { hoursOf, type JornadaHours } from "../domain/jornada-hours";
 import { nextWorkingDay } from "../domain/turn-calendar";
 import { buildTurnBoard, type TurnBoard, type TurnDayRow, type TurnView } from "../domain/turn-board";
 import { isMultiDay, type TurnRange } from "../domain/turn-range";
+import { loadClientsLastArrival } from "../infrastructure/client-arrival-repository";
 import { loadCompanyPointRows } from "../infrastructure/company-point-repository";
 import { turnActorOf } from "./turn-actor";
 import { createTurnCommands } from "./turn-commands";
@@ -55,6 +58,11 @@ export interface TurnPageData {
   defaultEnturnDate: IsoDate;
   /** The next jornada with how many anticipadas it already has; null when it does not exist. */
   tomorrow: { date: string; dayId: number; count: number } | null;
+  /**
+   * Clients without a recent arrival (the "Alertas" view). Only the dispatcher gets them: for everyone
+   * else this is `null` and the data is never read.
+   */
+  alerts: ClientAlert[] | null;
 }
 
 /** The points are optional for most of the page: if the other app's table cannot be read, the rest of the page still loads. */
@@ -89,7 +97,7 @@ export async function getTurnPage(range: TurnRange, today: IsoDate, now: Date): 
   await ensureTomorrowOrNone(now);
   const controlDateValue = controlDate(range, today);
   const nextDate = nextWorkingDay(today);
-  const [controlDay, days, vehicles, latest, addresses, history, clients, points, todayDay, nextDay] = await Promise.all([
+  const [controlDay, days, vehicles, latest, addresses, history, clients, points, todayDay, nextDay, lastArrivals] = await Promise.all([
     loadDayByDate(controlDateValue),
     loadDaysBetween(range.from, range.to),
     actor.canAdmin ? loadAssignableVehicles() : Promise.resolve([]),
@@ -103,6 +111,8 @@ export async function getTurnPage(range: TurnRange, today: IsoDate, now: Date): 
     actor.requiresCompanyPoint || actor.canAdmin ? loadPointsOrNone() : Promise.resolve([]),
     loadDayByDate(today),
     loadDayByDate(nextDate),
+    // The alerts are the dispatcher's alone: nobody else even reads them.
+    canSeeClientAlerts(parseRole(session.user.role)) ? loadClientsLastArrival() : Promise.resolve(null),
   ]);
   const rowsByDay = await loadTurnRowsByDay(days.map((d) => d.id));
   // Each day builds its own board, so the permissions of a row follow the window of its own jornada.
@@ -125,5 +135,6 @@ export async function getTurnPage(range: TurnRange, today: IsoDate, now: Date): 
     enturnOptions: options,
     defaultEnturnDate: defaultDate,
     tomorrow: nextDay ? { date: nextDay.date, dayId: nextDay.id, count: await countAnticipadas(nextDay.id) } : null,
+    alerts: lastArrivals ? computeClientAlerts(lastArrivals, today) : null,
   };
 }

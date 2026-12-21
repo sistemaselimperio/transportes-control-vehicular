@@ -9,7 +9,7 @@ const row = (over: Partial<ClientRow>): ClientRow => ({
   phone: null,
   notes: null,
   locations: [],
-  deliveryCount: 0,
+  arrivalCount: 0,
   ...over,
 });
 

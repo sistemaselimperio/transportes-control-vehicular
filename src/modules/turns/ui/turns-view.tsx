@@ -4,13 +4,17 @@ import { CalendarX, MapPinned } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { PageHeader } from "@/components/app/page-header";
+import { TabBar } from "@/components/app/tab-bar";
+import type { ClientAlert } from "../domain/client-alerts";
 import type { SuggestionVehicle } from "../domain/assignment-suggestions";
 import type { CompanyPointRow } from "../domain/company-point";
 import type { EnturnOption } from "../domain/enturn-options";
 import type { JornadaHours } from "../domain/jornada-hours";
 import type { TurnBoard, TurnDayRow, TurnView } from "../domain/turn-board";
 import { isMultiDay, rangeHref, type TurnRange } from "../domain/turn-range";
+import { TURNS_VIEW_LABELS, TURNS_VIEW_PARAM, TURNS_VIEWS, type TurnsViewKey } from "../domain/turns-view";
 import { AdminTurnBoard } from "./admin-turn-board";
+import { ClientAlerts } from "./client-alerts";
 import { EnturnDialog } from "./enturn-dialog";
 import { EnturnerTurnBoard } from "./enturner-board";
 import { JornadaBar } from "./jornada-bar";
@@ -48,6 +52,8 @@ export function TurnsView({
   defaultEnturnDate,
   tomorrow,
   now,
+  alerts,
+  initialView,
 }: {
   range: TurnRange;
   today: string;
@@ -75,8 +81,20 @@ export function TurnsView({
   defaultEnturnDate: string;
   /** The next jornada and how many anticipadas it already has; null when it does not exist. */
   tomorrow: { date: string; count: number } | null;
+  /** Clients without a recent arrival; `null` (no "Alertas" view at all) for everyone but the dispatcher. */
+  alerts: readonly ClientAlert[] | null;
+  initialView: TurnsViewKey;
 }) {
   const { day, canManage } = board;
+  const [view, setView] = useState<TurnsViewKey>(alerts ? initialView : "solicitudes");
+  function selectView(next: TurnsViewKey) {
+    setView(next);
+    // Keep the URL in step (range and all) without a server round trip: the data is already here.
+    const url = new URL(window.location.href);
+    if (next === "solicitudes") url.searchParams.delete(TURNS_VIEW_PARAM);
+    else url.searchParams.set(TURNS_VIEW_PARAM, next);
+    window.history.replaceState(null, "", url);
+  }
   const multiDay = isMultiDay(range);
   const [place, setPlace] = useState(ALL_PLACES);
   const groups = useMemo(() => placeGroups(turns), [turns]);
@@ -115,56 +133,76 @@ export function TurnsView({
         }
       />
 
-      {canManage ? (
-        <JornadaBar range={range} today={today} now={now} todayDay={reception.todayDay} nextDay={reception.nextDay} defaultHours={defaultHours} action={<EnturnDialog {...enturn} />} />
-      ) : (
-        <div className="space-y-4">
-          <EnturnDialog {...enturn} large showStatus />
-          <RangePicker range={range} today={today} />
-        </div>
-      )}
-
-      {showTomorrow && tomorrow && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl border bg-card px-4 py-2.5 text-sm">
-          <span className="font-medium">{tomorrowStripText(tomorrow, today)}</span>
-          <Link href={rangeHref({ from: tomorrow.date, to: tomorrow.date }, today)} className="font-medium text-brand underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50">
-            Ver
-          </Link>
-        </div>
-      )}
-
-      {!noJornada && turns.length > 0 && (
-        <div className="flex flex-wrap items-end gap-3">
-          <PlaceFilter groups={groups} value={activePlace} onChange={setPlace} />
-          <WeightFilter min={minWeight} max={maxWeight} onMinChange={setMinWeight} onMaxChange={setMaxWeight} />
-          {filtering && (
-            <Button variant="ghost" className={BTN} onClick={clearFilters}>
-              Quitar filtros
-            </Button>
-          )}
-        </div>
-      )}
-
-      {noJornada ? (
-        <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed p-8 text-center">
-          <CalendarX className="size-6 text-muted-foreground" aria-hidden />
-          <p className="font-medium">No hay horario de pedidos para esta fecha</p>
-          <p className="text-sm text-muted-foreground">{canManage ? "Defina el horario para recibir solicitudes." : "Cuando se defina el horario podrás hacer solicitudes."}</p>
-        </div>
-      ) : turns.length > 0 && shown.length === 0 ? (
-        <TurnEmpty
-          title="Ninguna solicitud con estos filtros"
-          hint="Cambia el lugar o el peso para ver más."
-          action={
-            <Button variant="outline" className={BTN} onClick={clearFilters}>
-              Quitar filtros
-            </Button>
-          }
+      {alerts && (
+        <TabBar
+          label="Vistas de enturnamientos"
+          items={TURNS_VIEWS.map((key) => ({ key, label: TURNS_VIEW_LABELS[key], count: key === "alertas" ? alerts.length : undefined }))}
+          active={view}
+          onSelect={selectView}
+          idPrefix="turns-view"
+          panelId="turns-view-panel"
         />
-      ) : canManage ? (
-        <AdminTurnBoard turns={shown} allTurns={turns} vehicles={vehicles} addresses={addresses} clients={clients} points={points} showDate={multiDay} />
+      )}
+
+      {alerts && view === "alertas" ? (
+        <div role="tabpanel" id="turns-view-panel" aria-labelledby="turns-view-alertas">
+          <ClientAlerts alerts={alerts} />
+        </div>
       ) : (
-        <EnturnerTurnBoard turns={shown} addresses={addresses} clients={clients} points={points} showDate={multiDay} />
+        <div role={alerts ? "tabpanel" : undefined} id={alerts ? "turns-view-panel" : undefined} aria-labelledby={alerts ? "turns-view-solicitudes" : undefined} className="space-y-5">
+        {canManage ? (
+          <JornadaBar range={range} today={today} now={now} todayDay={reception.todayDay} nextDay={reception.nextDay} defaultHours={defaultHours} action={<EnturnDialog {...enturn} />} />
+        ) : (
+          <div className="space-y-4">
+            <EnturnDialog {...enturn} large showStatus />
+            <RangePicker range={range} today={today} />
+          </div>
+        )}
+
+        {showTomorrow && tomorrow && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl border bg-card px-4 py-2.5 text-sm">
+            <span className="font-medium">{tomorrowStripText(tomorrow, today)}</span>
+            <Link href={rangeHref({ from: tomorrow.date, to: tomorrow.date }, today)} className="font-medium text-brand underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50">
+              Ver
+            </Link>
+          </div>
+        )}
+
+        {!noJornada && turns.length > 0 && (
+          <div className="flex flex-wrap items-end gap-3">
+            <PlaceFilter groups={groups} value={activePlace} onChange={setPlace} />
+            <WeightFilter min={minWeight} max={maxWeight} onMinChange={setMinWeight} onMaxChange={setMaxWeight} />
+            {filtering && (
+              <Button variant="ghost" className={BTN} onClick={clearFilters}>
+                Quitar filtros
+              </Button>
+            )}
+          </div>
+        )}
+
+        {noJornada ? (
+          <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed p-8 text-center">
+            <CalendarX className="size-6 text-muted-foreground" aria-hidden />
+            <p className="font-medium">No hay horario de pedidos para esta fecha</p>
+            <p className="text-sm text-muted-foreground">{canManage ? "Defina el horario para recibir solicitudes." : "Cuando se defina el horario podrás hacer solicitudes."}</p>
+          </div>
+        ) : turns.length > 0 && shown.length === 0 ? (
+          <TurnEmpty
+            title="Ninguna solicitud con estos filtros"
+            hint="Cambia el lugar o el peso para ver más."
+            action={
+              <Button variant="outline" className={BTN} onClick={clearFilters}>
+                Quitar filtros
+              </Button>
+            }
+          />
+        ) : canManage ? (
+          <AdminTurnBoard turns={shown} allTurns={turns} vehicles={vehicles} addresses={addresses} clients={clients} points={points} showDate={multiDay} />
+        ) : (
+          <EnturnerTurnBoard turns={shown} addresses={addresses} clients={clients} points={points} showDate={multiDay} />
+        )}
+
+        </div>
       )}
 
       <TurnToaster />

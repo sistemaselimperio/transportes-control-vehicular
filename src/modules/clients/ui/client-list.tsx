@@ -127,7 +127,7 @@ export function ClientList({
             {r.nit && <p className="num text-sm text-muted-foreground">NIT {formatNit(r.nit)}</p>}
             {r.phone && <p className="num text-sm text-muted-foreground">{r.phone}</p>}
             <p className="num text-xs text-muted-foreground">
-              <LocationsSummary row={r} /> · {r.deliveryCount} {r.deliveryCount === 1 ? "entrega" : "entregas"}
+              <LocationsSummary row={r} /> · {r.arrivalCount} {r.arrivalCount === 1 ? "llegada" : "llegadas"}
             </p>
           </li>
         ))}
@@ -141,7 +141,7 @@ export function ClientList({
           <table className="w-full text-sm">
             <thead className="text-left">
               <tr className="border-b">
-                {["Cliente", "NIT", "Teléfono", "Fincas", "Entregas"].map((h) => (
+                {["Cliente", "NIT", "Teléfono", "Fincas", "Llegadas"].map((h) => (
                   <th key={h} scope="col" className="micro-label px-4 py-3 font-medium">
                     {h}
                   </th>
@@ -168,7 +168,7 @@ export function ClientList({
                   <td className="num px-4 py-3 whitespace-nowrap">
                     <LocationsSummary row={r} bare />
                   </td>
-                  <td className="num px-4 py-3">{r.deliveryCount}</td>
+                  <td className="num px-4 py-3">{r.arrivalCount}</td>
                   {canManage && (
                     <td className="px-2 py-1.5 text-right whitespace-nowrap">
                       <RowActions row={r} onEdit={onEdit} onDelete={onDelete} />

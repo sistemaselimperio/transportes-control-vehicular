@@ -18,9 +18,9 @@ const CHANGES: Change[] = [
   { kind: "logbook-with-oil" },
   { kind: "inspection" },
   { kind: "client" },
-  { kind: "delivery" },
   { kind: "load" },
   { kind: "order" },
+  { kind: "turn" },
   { kind: "cotero-payments" },
   { kind: "vehicle-file", plate: "ABC-123" },
 ];
@@ -87,7 +87,7 @@ describe("changeTags", () => {
 
   it("commercial writes only expire their own entity", () => {
     expect(changeTags({ kind: "client" })).toEqual([CACHE_TAGS.clients]);
-    expect(changeTags({ kind: "delivery" })).toEqual([CACHE_TAGS.deliveries]);
+    expect(changeTags({ kind: "turn" })).toEqual([CACHE_TAGS.turns]);
     expect(changeTags({ kind: "order" })).toEqual([CACHE_TAGS.orders]);
   });
 
@@ -103,14 +103,8 @@ describe("changeTags", () => {
     expect(readTags("orderRows")).toEqual(expect.arrayContaining([CACHE_TAGS.orders, CACHE_TAGS.clients]));
   });
 
-  it("the delivery list shows client names and unlinks deleted vehicles", () => {
-    expect(readTags("deliveryRows")).toEqual(
-      expect.arrayContaining([CACHE_TAGS.deliveries, CACHE_TAGS.clients, CACHE_TAGS.fleet]),
-    );
-  });
-
-  it("the client list shows how many deliveries each has", () => {
-    expect(readTags("clientRows")).toEqual(expect.arrayContaining([CACHE_TAGS.clients, CACHE_TAGS.deliveries]));
+  it("the client list shows how many arrivals each has, so turn writes and vehicle deletes expire it", () => {
+    expect(readTags("clientRows")).toEqual(expect.arrayContaining([CACHE_TAGS.clients, CACHE_TAGS.turns, CACHE_TAGS.fleet]));
   });
 
   it("a cotero-payments write expires every cotero read and nothing else", () => {
@@ -161,9 +155,9 @@ describe("read / change consistency", () => {
     "logbook-with-oil": [CACHE_TAGS.logbook, CACHE_TAGS.fleet],
     inspection: [CACHE_TAGS.inspections],
     client: [CACHE_TAGS.clients],
-    delivery: [CACHE_TAGS.deliveries],
     load: [CACHE_TAGS.loads, CACHE_TAGS.orders],
     order: [CACHE_TAGS.orders],
+    turn: [CACHE_TAGS.turns],
     "cotero-payments": [CACHE_TAGS.coteroPayments],
     "vehicle-file": [CACHE_TAGS.files],
   };

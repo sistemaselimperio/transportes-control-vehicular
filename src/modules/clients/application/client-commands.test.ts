@@ -23,7 +23,6 @@ function ports(over: Partial<ClientPorts> = {}): ClientPorts {
     findClientIdByNameKey: vi.fn(async () => null),
     insertClient: vi.fn(async () => undefined),
     updateClient: vi.fn(async () => true),
-    countDeliveries: vi.fn(async () => 0),
     countTurnStops: vi.fn(async () => 0),
     deleteClient: vi.fn(async () => true),
     ...over,
@@ -87,23 +86,21 @@ describe("update", () => {
 });
 
 describe("remove", () => {
-  it("deletes a client without deliveries", async () => {
+  it("deletes a client without turn stops", async () => {
     const p = ports();
     await createClientCommands(p).remove(4);
     expect(p.deleteClient).toHaveBeenCalledWith(4);
   });
 
-  it("blocks the delete when the client has deliveries", async () => {
-    const p = ports({ countDeliveries: vi.fn(async () => 3) });
-    await expect(createClientCommands(p).remove(4)).rejects.toThrow(
-      "No se puede eliminar: el cliente tiene 3 entregas registradas.",
-    );
+  it("blocks the delete when a finca of the client has turn stops", async () => {
+    const p = ports({ countTurnStops: vi.fn(async () => 3) });
+    await expect(createClientCommands(p).remove(4)).rejects.toThrow("El cliente tiene 3 enturnamientos; no se puede borrar.");
     expect(p.deleteClient).not.toHaveBeenCalled();
   });
 
-  it("uses the singular for one delivery", async () => {
-    const p = ports({ countDeliveries: vi.fn(async () => 1) });
-    await expect(createClientCommands(p).remove(4)).rejects.toThrow("tiene 1 entrega registrada.");
+  it("uses the singular for one turn stop", async () => {
+    const p = ports({ countTurnStops: vi.fn(async () => 1) });
+    await expect(createClientCommands(p).remove(4)).rejects.toThrow("tiene 1 enturnamiento;");
   });
 
   it("says when the client is gone", async () => {

@@ -1,9 +1,9 @@
 import { formatNit } from "@/modules/petty-cash/domain/nit";
 import { formatDisplayDate } from "@/modules/shared/domain/dates";
-import { ALERT_THRESHOLD_DAYS, type ClientAlert } from "../domain/delivery-rules";
+import { ALERT_THRESHOLD_DAYS, type ClientAlert } from "../domain/client-alerts";
 
-/** "Alertas": clients whose last delivery is `ALERT_THRESHOLD_DAYS` days old or more, the most overdue first. */
-export function DeliveryAlerts({ alerts }: { alerts: readonly ClientAlert[] }) {
+/** "Alertas": clients whose last arrival is `ALERT_THRESHOLD_DAYS` days old or more, the most overdue first. */
+export function ClientAlerts({ alerts }: { alerts: readonly ClientAlert[] }) {
   if (alerts.length === 0) {
     return (
       <p className="text-sm text-muted-foreground">
@@ -22,7 +22,7 @@ export function DeliveryAlerts({ alerts }: { alerts: readonly ClientAlert[] }) {
             <div className="min-w-0">
               <p className="font-medium">{a.name}</p>
               {a.nit && <p className="num text-sm text-muted-foreground">NIT {formatNit(a.nit)}</p>}
-              <p className="num text-sm text-muted-foreground">Última entrega: {formatDisplayDate(a.lastDeliveryDate)}</p>
+              <p className="num text-sm text-muted-foreground">Última entrega: {formatDisplayDate(a.lastArrivalDate)}</p>
             </div>
             <span className="num shrink-0 rounded-[5px] bg-warn px-2 py-1 text-sm font-semibold text-warn-foreground">
               {a.daysSince} días
@@ -51,7 +51,7 @@ export function DeliveryAlerts({ alerts }: { alerts: readonly ClientAlert[] }) {
                 <tr key={a.id} className="hover:bg-muted/50">
                   <td className="px-4 py-3 font-medium">{a.name}</td>
                   <td className="num px-4 py-3">{a.nit ? formatNit(a.nit) : "—"}</td>
-                  <td className="num px-4 py-3 whitespace-nowrap">{formatDisplayDate(a.lastDeliveryDate)}</td>
+                  <td className="num px-4 py-3 whitespace-nowrap">{formatDisplayDate(a.lastArrivalDate)}</td>
                   <td className="px-4 py-3">
                     <span className="num rounded-[5px] bg-warn px-2 py-1 font-semibold text-warn-foreground">
                       {a.daysSince} días

@@ -1,6 +1,6 @@
 /**
  * A vehicle's cargo capacity: a number of tons (decimals allowed, always > 0), or null when unknown.
- * Kept as a plain number so loads and deliveries can later be validated against it.
+ * Kept as a plain number so loads can later be validated against it.
  */
 import { RuleError } from "./vehicle-rules";
 

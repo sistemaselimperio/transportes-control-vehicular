@@ -11,8 +11,8 @@ export interface ClientRow {
   notes: string | null;
   /** Fincas of the client, by name. */
   locations: ClientLocationRow[];
-  /** Deliveries registered for the client; a client with some cannot be deleted. */
-  deliveryCount: number;
+  /** Arrivals of the client: fulfilled turns (with an arrival time) that had an active stop at one of its fincas. */
+  arrivalCount: number;
 }
 
 /** Clients whose name or NIT contains every word of the query. */

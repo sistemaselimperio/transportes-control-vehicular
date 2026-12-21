@@ -27,7 +27,7 @@ import {
 export * from "./hr-schema";
 
 export const transportes = pgSchema("transportes");
-/** The commercial area (clients, deliveries, loads) lives in its own schema of the shared project. */
+/** The commercial area (clients, loads, orders) lives in its own schema of the shared project. */
 export const comercial = pgSchema("comercial");
 
 /* ------------------------------ Enums ------------------------------ */
@@ -588,6 +588,10 @@ export const clientLocations = comercial.table(
 );
 
 /**
+ * UNUSED: the deliveries feature was removed from the app (nothing reads or writes this table or its three
+ * enums any more); client alerts and arrivals now come from the turns. Kept only until the migration that
+ * drops them (planned 0074). Do not use.
+ *
  * A delivery of bags to a client. `weightKg` is typed by hand and never derived from `quantity`;
  * tons are derived on read (kg / 1000), never stored. `plate` is a snapshot and `vehicleId` a soft
  * link that goes null when the vehicle is deleted (same as trips).

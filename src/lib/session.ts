@@ -7,6 +7,11 @@ import { canAssignDrivers, canDeleteVehicles, canDeliverOrders, canEditVehicleCa
 /** The session of this request, read once however many components ask. Reads headers: request time only. */
 export const getRequestSession = cache(async () => auth.api.getSession({ headers: await headers() }));
 
+/** Where a redirect from a page the session user cannot open lands: the role's home, or the flagged areas they use. */
+function homeOf(user: { role?: unknown; hasHumanResources?: unknown; canAdminTurns?: unknown; canEnturn?: unknown }): string {
+  return homePath(parseRole(user.role), user.hasHumanResources, canUseTurns(user.canAdminTurns, user.canEnturn));
+}
+
 /** Server actions and route handlers are callable directly: always re-check the session. */
 export async function requireSession() {
   const session = await getRequestSession();
@@ -94,7 +99,7 @@ export async function requireSectionAccess(section: Section) {
   const session = await getRequestSession();
   if (!session) redirect("/login");
   const role = parseRole(session.user.role);
-  if (!canViewSection(role, section)) redirect(homePath(role, session.user.hasHumanResources));
+  if (!canViewSection(role, section)) redirect(homeOf(session.user));
   return role;
 }
 
@@ -113,7 +118,7 @@ export async function requirePettyCash() {
 export async function requirePettyCashAccess() {
   const session = await getRequestSession();
   if (!session) redirect("/login");
-  if (!canUsePettyCash(session.user.hasPettyCash)) redirect(homePath(parseRole(session.user.role), session.user.hasHumanResources));
+  if (!canUsePettyCash(session.user.hasPettyCash)) redirect(homeOf(session.user));
   return session;
 }
 
@@ -132,7 +137,7 @@ export async function requireCoteroPayments() {
 export async function requireCoteroPaymentsAccess() {
   const session = await getRequestSession();
   if (!session) redirect("/login");
-  if (!canUseCoteroPayments(session.user.hasCoteroPayments)) redirect(homePath(parseRole(session.user.role), session.user.hasHumanResources));
+  if (!canUseCoteroPayments(session.user.hasCoteroPayments)) redirect(homeOf(session.user));
   return session;
 }
 
@@ -151,7 +156,7 @@ export async function requireHumanResources() {
 export async function requireHumanResourcesAccess() {
   const session = await getRequestSession();
   if (!session) redirect("/login");
-  if (!canUseHumanResources(session.user.hasHumanResources)) redirect(homePath(parseRole(session.user.role), session.user.hasHumanResources));
+  if (!canUseHumanResources(session.user.hasHumanResources)) redirect(homeOf(session.user));
   return session;
 }
 
@@ -173,7 +178,7 @@ export async function requireDailyCashAccess() {
   const session = await getRequestSession();
   if (!session) redirect("/login");
   const access = dailyCashAccess({ id: session.user.id, hasDailyCash: session.user.hasDailyCash, dailyCashMemberOf: session.user.dailyCashMemberOf });
-  if (!access) redirect(homePath(parseRole(session.user.role), session.user.hasHumanResources));
+  if (!access) redirect(homeOf(session.user));
   return { ...access, userId: session.user.id };
 }
 
@@ -193,7 +198,7 @@ export async function requireTurns() {
 export async function requireTurnsAccess() {
   const session = await getRequestSession();
   if (!session) redirect("/login");
-  if (!canUseTurns(session.user.canAdminTurns, session.user.canEnturn)) redirect(homePath(parseRole(session.user.role), session.user.hasHumanResources));
+  if (!canUseTurns(session.user.canAdminTurns, session.user.canEnturn)) redirect(homeOf(session.user));
   return session;
 }
 
@@ -212,6 +217,6 @@ export async function requireCompanyPoints() {
 export async function requireCompanyPointsAccess() {
   const session = await getRequestSession();
   if (!session) redirect("/login");
-  if (!canManageCompanyPoints(session.user.canAdminTurns, session.user.requiresCompanyPoint)) redirect(homePath(parseRole(session.user.role), session.user.hasHumanResources));
+  if (!canManageCompanyPoints(session.user.canAdminTurns, session.user.requiresCompanyPoint)) redirect(homeOf(session.user));
   return session;
 }

@@ -1,4 +1,4 @@
-import { and, asc, count, eq, ne, sql } from "drizzle-orm";
+import { and, asc, count, countDistinct, eq, isNotNull, ne, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { ClientPorts, LocationPorts } from "../application/client-commands";
 import type { ClientInput, LocationInput } from "../application/client-schemas";
@@ -6,9 +6,9 @@ import type { ClientLocationRow } from "../domain/client-location";
 import type { ClientRow } from "../domain/client-row";
 import { expandMapsLink } from "./maps-link-expander";
 
-/** Every client with its fincas and how many deliveries it has, by name. */
+/** Every client with its fincas and how many arrivals it has (see `loadArrivalCounts`), by name. */
 export async function loadClientRows(): Promise<ClientRow[]> {
-  const [clients, locations] = await Promise.all([
+  const [clients, locations, arrivals] = await Promise.all([
     db
       .select({
         id: schema.clients.id,
@@ -16,11 +16,8 @@ export async function loadClientRows(): Promise<ClientRow[]> {
         nit: schema.clients.nit,
         phone: schema.clients.phone,
         notes: schema.clients.notes,
-        deliveryCount: count(schema.deliveries.id),
       })
       .from(schema.clients)
-      .leftJoin(schema.deliveries, eq(schema.deliveries.clientId, schema.clients.id))
-      .groupBy(schema.clients.id)
       .orderBy(asc(sql`lower(${schema.clients.name})`), asc(schema.clients.id)),
     db
       .select({
@@ -34,6 +31,7 @@ export async function loadClientRows(): Promise<ClientRow[]> {
       })
       .from(schema.clientLocations)
       .orderBy(asc(sql`lower(${schema.clientLocations.name})`), asc(schema.clientLocations.id)),
+    loadArrivalCounts(),
   ]);
 
   const byClient = new Map<number, ClientLocationRow[]>();
@@ -42,7 +40,29 @@ export async function loadClientRows(): Promise<ClientRow[]> {
     if (list) list.push(location);
     else byClient.set(location.clientId, [location]);
   }
-  return clients.map((client) => ({ ...client, locations: byClient.get(client.id) ?? [] }));
+  return clients.map((client) => ({
+    ...client,
+    locations: byClient.get(client.id) ?? [],
+    arrivalCount: arrivals.get(client.id) ?? 0,
+  }));
+}
+
+/**
+ * Arrivals per client: the distinct fulfilled turns (`cumplido`, with an arrival time) that have an active
+ * stop at any finca of the client. A turn with several stops at one client counts once for it.
+ */
+async function loadArrivalCounts(): Promise<Map<number, number>> {
+  const rows = await db
+    .select({ clientId: schema.clientLocations.clientId, arrivals: countDistinct(schema.turns.id) })
+    .from(schema.turns)
+    .innerJoin(
+      schema.turnStops,
+      and(eq(schema.turnStops.turnId, schema.turns.id), eq(schema.turnStops.status, "activa")),
+    )
+    .innerJoin(schema.clientLocations, eq(schema.clientLocations.id, schema.turnStops.clientLocationId))
+    .where(and(eq(schema.turns.status, "cumplido"), isNotNull(schema.turns.arrivedAt)))
+    .groupBy(schema.clientLocations.clientId);
+  return new Map(rows.map((r) => [r.clientId, r.arrivals]));
 }
 
 const toColumns = (v: ClientInput) => ({
@@ -83,14 +103,6 @@ export const clientRepository: ClientPorts = {
       .where(eq(schema.clients.id, id))
       .returning({ id: schema.clients.id });
     return rows.length === 1;
-  },
-
-  async countDeliveries(clientId) {
-    const [row] = await db
-      .select({ value: count() })
-      .from(schema.deliveries)
-      .where(eq(schema.deliveries.clientId, clientId));
-    return row?.value ?? 0;
   },
 
   async countTurnStops(clientId) {

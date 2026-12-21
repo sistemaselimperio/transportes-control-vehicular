@@ -21,7 +21,6 @@ import {
   LogOut,
   Menu,
   NotebookText,
-  PackageCheck,
   Receipt,
   Settings,
   Truck,
@@ -109,7 +108,6 @@ const SECTIONS: ReadonlyArray<NavGroup> = [
     items: [
       { href: "/clientes", label: "Clientes", icon: Contact },
       { href: "/pedidos", label: "Pedidos", icon: ListOrdered },
-      { href: "/entregas", label: "Entregas", icon: PackageCheck },
       { href: "/cargues", label: "Cargues", icon: Container },
     ],
   },

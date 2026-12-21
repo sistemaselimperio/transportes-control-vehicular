@@ -23,6 +23,7 @@ import {
   canEditBox,
   canReopenBox,
   canUseTurns,
+  canSeeClientAlerts,
   canUsePettyCash,
   canViewSection,
   ForbiddenError,
@@ -65,7 +66,6 @@ const SECTIONS: ReadonlyArray<Section> = [
   "owners",
   "sales",
   "clients",
-  "deliveries",
   "loads",
   "orders",
 ];
@@ -81,7 +81,6 @@ const MATRIX: Record<Role, Record<Section, "manage" | "read" | "locked">> = {
     owners: "manage",
     sales: "manage",
     clients: "locked",
-    deliveries: "locked",
     loads: "locked",
     orders: "locked",
   },
@@ -94,7 +93,6 @@ const MATRIX: Record<Role, Record<Section, "manage" | "read" | "locked">> = {
     owners: "read",
     sales: "locked",
     clients: "locked",
-    deliveries: "locked",
     loads: "locked",
     orders: "locked",
   },
@@ -107,7 +105,6 @@ const MATRIX: Record<Role, Record<Section, "manage" | "read" | "locked">> = {
     owners: "locked",
     sales: "locked",
     clients: "locked",
-    deliveries: "locked",
     loads: "locked",
     orders: "locked",
   },
@@ -120,7 +117,6 @@ const MATRIX: Record<Role, Record<Section, "manage" | "read" | "locked">> = {
     owners: "manage",
     sales: "manage",
     clients: "manage",
-    deliveries: "manage",
     loads: "manage",
     orders: "manage",
   },
@@ -133,7 +129,6 @@ const MATRIX: Record<Role, Record<Section, "manage" | "read" | "locked">> = {
     owners: "locked",
     sales: "locked",
     clients: "manage",
-    deliveries: "manage",
     loads: "read",
     orders: "manage",
   },
@@ -146,7 +141,6 @@ const MATRIX: Record<Role, Record<Section, "manage" | "read" | "locked">> = {
     owners: "locked",
     sales: "locked",
     clients: "manage",
-    deliveries: "read",
     loads: "manage",
     orders: "read",
   },
@@ -159,7 +153,6 @@ const MATRIX: Record<Role, Record<Section, "manage" | "read" | "locked">> = {
     owners: "locked",
     sales: "locked",
     clients: "locked",
-    deliveries: "locked",
     loads: "locked",
     orders: "locked",
   },
@@ -242,8 +235,25 @@ describe("homePath", () => {
     expect(homePath("staff")).toBe("/flota");
     expect(homePath("assistant")).toBe("/flota");
     expect(homePath("superadmin")).toBe("/");
-    expect(homePath("dispatcher")).toBe("/entregas");
+    expect(homePath("dispatcher")).toBe("/cargues");
     expect(homePath("loader")).toBe("/cargues");
+  });
+
+  it("lands the dispatcher on the enturnamientos when she can use them", () => {
+    expect(homePath("dispatcher", undefined, true)).toBe("/enturnamientos");
+    expect(homePath("dispatcher", true, true)).toBe("/enturnamientos");
+  });
+
+  it("falls back to the next allowed section for the dispatcher without turns access", () => {
+    expect(homePath("dispatcher", undefined, false)).toBe("/cargues");
+  });
+
+  it("only moves the dispatcher to the enturnamientos: every other role keeps its home", () => {
+    expect(homePath("admin", undefined, true)).toBe("/");
+    expect(homePath("staff", undefined, true)).toBe("/flota");
+    expect(homePath("loader", undefined, true)).toBe("/cargues");
+    expect(homePath("hr", undefined, true)).toBe("/sin-acceso");
+    expect(homePath("hr", true, true)).toBe("/recursos-humanos");
   });
 
   it("lands an hr user with the human-resources flag on the dashboard", () => {
@@ -253,7 +263,7 @@ describe("homePath", () => {
   it("does not move a role that has a section of its own to human resources", () => {
     expect(homePath("admin", true)).toBe("/");
     expect(homePath("staff", true)).toBe("/flota");
-    expect(homePath("dispatcher", true)).toBe("/entregas");
+    expect(homePath("dispatcher", true)).toBe("/cargues");
   });
 
   it("sends a user with the flag but no section there, and ignores a flag that is not exactly true", () => {
@@ -323,9 +333,12 @@ describe("sectionOfPath", () => {
     expect(sectionOfPath("/propietarios")).toBe("owners");
     expect(sectionOfPath("/ventas")).toBe("sales");
     expect(sectionOfPath("/clientes")).toBe("clients");
-    expect(sectionOfPath("/entregas")).toBe("deliveries");
     expect(sectionOfPath("/cargues")).toBe("loads");
     expect(sectionOfPath("/pedidos")).toBe("orders");
+  });
+
+  it("no longer knows the removed deliveries page", () => {
+    expect(sectionOfPath("/entregas")).toBeNull();
   });
 
   it("does not match a path that merely starts with a section name", () => {
@@ -511,22 +524,28 @@ describe("enturnamientos flags", () => {
   });
 });
 
+describe("canSeeClientAlerts", () => {
+  it("is the dispatcher's alone", () => {
+    expect(canSeeClientAlerts("dispatcher")).toBe(true);
+    for (const role of ["admin", "staff", "assistant", "superadmin", "loader", "hr"] as const) {
+      expect(canSeeClientAlerts(role)).toBe(false);
+    }
+  });
+});
+
 describe("commercial sections", () => {
-  it("lets the dispatcher manage clients, deliveries and orders but only read loads", () => {
+  it("lets the dispatcher manage clients and orders but only read loads", () => {
     expect(canManageSection("dispatcher", "clients")).toBe(true);
-    expect(canManageSection("dispatcher", "deliveries")).toBe(true);
     expect(canManageSection("dispatcher", "orders")).toBe(true);
     expect(canViewSection("dispatcher", "loads")).toBe(true);
     expect(canManageSection("dispatcher", "loads")).toBe(false);
   });
 
-  it("lets the loader manage clients and loads, only read orders and deliveries", () => {
+  it("lets the loader manage clients and loads, only read orders", () => {
     expect(canManageSection("loader", "clients")).toBe(true);
     expect(canManageSection("loader", "loads")).toBe(true);
     expect(canViewSection("loader", "orders")).toBe(true);
     expect(canManageSection("loader", "orders")).toBe(false);
-    expect(canViewSection("loader", "deliveries")).toBe(true);
-    expect(canManageSection("loader", "deliveries")).toBe(false);
   });
 
   it("lets only the roles that manage orders change the kilograms per bag", () => {
@@ -548,7 +567,7 @@ describe("commercial sections", () => {
   });
 
   it("keeps the whole area closed to the fleet roles and open to the superadmin", () => {
-    for (const section of ["clients", "deliveries", "loads", "orders"] as const) {
+    for (const section of ["clients", "loads", "orders"] as const) {
       expect(canManageSection("superadmin", section)).toBe(true);
       for (const role of ["admin", "staff", "assistant"] as const) {
         expect(canViewSection(role, section)).toBe(false);
