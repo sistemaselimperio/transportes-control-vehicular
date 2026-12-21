@@ -519,6 +519,13 @@
       "when": 1797792019000,
       "tag": "0073_hr_history_edit_audit",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1797879363780,
+      "tag": "0074_drop_deliveries",
+      "breakpoints": true
     }
   ]
 }

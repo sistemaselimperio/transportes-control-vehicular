@@ -533,9 +533,6 @@ export const trips = transportes.table(
 
 /* ------------------------ Comercial (commercial area) ------------------------ */
 
-export const deliveryShiftEnum = comercial.enum("delivery_shift", ["1er viaje", "2do viaje", "3er viaje"]);
-export const deliveryPriorityEnum = comercial.enum("delivery_priority", ["urgente", "normal"]);
-export const deliveryStatusEnum = comercial.enum("delivery_status", ["pendiente", "entregado"]);
 export const loadSupplierEnum = comercial.enum("load_supplier", ["Finca", "Italcol", "Contegral"]);
 export const orderStatusEnum = comercial.enum("order_status", ["pendiente", "cargado", "anulado"]);
 
@@ -585,50 +582,6 @@ export const clientLocations = comercial.table(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("client_locations_client_name_uq").on(t.clientId, t.nameKey)],
-);
-
-/**
- * UNUSED: the deliveries feature was removed from the app (nothing reads or writes this table or its three
- * enums any more); client alerts and arrivals now come from the turns. Kept only until the migration that
- * drops them (planned 0074). Do not use.
- *
- * A delivery of bags to a client. `weightKg` is typed by hand and never derived from `quantity`;
- * tons are derived on read (kg / 1000), never stored. `plate` is a snapshot and `vehicleId` a soft
- * link that goes null when the vehicle is deleted (same as trips).
- */
-export const deliveries = comercial.table(
-  "deliveries",
-  {
-    id: integer().primaryKey().generatedAlwaysAsIdentity(),
-    /** Colombia calendar day. */
-    date: date({ mode: "string" }).notNull(),
-    shift: deliveryShiftEnum().notNull(),
-    priority: deliveryPriorityEnum().notNull().default("normal"),
-    clientId: integer("client_id")
-      .notNull()
-      .references(() => clients.id, { onDelete: "restrict" }),
-    /** Optional finca of the client; goes null when the finca is deleted. */
-    locationId: integer("location_id").references(() => clientLocations.id, { onDelete: "set null" }),
-    /** Municipality label ("Simijaca (Cundinamarca)") of Boyacá, Cundinamarca or Santander, as trips store theirs. */
-    destination: text().notNull(),
-    /** Bags (bultos). */
-    quantity: integer().notNull(),
-    weightKg: numeric("weight_kg", { precision: 12, scale: 2, mode: "number" }).notNull(),
-    status: deliveryStatusEnum().notNull().default("pendiente"),
-    plate: text(),
-    vehicleId: integer("vehicle_id").references(() => vehicles.id, { onDelete: "set null" }),
-    notes: text(),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    index("deliveries_date_idx").on(t.date),
-    index("deliveries_client_idx").on(t.clientId),
-    index("deliveries_location_idx").on(t.locationId),
-    index("deliveries_status_idx").on(t.status),
-    check("deliveries_quantity_positive", sql`${t.quantity} > 0`),
-    check("deliveries_weight_positive", sql`${t.weightKg} > 0`),
-  ],
 );
 
 /**
