@@ -13,13 +13,17 @@ import { CompactFuel, CompactOilChanges, CompactServices, CompactTires } from ".
  */
 export function VehicleLogbookPanel({
   logbook,
+  search = "",
   tabs = LOGBOOK_TABS,
 }: {
   logbook: VehicleLogbook;
+  /** Text the lists were filtered by; it only words the empty state. */
+  search?: string;
   /** Tabs to offer (see `logbookTabsFor`); the first one opens. */
   tabs?: ReadonlyArray<{ key: LogbookTab; label: string }>;
 }) {
   const [tab, setTab] = useState<LogbookTab>(tabs[0]?.key ?? "servicios");
+  const empty = search ? `Sin resultados para «${search}».` : undefined;
 
   return (
     <div className="pt-3">
@@ -32,10 +36,10 @@ export function VehicleLogbookPanel({
         panelId="vehicle-logbook-panel"
       />
       <div id="vehicle-logbook-panel" role="tabpanel" aria-labelledby={`vehicle-logbook-tab-${tab}`} className="pt-2">
-        {tab === "servicios" && <CompactServices rows={logbook.services} />}
-        {tab === "aceite" && <CompactOilChanges rows={logbook.oilChanges} />}
-        {tab === "llantas" && <CompactTires rows={logbook.tires} />}
-        {tab === "combustible" && <CompactFuel rows={logbook.fuel} />}
+        {tab === "servicios" && <CompactServices rows={logbook.services} empty={empty} />}
+        {tab === "aceite" && <CompactOilChanges rows={logbook.oilChanges} empty={empty} />}
+        {tab === "llantas" && <CompactTires rows={logbook.tires} empty={empty} />}
+        {tab === "combustible" && <CompactFuel rows={logbook.fuel} empty={empty} />}
       </div>
     </div>
   );

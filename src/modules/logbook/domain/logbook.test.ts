@@ -9,10 +9,31 @@ import {
   parseLogbookQuery,
   parseTabParam,
   pettyCashOriginLabel,
+  serviceKindForTerm,
   summarizeCost,
   summarizeFuel,
   tabForVehicle,
 } from "./logbook";
+
+describe("serviceKindForTerm", () => {
+  it("maps the Spanish labels, whole or by their start, to the enum", () => {
+    expect(serviceKindForTerm("preventivo")).toBe("PREVENTIVE");
+    expect(serviceKindForTerm("Prev")).toBe("PREVENTIVE");
+    expect(serviceKindForTerm("  CORRECTIVO ")).toBe("CORRECTIVE");
+    expect(serviceKindForTerm("correc")).toBe("CORRECTIVE");
+  });
+
+  it("needs at least three letters so a stray one does not match", () => {
+    expect(serviceKindForTerm("p")).toBeNull();
+    expect(serviceKindForTerm("co")).toBeNull();
+  });
+
+  it("is null for anything that is not a kind", () => {
+    expect(serviceKindForTerm("")).toBeNull();
+    expect(serviceKindForTerm("frenos")).toBeNull();
+    expect(serviceKindForTerm("preventivos varios")).toBeNull();
+  });
+});
 
 describe("parseTabParam", () => {
   it("reads the known tabs", () => {

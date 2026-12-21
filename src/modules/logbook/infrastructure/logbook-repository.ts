@@ -8,19 +8,25 @@ import type { LogbookRepository, VehicleRef } from "../application/logbook-ports
 import {
   driverAtDate,
   LOGBOOK_PAGE_SIZE,
+  serviceKindForTerm,
   type CostSummary,
   type DriverPeriod,
   type FuelRow,
   type FuelSummary,
   type LogbookQuery,
   type OilRow,
+  type ServiceKind,
   type ServiceRow,
   type TireRow,
   type VehicleLogbook,
 } from "../domain/logbook";
 
 /** What a list is narrowed to: a whole vehicle, or the filters of the fleet-wide page. */
-export type LogbookScope = Partial<LogbookQuery> & { vehicleId?: number };
+export type LogbookScope = Partial<LogbookQuery> & {
+  vehicleId?: number;
+  /** A service kind the search text names ("preventivo"): the servicios list also matches it by kind. */
+  searchKind?: ServiceKind | null;
+};
 
 /** The columns a tab's text search looks at, and the service kind column when it has one. */
 interface TabFilters {
@@ -51,7 +57,12 @@ function scopeFilter(
             .where(and(isNull(schema.ownerships.toDate), eq(schema.owners.group, scope.group))),
         )
       : undefined,
-    pattern ? or(...tab.search.map((column) => ilike(column, pattern))) : undefined,
+    pattern
+      ? or(
+          ...tab.search.map((column) => ilike(column, pattern)),
+          scope.searchKind && tab.kind ? eq(tab.kind, scope.searchKind) : undefined,
+        )
+      : undefined,
     scope.kind && tab.kind ? eq(tab.kind, scope.kind) : undefined,
     scope.driverId != null
       ? sql`exists (
@@ -364,9 +375,12 @@ export async function loadDriversOfVehicle(vehicleId: number): Promise<Array<{ i
     .orderBy(asc(schema.drivers.name), asc(schema.drivers.id));
 }
 
-/** The latest `limit` rows of each of the four lists of one vehicle (all of them without a limit). */
-export async function loadVehicleLogbook(vehicleId: number, limit?: number): Promise<VehicleLogbook> {
-  const scope = { vehicleId };
+/**
+ * The latest `limit` rows of each of the four lists of one vehicle (all of them without a limit).
+ * With `search`, each list keeps only the records that match it (and the services whose kind it names).
+ */
+export async function loadVehicleLogbook(vehicleId: number, limit?: number, search = ""): Promise<VehicleLogbook> {
+  const scope: LogbookScope = { vehicleId, search, searchKind: serviceKindForTerm(search) };
   const [services, oilChanges, tires, fuel] = await Promise.all([
     loadServiceRows(scope, limit),
     loadOilRows(scope, limit),

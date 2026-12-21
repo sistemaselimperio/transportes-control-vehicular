@@ -6,7 +6,8 @@ import { listTrailerTireEvents } from "@/modules/trailer-tires/infrastructure/ti
 import { isTrailerClass } from "@/modules/vehicles/domain/trailer";
 import { listVehicleDailyReports, listVehicleInspections } from "@/modules/inspections/infrastructure/inspection-repository";
 import { getVehicleDetail } from "@/modules/vehicles/application/vehicle-queries";
-import { HISTORY_LIMIT, parseHistoryTab } from "@/modules/vehicles/domain/history-tab";
+import { loadVehicleLogbook } from "@/modules/logbook/infrastructure/logbook-repository";
+import { HISTORY_LIMIT, parseHistorySearch, parseHistoryTab } from "@/modules/vehicles/domain/history-tab";
 import { normalizePlate } from "@/modules/vehicles/domain/plate";
 import { VehicleDetailView } from "@/modules/vehicles/ui/vehicle-detail-view";
 
@@ -32,10 +33,15 @@ export default async function Page({
   if (!detail) notFound();
   // Inspections arrive from a public form, so no write path of the app expires them: read per request.
   // Tire events of a trailer are read per request too, so an edit shows up at once.
-  const [inspections, dailyReports, tireEvents] = await Promise.all([
-    listVehicleInspections(detail.row.id, HISTORY_LIMIT),
-    listVehicleDailyReports(detail.row.id, HISTORY_LIMIT),
+  // The text search narrows only the open tab (changing tab drops it), over the vehicle's whole history.
+  const historyTab = parseHistoryTab(query.historial);
+  const search = parseHistorySearch(query.buscar);
+  const [inspections, dailyReports, tireEvents, searchedLogbook] = await Promise.all([
+    listVehicleInspections(detail.row.id, HISTORY_LIMIT, historyTab === "preoperacionales" ? search : ""),
+    listVehicleDailyReports(detail.row.id, HISTORY_LIMIT, historyTab === "parte-diario" ? search : ""),
     isTrailerClass(detail.row.className ?? "") ? listTrailerTireEvents(detail.row.id) : Promise.resolve([]),
+    // The file's cached logbook is the unfiltered one; a search reads its own, per request.
+    search && historyTab === "bitacora" ? loadVehicleLogbook(detail.row.id, HISTORY_LIMIT, search) : Promise.resolve(null),
   ]);
   return (
     <VehicleDetailView
@@ -47,7 +53,9 @@ export default async function Page({
       denied={canTransferVehicles(role) ? [] : ["owner", "sell"]}
       inspections={inspections}
       dailyReports={dailyReports}
-      historyTab={parseHistoryTab(query.historial)}
+      historyTab={historyTab}
+      historySearch={search}
+      searchedLogbook={searchedLogbook}
       tireEvents={tireEvents}
       canEditTires={canManageSection(role, "logbook")}
     />

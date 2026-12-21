@@ -1,14 +1,26 @@
 "use client";
 
-import { ArrowUpRight, BookOpen, ClipboardCheck, Sun } from "lucide-react";
+import { ArrowUpRight, BookOpen, ClipboardCheck, Loader2, Search, Sun } from "lucide-react";
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { TabBar } from "@/components/app/tab-bar";
-import { HISTORY_TABS, type HistoryTab } from "../domain/history-tab";
+import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
+import { HISTORY_SEARCH_MAX, HISTORY_TABS, historyQuery, type HistoryTab } from "../domain/history-tab";
 import { Section } from "./file-section";
 
 const ICONS = { preoperacionales: ClipboardCheck, "parte-diario": Sun, bitacora: BookOpen } as const;
 const TABS = HISTORY_TABS.map((t) => ({ ...t, icon: ICONS[t.key] }));
+
+const PLACEHOLDERS: Record<HistoryTab, string> = {
+  preoperacionales: "Buscar en preoperacionales…",
+  "parte-diario": "Buscar en partes diarios…",
+  bitacora: "Buscar en la bitácora…",
+};
+
+/** Typing pauses this long before the search goes to the server. */
+const SEARCH_DELAY_MS = 300;
 
 export interface HistoryLink {
   href: string;
@@ -17,29 +29,67 @@ export interface HistoryLink {
 
 /**
  * "Historial" of the vehicle file: Preoperacionales, Parte diario and Bitácora as read-only lists of the
- * latest records. The tab lives in the `historial` search param so a link opens on it; switching
- * rewrites the URL with `history.replaceState` (no server round trip, as in the fleet tabs).
- * Each panel is rendered by the server and passed in; only the active one is mounted. Beside the
- * tabs, a link opens the active tab's full page on this vehicle (`null` hides it for that tab).
+ * latest records, with a text search above them. The tab lives in the `historial` search param and the
+ * search in `buscar`, so a link opens on them. Each panel is rendered by the server and passed in; only
+ * the active one is mounted, and only the open tab's data is filtered. Beside the tabs, a link opens the
+ * active tab's full page on this vehicle (`null` hides it for that tab).
+ *
+ * Switching tabs rewrites the URL with `history.replaceState` (no server round trip, as in the fleet
+ * tabs) unless a search is on: a search drops with the tab change, and the server re-renders so the
+ * lists come unfiltered. Typing navigates with `router.replace` after a short pause; the input keeps
+ * its own value meanwhile, so the server's answer never rewrites what is being typed.
  */
 export function VehicleHistorySection({
   initialTab,
+  initialSearch,
   panels,
   links,
 }: {
   initialTab: HistoryTab;
+  /** The text the server filtered the open tab by; empty for none. */
+  initialSearch: string;
   panels: Record<HistoryTab, ReactNode>;
   links: Record<HistoryTab, HistoryLink | null>;
 }) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
   const [tab, setTab] = useState<HistoryTab>(initialTab);
+  const [search, setSearch] = useState(initialSearch);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const link = links[tab];
 
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    [],
+  );
+
+  /** Asks the server for the lists of `nextTab` filtered by `term`. */
+  function navigate(nextTab: HistoryTab, term: string) {
+    const { pathname, search: current, hash } = window.location;
+    startTransition(() => router.replace(`${pathname}?${historyQuery(current, { tab: nextTab, search: term })}${hash}`, { scroll: false }));
+  }
+
+  function onSearch(value: string) {
+    setSearch(value);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => navigate(tab, value.trim().replace(/\s+/g, " ")), SEARCH_DELAY_MS);
+  }
+
   function select(next: HistoryTab) {
+    if (next === tab) return;
+    if (timer.current) clearTimeout(timer.current);
+    // A search drops with the tab; the lists the server rendered may be filtered, so it renders them again.
+    const searched = search !== "" || initialSearch !== "";
     setTab(next);
+    setSearch("");
+    if (searched) {
+      navigate(next, "");
+      return;
+    }
     try {
-      const url = new URL(window.location.href);
-      url.searchParams.set("historial", next);
-      window.history.replaceState(null, "", url);
+      window.history.replaceState(null, "", `${window.location.pathname}?${historyQuery(window.location.search, { tab: next, search: "" })}${window.location.hash}`);
     } catch {
       // The URL is a convenience; the tab still switches.
     }
@@ -71,7 +121,32 @@ export function VehicleHistorySection({
           </Link>
         )}
       </div>
-      <div id="vehicle-history-panel" role="tabpanel" aria-labelledby={`vehicle-history-tab-${tab}`} className="pt-2">
+      <div className="relative mt-3" role="search">
+        <label htmlFor="vehicle-history-search" className="sr-only">
+          {PLACEHOLDERS[tab].replace("…", "")}
+        </label>
+        <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          id="vehicle-history-search"
+          type="search"
+          value={search}
+          onChange={(e) => onSearch(e.target.value)}
+          maxLength={HISTORY_SEARCH_MAX}
+          autoComplete="off"
+          placeholder={PLACEHOLDERS[tab]}
+          className="h-11 pr-9 pl-9 md:h-10"
+        />
+        {pending && (
+          <Loader2 aria-hidden className="absolute top-1/2 right-3 size-4 -translate-y-1/2 animate-spin text-muted-foreground motion-reduce:animate-none" />
+        )}
+      </div>
+      <div
+        id="vehicle-history-panel"
+        role="tabpanel"
+        aria-labelledby={`vehicle-history-tab-${tab}`}
+        aria-busy={pending}
+        className={cn("pt-2 transition-opacity duration-150", pending && "opacity-60")}
+      >
         {panels[tab]}
       </div>
     </Section>

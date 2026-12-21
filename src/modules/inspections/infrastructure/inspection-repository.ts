@@ -1,8 +1,9 @@
-import { and, desc, eq, gte, isNull, like, lte, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, isNull, like, lte, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db, schema } from "@/db";
 import type { ClosureInput, ExitDecision, ExitDecisionInput } from "../domain/exit-decision";
 import { escapeLikePattern, INSPECTIONS_PAGE_SIZE, type InspectionFilters } from "../domain/inspection-filters";
+import { checklistItemIdsMatching } from "../domain/inspection-search";
 import { applySelectedDriver, resolveInspectionLinks, type InspectionLinks } from "../domain/inspection-links";
 import { DAILY_REPORT_STARTS_AT, latestPerPlate, type DailyReportRow } from "../domain/daily-report";
 import { HIGH_PRIORITY_ITEM_IDS, highPriorityFailures, type HighPrioritySection } from "../domain/high-priority";
@@ -341,8 +342,31 @@ export async function saveClosure(id: string, input: ClosureInput, userId: strin
   return updated.length > 0;
 }
 
-/** The latest inspections of one vehicle, as tractor or as trailer, newest first. */
-export async function listVehicleInspections(vehicleId: number, limit: number): Promise<VehicleInspectionRow[]> {
+/**
+ * Text search of a vehicle's inspections: the driver's name, a failed (MAL) item whose label or
+ * section matches ("frenos"), or the note typed on any item. ILIKE, so case-insensitive only
+ * (the database has no unaccent).
+ */
+function inspectionSearch(term: string): SQL | undefined {
+  if (!term) return undefined;
+  const pattern = `%${escapeLikePattern(term)}%`;
+  const ids = checklistItemIdsMatching(term);
+  const failedItem = ids.length
+    ? sql`exists (select 1 from jsonb_each(${t.answers}) as a where a.value->>'status' = 'MAL' and a.key in (${sql.join(ids.map((id) => sql`${id}`), sql`, `)}))`
+    : undefined;
+  const note = sql`exists (select 1 from jsonb_each(${t.answers}) as a where a.value->>'note' ilike ${pattern})`;
+  return or(ilike(t.driverName, pattern), failedItem, note);
+}
+
+/** Text search of a vehicle's daily reports: the driver, the reported novelty (pending maintenance), the route and the location. */
+function dailyReportSearch(term: string): SQL | undefined {
+  if (!term) return undefined;
+  const pattern = `%${escapeLikePattern(term)}%`;
+  return or(ilike(t.driverName, pattern), ilike(t.pendingMaintenance, pattern), ilike(t.route, pattern), ilike(t.location, pattern));
+}
+
+/** The latest inspections of one vehicle, as tractor or as trailer, newest first; `search` narrows the whole history. */
+export async function listVehicleInspections(vehicleId: number, limit: number, search = ""): Promise<VehicleInspectionRow[]> {
   const rows = await db
     .select({
       id: t.id,
@@ -356,7 +380,7 @@ export async function listVehicleInspections(vehicleId: number, limit: number): 
       answers: t.answers,
     })
     .from(t)
-    .where(or(eq(t.vehicleId, vehicleId), eq(t.trailerVehicleId, vehicleId)))
+    .where(and(or(eq(t.vehicleId, vehicleId), eq(t.trailerVehicleId, vehicleId)), inspectionSearch(search)))
     .orderBy(desc(t.inspectionDate), desc(t.inspectionTime), desc(t.createdAt))
     .limit(limit);
   return rows.map(({ vehicleId: tractorId, answers, ...row }) => ({
@@ -366,10 +390,11 @@ export async function listVehicleInspections(vehicleId: number, limit: number): 
   }));
 }
 
-/** The latest daily reports of one vehicle (as tractor or as trailer), newest first, at most `limit`. */
+/** The latest daily reports of one vehicle (as tractor or as trailer), newest first, at most `limit`; `search` narrows the whole history. */
 export async function listVehicleDailyReports(
   vehicleId: number,
   limit: number,
+  search = "",
 ): Promise<(DailyReportRow & { createdAt: Date })[]> {
   return db
     .select({
@@ -389,7 +414,11 @@ export async function listVehicleDailyReports(
     .from(t)
     .leftJoin(vehicle, eq(t.vehicleId, vehicle.id))
     .where(
-      and(or(eq(t.vehicleId, vehicleId), eq(t.trailerVehicleId, vehicleId)), gte(t.createdAt, DAILY_REPORT_STARTS_AT)),
+      and(
+        or(eq(t.vehicleId, vehicleId), eq(t.trailerVehicleId, vehicleId)),
+        gte(t.createdAt, DAILY_REPORT_STARTS_AT),
+        dailyReportSearch(search),
+      ),
     )
     .orderBy(desc(t.createdAt))
     .limit(limit);

@@ -2,7 +2,7 @@ import { ArrowLeft, Link2 } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { StatusMark } from "@/components/app/status-mark";
-import { logbookHref, logbookTabsFor } from "@/modules/logbook/domain/logbook";
+import { logbookHref, logbookTabsFor, type VehicleLogbook } from "@/modules/logbook/domain/logbook";
 import { VehicleLogbookPanel } from "@/modules/logbook/ui/vehicle-logbook";
 import { StatusPill } from "@/modules/alerts/ui/status-pill";
 import type { DailyReportRow } from "@/modules/inspections/domain/daily-report";
@@ -262,6 +262,8 @@ export function VehicleDetailView({
   inspections = [],
   dailyReports = [],
   historyTab = "bitacora",
+  historySearch = "",
+  searchedLogbook = null,
   tireEvents = [],
   canEditTires = false,
 }: {
@@ -276,6 +278,10 @@ export function VehicleDetailView({
   canEditTires?: boolean;
   /** Tab of the Historial section the page opens on. */
   historyTab?: HistoryTab;
+  /** Text the open Historial tab was filtered by (the lists above already come filtered); empty for none. */
+  historySearch?: string;
+  /** The vehicle's logbook filtered by `historySearch`; replaces the file's own when the Bitácora tab is searched. */
+  searchedLogbook?: VehicleLogbook | null;
   readOnly?: boolean;
   /** Actions a read-only user may still run (see `FileActions`). */
   allowed?: readonly ActionKey[];
@@ -391,10 +397,16 @@ export function VehicleDetailView({
 
         <VehicleHistorySection
           initialTab={historyTab}
+          initialSearch={historySearch}
           panels={{
-            preoperacionales: <VehicleInspectionsList rows={inspections} />,
-            "parte-diario": <VehicleDailyReports reports={dailyReports} />,
-            bitacora: <VehicleLogbookPanel logbook={detail.logbook} />,
+            preoperacionales: <VehicleInspectionsList rows={inspections} search={historyTab === "preoperacionales" ? historySearch : ""} />,
+            "parte-diario": <VehicleDailyReports reports={dailyReports} search={historyTab === "parte-diario" ? historySearch : ""} />,
+            bitacora: (
+              <VehicleLogbookPanel
+                logbook={searchedLogbook ?? detail.logbook}
+                search={historyTab === "bitacora" && searchedLogbook ? historySearch : ""}
+              />
+            ),
           }}
           links={{
             preoperacionales: { href: `/preoperacionales?vehiculo=${r.id}`, label: "Ver preoperacionales" },

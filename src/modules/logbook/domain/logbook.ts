@@ -12,6 +12,19 @@ export const SERVICE_KIND_LABELS: Record<ServiceKind, string> = {
   CORRECTIVE: "Correctivo",
 };
 
+const withoutAccents = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+/**
+ * The service kind a search term names ("prev", "correctivo"): the start of its Spanish label,
+ * ignoring case and accents, from three letters on. Null when the term is not a kind.
+ */
+export function serviceKindForTerm(term: string): ServiceKind | null {
+  const text = withoutAccents(term.trim());
+  if (text.length < 3) return null;
+  const kinds = Object.keys(SERVICE_KIND_LABELS) as ServiceKind[];
+  return kinds.find((k) => withoutAccents(SERVICE_KIND_LABELS[k]).startsWith(text)) ?? null;
+}
+
 /** Fields every logbook row shares. */
 interface LogRow {
   id: number;

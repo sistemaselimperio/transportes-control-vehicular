@@ -15,9 +15,13 @@ type Report = DailyReportRow & { createdAt: Date };
  * Preoperacionales tab: from `md` a table whose date links to the report with a hit area over
  * the whole row; ruled links on phones.
  */
-export function VehicleDailyReports({ reports }: { reports: readonly Report[] }) {
+export function VehicleDailyReports({ reports, search = "" }: { reports: readonly Report[]; search?: string }) {
   if (reports.length === 0) {
-    return <p className="border-b py-2.5 text-sm text-muted-foreground">Sin partes diarios registrados.</p>;
+    return (
+      <p className="border-b py-2.5 text-sm text-muted-foreground">
+        {search ? `Sin resultados para «${search}».` : "Sin partes diarios registrados."}
+      </p>
+    );
   }
   return (
     <>

@@ -13,9 +13,13 @@ const TD = "px-4 py-3";
  * hit area covers the whole row); ruled links on phones. The link to the full list sits next to
  * the Historial tabs.
  */
-export function VehicleInspectionsList({ rows }: { rows: readonly VehicleInspectionRow[] }) {
+export function VehicleInspectionsList({ rows, search = "" }: { rows: readonly VehicleInspectionRow[]; search?: string }) {
   if (rows.length === 0) {
-    return <p className="border-b py-2.5 text-sm text-muted-foreground">Sin inspecciones preoperacionales enlazadas a este vehículo.</p>;
+    return (
+      <p className="border-b py-2.5 text-sm text-muted-foreground">
+        {search ? `Sin resultados para «${search}».` : "Sin inspecciones preoperacionales enlazadas a este vehículo."}
+      </p>
+    );
   }
   return (
     <>
