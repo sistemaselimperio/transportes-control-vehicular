@@ -211,12 +211,13 @@ export function createPettyCashCommands(ports: PettyCashPorts, storage: PettyCas
     input: ExpenseInput,
     values: ExpenseValues,
     ledgerDate: () => Promise<IsoDate>,
-    current: { needsReview: boolean; linked: boolean },
+    current: { linked: boolean },
   ): Promise<{ write: LogbookWrite | null; duplicate: LogbookDuplicate | null }> {
     if (!input.logbook) return { write: null, duplicate: null };
     const date = await ledgerDate();
     const { vehicleId, value } = values;
-    const blocker = logbookLinkBlocker({ ledgerDate: date, fleetVehicle: vehicleId !== null, value, needsReview: current.needsReview });
+    // Saving the expense is its review, so an expense that still needs review can be sent in the same save.
+    const blocker = logbookLinkBlocker({ fleetVehicle: vehicleId !== null, value });
     if (blocker || vehicleId === null || value === null) throw new PettyCashError(blocker ?? NO_LOGBOOK);
     const status = await ports.findVehicleStatus(vehicleId);
     if (!status) throw new PettyCashError("El vehículo no existe.");
@@ -302,7 +303,7 @@ export function createPettyCashCommands(ports: PettyCashPorts, storage: PettyCas
       const ledger = await ports.findLedger(userId, ledgerId);
       if (!ledger) throw new PettyCashError(NO_LEDGER);
       const values = await toValues(userId, input);
-      const { write, duplicate } = await planLogbook(input, values, async () => ledger.date, { needsReview: false, linked: false });
+      const { write, duplicate } = await planLogbook(input, values, async () => ledger.date, { linked: false });
       if (duplicate) return { duplicate };
       // Bytes first: a row must never point at an object that does not exist.
       const attachment = file ? await store(userId, file) : null;
@@ -331,10 +332,7 @@ export function createPettyCashCommands(ports: PettyCashPorts, storage: PettyCas
         if (!ledger) throw new PettyCashError(NO_LEDGER);
         return ledger.date;
       };
-      const { write, duplicate } = await planLogbook(input, values, ledgerDate, {
-        needsReview: current.needsReview,
-        linked: current.logbookLinked,
-      });
+      const { write, duplicate } = await planLogbook(input, values, ledgerDate, { linked: current.logbookLinked });
       if (duplicate) return { duplicate };
       const attachment = change.upload ? await store(userId, change.upload) : change.remove ? null : undefined;
       // The form always says whether the entry is wanted: no write deletes the linked one.

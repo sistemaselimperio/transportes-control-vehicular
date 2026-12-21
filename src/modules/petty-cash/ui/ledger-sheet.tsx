@@ -327,7 +327,6 @@ export function LedgerSheetView({
         <ExpenseForm
           key={editingExpense?.id ?? "new"}
           ledgerId={balance.id}
-          ledgerDate={balance.date}
           expense={editingExpense}
           suppliers={suppliers}
           vehicles={vehicles}
@@ -358,7 +357,6 @@ export function LedgerSheetView({
           queue={reviewQueue}
           expenses={expenses}
           ledgerId={balance.id}
-          ledgerDate={balance.date}
           suppliers={suppliers}
           vehicles={vehicles}
           owners={owners}

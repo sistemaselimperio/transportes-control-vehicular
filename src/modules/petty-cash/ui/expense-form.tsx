@@ -7,7 +7,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { SERVICE_KIND_LABELS } from "@/modules/logbook/domain/logbook";
-import type { IsoDate } from "@/modules/shared/domain/dates";
 import { optimizeFile } from "@/modules/documents/ui/optimize-file";
 import { formatPesos } from "@/modules/vehicles/ui/vehicle-people-forms";
 import { createExpenseAction, updateExpenseAction } from "../application/petty-cash-actions";
@@ -137,7 +136,6 @@ function PesosField({
 /** Creates an expense of `ledgerId`, or edits `expense` when given. */
 export function ExpenseForm({
   ledgerId,
-  ledgerDate,
   expense,
   suppliers,
   vehicles,
@@ -149,8 +147,6 @@ export function ExpenseForm({
   onCancel,
 }: {
   ledgerId: number;
-  /** The date of the planilla: it decides whether the expense can go to the bitácora, and is the entry's date. */
-  ledgerDate: IsoDate;
   expense?: ExpenseRow;
   suppliers: readonly SupplierRow[];
   vehicles: readonly VehicleOption[];
@@ -215,10 +211,8 @@ export function ExpenseForm({
   // The same rules the server applies; a linked expense can always be unchecked.
   const logbookReason =
     logbookLinkBlocker({
-      ledgerDate,
       fleetVehicle: chosenVehicle !== undefined,
       value: valueDigits === "" ? null : Number(valueDigits),
-      needsReview: expense?.needsReview ?? false,
     }) ?? (chosenVehicle?.sold ? "Este vehículo ya fue vendido y no admite cambios." : null);
 
   function clearError(field: RequiredField) {

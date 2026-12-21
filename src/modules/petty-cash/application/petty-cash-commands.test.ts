@@ -438,12 +438,13 @@ describe("sending an expense to the logbook", () => {
       expect(p.findUnlinkedService).not.toHaveBeenCalled();
     });
 
-    it("refuses a ledger dated before the rollout cutoff", async () => {
+    it("accepts an old ledger: there is no date cutoff", async () => {
       const p = ports(); // its default ledger is dated 2026-10-01
-      const s = storage();
-      await expect(createPettyCashCommands(p, s).addExpense(USER, 1, expenseInput(checked()), pdf())).rejects.toThrow(PettyCashError);
-      expect(p.insertExpense).not.toHaveBeenCalled();
-      expect(s.put).not.toHaveBeenCalled();
+      await createPettyCashCommands(p, storage()).addExpense(USER, 1, expenseInput(checked()), pdf());
+      expect(p.insertExpense).toHaveBeenCalledWith(
+        1,
+        expect.objectContaining({ logbook: { entry: { ...entry, date: "2026-10-01" }, adoptServiceId: null } }),
+      );
     });
 
     it("refuses an expense that is not for a fleet vehicle", async () => {
@@ -528,10 +529,12 @@ describe("sending an expense to the logbook", () => {
       expect(vi.mocked(p.updateExpense).mock.calls[0][1].logbook).toBeNull();
     });
 
-    it("refuses an expense that still needs review", async () => {
+    it("sends an expense that needed review to the logbook in the same save", async () => {
       const p = onLedger({ findExpense: vi.fn(async () => ({ ...noRepair, needsReview: true })) });
-      await expect(createPettyCashCommands(p, storage()).updateExpense(USER, 4, expenseInput(checked()), change)).rejects.toThrow(/Revisa el gasto/);
-      expect(p.updateExpense).not.toHaveBeenCalled();
+      await createPettyCashCommands(p, storage()).updateExpense(USER, 4, expenseInput(checked()), change);
+      const written = vi.mocked(p.updateExpense).mock.calls[0][1];
+      expect(written).toMatchObject({ needsReview: false });
+      expect(written.logbook).toEqual({ entry, adoptServiceId: null });
     });
 
     it("asks about a duplicate before touching anything, uploading nothing", async () => {

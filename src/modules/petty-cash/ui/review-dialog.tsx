@@ -5,7 +5,6 @@ import { CheckCircle2, ChevronDown, SkipForward, X } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import type { IsoDate } from "@/modules/shared/domain/dates";
 import type { ExpenseRow, OwnerOption, SupplierRow, VehicleOption } from "../domain/petty-cash-rows";
 import { AttachmentBody, AttachmentViewer, ExpandButton } from "./attachment-viewer";
 import { ExpenseForm } from "./expense-form";
@@ -37,7 +36,6 @@ export function ReviewDialog({
   queue,
   expenses,
   ledgerId,
-  ledgerDate,
   suppliers,
   vehicles,
   owners,
@@ -46,7 +44,6 @@ export function ReviewDialog({
   queue: readonly number[];
   expenses: readonly ExpenseRow[];
   ledgerId: number;
-  ledgerDate: IsoDate;
   suppliers: readonly SupplierRow[];
   vehicles: readonly VehicleOption[];
   owners: readonly OwnerOption[];
@@ -117,7 +114,6 @@ export function ReviewDialog({
                 <ExpenseForm
                   key={current.id}
                   ledgerId={ledgerId}
-                  ledgerDate={ledgerDate}
                   expense={current}
                   suppliers={suppliers}
                   vehicles={vehicles}
