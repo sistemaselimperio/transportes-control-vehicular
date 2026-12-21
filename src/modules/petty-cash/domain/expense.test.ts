@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { isExpensePending, isResponsibilityType, RESPONSIBILITY_LABELS, sumExpenses } from "./expense";
+import { isExpensePending, isResponsibilityType, joinVehicleLabels, RESPONSIBILITY_LABELS, sumExpenses } from "./expense";
+
+describe("joinVehicleLabels", () => {
+  it("lists the primary plate first, then the extra ones", () => {
+    expect(joinVehicleLabels({ vehicleLabel: "SKI-298", extraVehicles: ["SDL-959", "JSL-828"] })).toBe("SKI-298, SDL-959, JSL-828");
+  });
+
+  it("is just the label without extra plates, and empty without a label", () => {
+    expect(joinVehicleLabels({ vehicleLabel: "PLANTA", extraVehicles: [] })).toBe("PLANTA");
+    expect(joinVehicleLabels({ vehicleLabel: null, extraVehicles: [] })).toBe("");
+  });
+});
 
 describe("isExpensePending", () => {
   const nit = "900123";

@@ -30,11 +30,18 @@ const expenseInput = (over: Partial<ExpenseInput> = {}): ExpenseInput => ({
   company: "FABIAN PAEZ",
   responsibilityType: "none_active",
   vehicle: "ABC 123",
+  extraVehicles: [],
   value: 45_000,
   logbook: null,
   logbookDuplicate: null,
   ...over,
 });
+
+const FLEET = [
+  { id: 7, plate: "ABC-123" },
+  { id: 8, plate: "DEF-456" },
+  { id: 9, plate: "GHI-789" },
+];
 
 function ports(over: Partial<PettyCashPorts> = {}): PettyCashPorts {
   return {
@@ -44,14 +51,14 @@ function ports(over: Partial<PettyCashPorts> = {}): PettyCashPorts {
     updateLedger: vi.fn(async () => true),
     findLedger: vi.fn(async () => ({ id: 1, date: "2026-10-01" })),
     deleteLedger: vi.fn(async () => ["u/a.pdf"] as string[] | null),
-    findVehicleByPlate: vi.fn(async (plate: string) => (plate === "ABC-123" ? { id: 7, plate: "ABC-123" } : null)),
+    findVehicleByPlate: vi.fn(async (plate: string) => FLEET.find((v) => v.plate === plate) ?? null),
     insertExpense: vi.fn(async () => undefined),
     findExpense: vi.fn(async () => ({
       id: 4,
       ledgerId: 1,
       attachmentPath: "u/old.pdf" as string | null,
       needsReview: false,
-      logbookLinked: false,
+      logbookVehicleIds: [] as number[],
     })),
     updateExpense: vi.fn(async () => true),
     deleteExpense: vi.fn(async () => true),
@@ -411,8 +418,9 @@ describe("sending an expense to the logbook", () => {
     provider: "Papelería X",
     price: 45_000,
     km: 1_200,
+    notes: null,
   };
-  const noRepair = { id: 4, ledgerId: 1, attachmentPath: null, needsReview: false, logbookLinked: false };
+  const noRepair = { id: 4, ledgerId: 1, attachmentPath: null, needsReview: false, logbookVehicleIds: [] as number[] };
   const existing: LogbookDuplicate = {
     id: 31,
     date: LEDGER_DATE,
@@ -428,7 +436,7 @@ describe("sending an expense to the logbook", () => {
       const p = onLedger();
       const result = await createPettyCashCommands(p, storage()).addExpense(USER, 1, expenseInput(checked()), null);
       expect(result).toEqual({ duplicate: null });
-      expect(p.insertExpense).toHaveBeenCalledWith(1, expect.objectContaining({ logbook: { entry, adoptServiceId: null } }));
+      expect(p.insertExpense).toHaveBeenCalledWith(1, expect.objectContaining({ logbook: { entries: [entry], adoptServiceId: null } }));
     });
 
     it("sends no entry when the checkbox is off", async () => {
@@ -443,7 +451,7 @@ describe("sending an expense to the logbook", () => {
       await createPettyCashCommands(p, storage()).addExpense(USER, 1, expenseInput(checked()), pdf());
       expect(p.insertExpense).toHaveBeenCalledWith(
         1,
-        expect.objectContaining({ logbook: { entry: { ...entry, date: "2026-10-01" }, adoptServiceId: null } }),
+        expect.objectContaining({ logbook: { entries: [{ ...entry, date: "2026-10-01" }], adoptServiceId: null } }),
       );
     });
 
@@ -476,14 +484,14 @@ describe("sending an expense to the logbook", () => {
       const input = expenseInput({ ...checked(), logbookDuplicate: { action: "link", serviceId: 31 } });
       const result = await createPettyCashCommands(p, storage()).addExpense(USER, 1, input, null);
       expect(result).toEqual({ duplicate: null });
-      expect(p.insertExpense).toHaveBeenCalledWith(1, expect.objectContaining({ logbook: { entry, adoptServiceId: 31 } }));
+      expect(p.insertExpense).toHaveBeenCalledWith(1, expect.objectContaining({ logbook: { entries: [entry], adoptServiceId: 31 } }));
     });
 
     it("creates a new entry anyway when the user chose so", async () => {
       const p = onLedger({ findUnlinkedService: vi.fn(async () => existing) });
       const input = expenseInput({ ...checked(), logbookDuplicate: { action: "create" } });
       await createPettyCashCommands(p, storage()).addExpense(USER, 1, input, null);
-      expect(p.insertExpense).toHaveBeenCalledWith(1, expect.objectContaining({ logbook: { entry, adoptServiceId: null } }));
+      expect(p.insertExpense).toHaveBeenCalledWith(1, expect.objectContaining({ logbook: { entries: [entry], adoptServiceId: null } }));
     });
   });
 
@@ -500,29 +508,29 @@ describe("sending an expense to the logbook", () => {
       const p = onLedger({ findExpense: vi.fn(async () => noRepair) });
       const result = await createPettyCashCommands(p, storage()).updateExpense(USER, 4, expenseInput(checked()), change);
       expect(result).toEqual({ duplicate: null });
-      expect(vi.mocked(p.updateExpense).mock.calls[0][1].logbook).toEqual({ entry, adoptServiceId: null });
+      expect(vi.mocked(p.updateExpense).mock.calls[0][1].logbook).toEqual({ entries: [entry], adoptServiceId: null });
     });
 
     it("updates the linked entry without asking about duplicates", async () => {
       const p = onLedger({
-        findExpense: vi.fn(async () => ({ ...noRepair, logbookLinked: true })),
+        findExpense: vi.fn(async () => ({ ...noRepair, logbookVehicleIds: [7] })),
         findUnlinkedService: vi.fn(async () => existing),
       });
       const result = await createPettyCashCommands(p, storage()).updateExpense(USER, 4, expenseInput(checked({ km: null })), change);
       expect(result).toEqual({ duplicate: null });
       expect(p.findUnlinkedService).not.toHaveBeenCalled();
-      expect(vi.mocked(p.updateExpense).mock.calls[0][1].logbook).toEqual({ entry: { ...entry, km: null }, adoptServiceId: null });
+      expect(vi.mocked(p.updateExpense).mock.calls[0][1].logbook).toEqual({ entries: [{ ...entry, km: null }], adoptServiceId: null });
     });
 
     it("deletes the linked entry when the box is unchecked", async () => {
-      const p = onLedger({ findExpense: vi.fn(async () => ({ ...noRepair, logbookLinked: true })) });
+      const p = onLedger({ findExpense: vi.fn(async () => ({ ...noRepair, logbookVehicleIds: [7] })) });
       await createPettyCashCommands(p, storage()).updateExpense(USER, 4, expenseInput(), change);
       expect(vi.mocked(p.updateExpense).mock.calls[0][1].logbook).toBeNull();
     });
 
     it("lets a linked expense be unchecked even when it can no longer be sent (sold vehicle, no value)", async () => {
       const p = onLedger({
-        findExpense: vi.fn(async () => ({ ...noRepair, logbookLinked: true })),
+        findExpense: vi.fn(async () => ({ ...noRepair, logbookVehicleIds: [7] })),
         findVehicleStatus: vi.fn(async () => "SOLD" as const),
       });
       await createPettyCashCommands(p, storage()).updateExpense(USER, 4, expenseInput(), change);
@@ -534,7 +542,7 @@ describe("sending an expense to the logbook", () => {
       await createPettyCashCommands(p, storage()).updateExpense(USER, 4, expenseInput(checked()), change);
       const written = vi.mocked(p.updateExpense).mock.calls[0][1];
       expect(written).toMatchObject({ needsReview: false });
-      expect(written.logbook).toEqual({ entry, adoptServiceId: null });
+      expect(written.logbook).toEqual({ entries: [entry], adoptServiceId: null });
     });
 
     it("asks about a duplicate before touching anything, uploading nothing", async () => {
@@ -549,6 +557,149 @@ describe("sending an expense to the logbook", () => {
     it("refuses an expense whose ledger is not the user's", async () => {
       const p = onLedger({ findLedger: vi.fn(async () => null) });
       await expect(createPettyCashCommands(p, storage()).updateExpense(USER, 4, expenseInput(checked()), change)).rejects.toThrow(PettyCashError);
+    });
+  });
+});
+
+describe("an expense shared by several vehicles", () => {
+  const shared = { vehicle: "abc 123", extraVehicles: ["def 456", "GHI-789"] };
+  const change = { upload: null, remove: false };
+  const LEDGER_DATE = "2026-12-20";
+  const onLedger = (over: Partial<PettyCashPorts> = {}) =>
+    ports({ findLedger: vi.fn(async () => ({ id: 1, date: LEDGER_DATE })), ...over });
+  const checked = { logbook: { kind: "CORRECTIVE" as const, km: null } };
+  const entryOf = (vehicleId: number, notes: string | null) => ({
+    vehicleId,
+    date: LEDGER_DATE,
+    kind: "CORRECTIVE",
+    description: "Papel",
+    provider: "Papelería X",
+    price: 45_000,
+    km: null,
+    notes,
+  });
+  const existing: LogbookDuplicate = { id: 31, date: LEDGER_DATE, kind: "PREVENTIVE", description: "Revisión", provider: null, price: 45_000, km: null };
+
+  it("keeps the first plate as the primary one and resolves the others against the fleet", async () => {
+    const p = ports();
+    await createPettyCashCommands(p, storage()).addExpense(USER, 1, expenseInput(shared), null);
+    expect(p.insertExpense).toHaveBeenCalledWith(
+      1,
+      expect.objectContaining({
+        vehicleId: 7,
+        vehicleLabel: "ABC-123",
+        value: 45_000,
+        extraVehicles: [
+          { vehicleId: 8, plate: "DEF-456" },
+          { vehicleId: 9, plate: "GHI-789" },
+        ],
+      }),
+    );
+  });
+
+  it("has no extra vehicles by default", async () => {
+    const p = ports();
+    await createPettyCashCommands(p, storage()).addExpense(USER, 1, expenseInput(), null);
+    expect(p.insertExpense).toHaveBeenCalledWith(1, expect.objectContaining({ extraVehicles: [] }));
+  });
+
+  it("refuses an extra plate that is not in the fleet, saving nothing", async () => {
+    const p = ports();
+    await expect(
+      createPettyCashCommands(p, storage()).addExpense(USER, 1, expenseInput({ extraVehicles: ["zzz 999"] }), null),
+    ).rejects.toThrow("ZZZ 999 no es un vehículo de la flota.");
+    expect(p.insertExpense).not.toHaveBeenCalled();
+  });
+
+  it("refuses a plate repeated, even when it is the primary one", async () => {
+    const cmds = createPettyCashCommands(ports(), storage());
+    await expect(cmds.addExpense(USER, 1, expenseInput({ extraVehicles: ["DEF-456", "def 456"] }), null)).rejects.toThrow(/repetida/);
+    await expect(cmds.addExpense(USER, 1, expenseInput({ extraVehicles: ["abc-123"] }), null)).rejects.toThrow(/repetida/);
+  });
+
+  it("does not combine another destination with plates", async () => {
+    const p = ports();
+    await expect(
+      createPettyCashCommands(p, storage()).addExpense(USER, 1, expenseInput({ vehicle: "planta miramar", extraVehicles: ["DEF-456"] }), null),
+    ).rejects.toThrow(/solo se combinan con placas de la flota/);
+    expect(p.insertExpense).not.toHaveBeenCalled();
+  });
+
+  describe("in the logbook", () => {
+    it("creates one entry per plate, each with the full value and the other plates in its note", async () => {
+      const p = onLedger();
+      await createPettyCashCommands(p, storage()).addExpense(USER, 1, expenseInput({ ...shared, ...checked }), null);
+      expect(p.insertExpense).toHaveBeenCalledWith(
+        1,
+        expect.objectContaining({
+          logbook: {
+            entries: [
+              entryOf(7, "Compartido con DEF-456, GHI-789"),
+              entryOf(8, "Compartido con ABC-123, GHI-789"),
+              entryOf(9, "Compartido con ABC-123, DEF-456"),
+            ],
+            adoptServiceId: null,
+          },
+        }),
+      );
+    });
+
+    it("refuses when any of the vehicles was sold", async () => {
+      const p = onLedger({ findVehicleStatus: vi.fn(async (id: number) => (id === 9 ? ("SOLD" as const) : ("ACTIVE" as const))) });
+      await expect(
+        createPettyCashCommands(p, storage()).addExpense(USER, 1, expenseInput({ ...shared, ...checked }), null),
+      ).rejects.toThrow(RuleError);
+      expect(p.insertExpense).not.toHaveBeenCalled();
+    });
+
+    it("asks about a possible duplicate of any of the plates, saving nothing", async () => {
+      const findUnlinkedService = vi.fn(async ({ vehicleId }: { vehicleId: number }) => (vehicleId === 8 ? existing : null));
+      const p = onLedger({ findUnlinkedService });
+      const result = await createPettyCashCommands(p, storage()).addExpense(USER, 1, expenseInput({ ...shared, ...checked }), null);
+      expect(result).toEqual({ duplicate: { ...existing, plate: "DEF-456" } });
+      expect(findUnlinkedService).toHaveBeenCalledWith({ vehicleId: 7, date: LEDGER_DATE, price: 45_000 });
+      expect(findUnlinkedService).toHaveBeenCalledWith({ vehicleId: 8, date: LEDGER_DATE, price: 45_000 });
+      expect(p.insertExpense).not.toHaveBeenCalled();
+    });
+
+    it("passes the chosen entry to adopt along with every entry to write", async () => {
+      const p = onLedger({ findUnlinkedService: vi.fn(async ({ vehicleId }: { vehicleId: number }) => (vehicleId === 8 ? existing : null)) });
+      const input = expenseInput({ ...shared, ...checked, logbookDuplicate: { action: "link", serviceId: 31 } });
+      await createPettyCashCommands(p, storage()).addExpense(USER, 1, input, null);
+      const written = vi.mocked(p.insertExpense).mock.calls[0][1].logbook;
+      expect(written?.adoptServiceId).toBe(31);
+      expect(written?.entries.map((e) => e.vehicleId)).toEqual([7, 8, 9]);
+    });
+
+    it("adds the entry of a new plate to a linked expense, asking about duplicates only for the new plate", async () => {
+      const findUnlinkedService = vi.fn(async () => null as LogbookDuplicate | null);
+      const p = onLedger({
+        findExpense: vi.fn(async () => ({ id: 4, ledgerId: 1, attachmentPath: null, needsReview: false, logbookVehicleIds: [7] })),
+        findUnlinkedService,
+      });
+      await createPettyCashCommands(p, storage()).updateExpense(USER, 4, expenseInput({ vehicle: "abc 123", extraVehicles: ["def 456"], ...checked }), change);
+      expect(findUnlinkedService).toHaveBeenCalledTimes(1);
+      expect(findUnlinkedService).toHaveBeenCalledWith({ vehicleId: 8, date: LEDGER_DATE, price: 45_000 });
+      expect(vi.mocked(p.updateExpense).mock.calls[0][1].logbook?.entries.map((e) => e.vehicleId)).toEqual([7, 8]);
+    });
+
+    it("writes only the remaining plates when one is removed, so the others keep their entries", async () => {
+      const p = onLedger({
+        findExpense: vi.fn(async () => ({ id: 4, ledgerId: 1, attachmentPath: null, needsReview: false, logbookVehicleIds: [7, 8, 9] })),
+      });
+      await createPettyCashCommands(p, storage()).updateExpense(USER, 4, expenseInput({ vehicle: "abc 123", extraVehicles: ["ghi 789"], ...checked }), change);
+      expect(vi.mocked(p.updateExpense).mock.calls[0][1].logbook).toEqual({
+        entries: [entryOf(7, "Compartido con GHI-789"), entryOf(9, "Compartido con ABC-123")],
+        adoptServiceId: null,
+      });
+    });
+
+    it("deletes every entry when the box is unchecked", async () => {
+      const p = onLedger({
+        findExpense: vi.fn(async () => ({ id: 4, ledgerId: 1, attachmentPath: null, needsReview: false, logbookVehicleIds: [7, 8] })),
+      });
+      await createPettyCashCommands(p, storage()).updateExpense(USER, 4, expenseInput(shared), change);
+      expect(vi.mocked(p.updateExpense).mock.calls[0][1].logbook).toBeNull();
     });
   });
 });

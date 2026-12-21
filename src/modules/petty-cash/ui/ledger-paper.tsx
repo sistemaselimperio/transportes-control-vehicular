@@ -1,6 +1,6 @@
 import { formatPrice } from "@/modules/sales/domain/sale-row";
 import { formatDisplayDate } from "@/modules/shared/domain/dates";
-import { isExpensePending, RESPONSIBILITY_LABELS } from "../domain/expense";
+import { isExpensePending, joinVehicleLabels, RESPONSIBILITY_LABELS } from "../domain/expense";
 import { formatSheetDate } from "../domain/ledger-date";
 import { formatNit } from "../domain/nit";
 import type { ExpenseRow, LedgerSheet } from "../domain/petty-cash-rows";
@@ -75,7 +75,7 @@ function ExpenseLine({ row, striped }: { row: ExpenseRow; striped: boolean }) {
           </span>
         )}
       </td>
-      <td className={`${CELL} text-center font-semibold`}>{row.vehicleLabel}</td>
+      <td className={`${CELL} text-center font-semibold`}>{joinVehicleLabels(row)}</td>
       <td className={`${CELL} num whitespace-nowrap text-right font-medium`}>{row.value === null ? "—" : formatPrice(row.value)}</td>
     </tr>
   );

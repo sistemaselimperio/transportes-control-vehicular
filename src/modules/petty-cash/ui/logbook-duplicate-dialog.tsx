@@ -35,7 +35,7 @@ export function LogbookDuplicateDialog({
             <div className="min-w-0 space-y-1">
               <Dialog.Title className="text-base leading-snug font-semibold tracking-tight">Ya hay un registro parecido</Dialog.Title>
               <Dialog.Description className="text-sm text-muted-foreground">
-                La bitácora ya tiene un mantenimiento de este vehículo, de la misma fecha y el mismo valor. ¿Es el mismo?
+                La bitácora ya tiene un mantenimiento de {existing?.plate ? `el vehículo ${existing.plate}` : "este vehículo"}, de la misma fecha y el mismo valor. ¿Es el mismo?
               </Dialog.Description>
             </div>
           </div>

@@ -2,7 +2,7 @@ import { AlertTriangle, Copy } from "lucide-react";
 import { PlateText } from "@/components/app/plate-text";
 import { cn } from "@/lib/utils";
 import { splitPlate } from "@/modules/vehicles/domain/plate";
-import { RESPONSIBILITY_LABELS, type ResponsibilityType } from "../domain/expense";
+import { RESPONSIBILITY_LABELS, vehicleLabels, type ResponsibilityType } from "../domain/expense";
 
 const BADGE = "inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] leading-none font-semibold";
 
@@ -31,6 +31,17 @@ export function ResponsibilityBadge({ type }: { type: ResponsibilityType }) {
     <span className={cn(BADGE, "font-medium", type === "electronic_invoicer" ? "bg-warn text-warn-foreground" : "bg-muted text-foreground")}>
       {RESPONSIBILITY_LABELS[type]}
     </span>
+  );
+}
+
+/** Every vehicle of an expense (the primary one first), each as a chip. */
+export function VehicleChips({ expense }: { expense: { vehicleLabel: string | null; extraVehicles: readonly string[] } }) {
+  return (
+    <>
+      {vehicleLabels(expense).map((label) => (
+        <VehicleChip key={label} label={label} />
+      ))}
+    </>
   );
 }
 

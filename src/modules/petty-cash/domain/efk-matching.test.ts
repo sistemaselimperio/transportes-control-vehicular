@@ -81,6 +81,12 @@ describe("expenseFitsEfk", () => {
   it("fits any vehicle of the supplier when the EFK has no plates", () => {
     expect(expenseFitsEfk({ nit: "74439231", plates: [] }, { nit: "74439231", vehicleLabel: "PLANTA" })).toBe(true);
   });
+
+  it("fits when any extra plate of the expense is one of the EFK plates", () => {
+    const shared = { nit: "74439231", vehicleLabel: "AAA-111", extraVehicles: ["SDL-959"] };
+    expect(expenseFitsEfk(efk, shared)).toBe(true);
+    expect(expenseFitsEfk(efk, { ...shared, extraVehicles: ["BBB-222"] })).toBe(false);
+  });
 });
 
 const header = (over: Partial<EfkHeader> = {}): EfkHeader => ({
@@ -122,6 +128,17 @@ describe("matchEfk", () => {
   it("links the only expense of a single plate with the exact value", () => {
     const e = expense({ value: 48_000, vehicleLabel: "SKI-298" });
     expect(matchEfk(header({ plates: ["SKI-298"] }), [e])).toEqual({ kind: "linked", expenseIds: [e.id] });
+  });
+
+  it("links the one expense that lists every plate of the EFK (EFK 3659, 73.000)", () => {
+    const detail = "SKI-298 BARADA,CALIBRADA LLANTA SDL-959, NEUMATICO JSL-828";
+    const e = expense({ value: 73_000, vehicleLabel: "SKI-298", extraVehicles: ["SDL-959", "JSL-828"] });
+    expect(matchEfk(header({ value: 73_000, plates: extractPlates(detail) }), [e])).toEqual({ kind: "linked", expenseIds: [e.id] });
+  });
+
+  it("matches an expense through an extra plate even when its primary plate is not in the EFK", () => {
+    const e = expense({ value: 48_000, vehicleLabel: "AAA-111", extraVehicles: ["SDL-959"] });
+    expect(matchEfk(header(), [e])).toEqual({ kind: "linked", expenseIds: [e.id] });
   });
 
   it("links the three expenses, one per plate, that add up to the EFK value (EFK 3659)", () => {

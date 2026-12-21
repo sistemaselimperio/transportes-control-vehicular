@@ -20,6 +20,14 @@ export function logbookLinkBlocker(c: LogbookLinkCandidate): string | null {
   return null;
 }
 
+/** Start of the note that marks a logbook entry as one of several of the same expense. */
+export const SHARED_NOTE_PREFIX = "Compartido con ";
+
+/** The note of the entry of a vehicle: the other plates the expense was shared with, or null when it was not. */
+export function sharedNote(otherPlates: readonly string[]): string | null {
+  return otherPlates.length === 0 ? null : `${SHARED_NOTE_PREFIX}${otherPlates.join(", ")}`;
+}
+
 /** What to do with an unlinked logbook entry that looks like the expense: link it, or create a new one anyway. */
 export type LogbookDuplicateAnswer = { action: "create" } | { action: "link"; serviceId: number };
 

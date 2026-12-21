@@ -1,7 +1,7 @@
 /** Zod schemas that parse the raw form values (strings) of the petty-cash forms. */
 import { z } from "zod";
 import { dateField, intField, textField } from "@/modules/vehicles/application/vehicle-action-schemas";
-import { RESPONSIBILITY_TYPES } from "../domain/expense";
+import { MAX_EXPENSE_PLATES, RESPONSIBILITY_TYPES } from "../domain/expense";
 import { normalizeNit } from "../domain/nit";
 import { parseLogbookDuplicate, SERVICE_KINDS, type ServiceKind } from "../domain/logbook-link";
 
@@ -45,6 +45,17 @@ const expenseBody = z.object({
     .pipe(z.enum(RESPONSIBILITY_TYPES, "Tipo de responsabilidad no válido.").nullable()),
   /** A fleet plate / internal code, or free text such as "PLANTA F. MIRAMAR". */
   vehicle: requiredText("Elige el vehículo o escribe el destino del gasto.", 80),
+  /** The other fleet plates the expense is shared with, comma-separated (the first plate is `vehicle`). */
+  extraVehicles: z
+    .string()
+    .default("")
+    .transform((v) =>
+      v
+        .split(",")
+        .map((plate) => plate.trim())
+        .filter((plate) => plate !== ""),
+    )
+    .refine((plates) => plates.length < MAX_EXPENSE_PLATES, `Un gasto admite hasta ${MAX_EXPENSE_PLATES} vehículos.`),
   value: intField("El valor").refine((v): v is number => v !== null && v > 0, "Ingresa un valor mayor a cero."),
   /** The "A bitácora" checkbox: present ("on") only when checked. */
   toLogbook: z

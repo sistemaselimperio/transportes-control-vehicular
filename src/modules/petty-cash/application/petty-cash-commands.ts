@@ -12,7 +12,7 @@ import { assertEditable } from "@/modules/vehicles/domain/vehicle-rules";
 import type { ResponsibilityType } from "../domain/expense";
 import { isPossibleDuplicate } from "../domain/invoice";
 import { wouldBeFirst } from "../domain/ledger-balances";
-import { logbookLinkBlocker, type ServiceKind } from "../domain/logbook-link";
+import { logbookLinkBlocker, sharedNote, type ServiceKind } from "../domain/logbook-link";
 import type { ExpenseInput, LedgerInput } from "./petty-cash-schemas";
 import { resolveOwner, resolveVehicle } from "./expense-resolvers";
 
@@ -44,6 +44,12 @@ export interface StoredAttachment {
   mimeType: string;
 }
 
+/** A fleet vehicle an expense is shared with, besides its primary one. */
+export interface ExtraVehicle {
+  vehicleId: number;
+  plate: string;
+}
+
 export interface ExpenseValues {
   detail: string;
   invoiceNumber: string | null;
@@ -57,6 +63,11 @@ export interface ExpenseValues {
   responsibilityType: ResponsibilityType | null;
   vehicleId: number | null;
   vehicleLabel: string | null;
+  /**
+   * The other fleet vehicles the expense is for, in order (the value is not split). Absent: none on insert,
+   * left alone on update (the AI import never sets them).
+   */
+  extraVehicles?: ExtraVehicle[];
   value: number | null;
   needsReview: boolean;
   possibleDuplicate: boolean;
@@ -68,7 +79,7 @@ export interface SupplierEntry {
   responsibilityType: ResponsibilityType | null;
 }
 
-/** The maintenance entry ("bitácora") an expense stands for. The expense is the source of truth. */
+/** A maintenance entry ("bitácora") an expense stands for. The expense is the source of truth. */
 export interface LogbookEntryValues {
   vehicleId: number;
   date: IsoDate;
@@ -77,11 +88,16 @@ export interface LogbookEntryValues {
   provider: string | null;
   price: number;
   km: number | null;
+  /** "Compartido con …" when the expense is for several vehicles; null otherwise. */
+  notes: string | null;
 }
 
-/** `adoptServiceId`: an existing unlinked entry to take over instead of creating a new one. */
+/**
+ * One entry per vehicle of the expense, each with the full value. `adoptServiceId`: an existing unlinked
+ * entry to take over (for the vehicle it belongs to) instead of creating a new one.
+ */
 export interface LogbookWrite {
-  entry: LogbookEntryValues;
+  entries: LogbookEntryValues[];
   adoptServiceId: number | null;
 }
 
@@ -94,6 +110,8 @@ export interface LogbookDuplicate {
   provider: string | null;
   price: number | null;
   km: number | null;
+  /** The plate it belongs to; only set when the expense is shared, so the user knows which one is asked about. */
+  plate?: string;
 }
 
 /** `duplicate` is set when nothing was saved because the user must first decide about an existing entry. */
@@ -128,16 +146,17 @@ export interface PettyCashPorts {
     ledgerId: number;
     attachmentPath: string | null;
     needsReview: boolean;
-    /** The expense already has its entry in the logbook. */
-    logbookLinked: boolean;
+    /** The vehicles whose entry of this expense already exists in the logbook. */
+    logbookVehicleIds: number[];
   } | null>;
   /**
    * `attachment`: undefined keeps the current one, null removes it. `logbook`: undefined leaves the
-   * linked entry alone, null deletes it, a value creates or updates it, all in the same transaction.
+   * linked entries alone, null deletes them, a value creates, updates and removes entries so they match
+   * its vehicles, all in the same transaction.
    * False when the expense is gone.
    */
   updateExpense(id: number, values: ExpenseValues & { attachment?: StoredAttachment | null; logbook?: LogbookWrite | null }): Promise<boolean>;
-  /** The linked logbook entry goes with it (cascade). */
+  /** The linked logbook entries go with it (cascade). */
   deleteExpense(id: number): Promise<boolean>;
   findVehicleStatus(id: number): Promise<VehicleStatus | null>;
   /** The oldest logbook entry of the vehicle with this date and price that no expense is linked to. */
@@ -169,6 +188,26 @@ export function createPettyCashCommands(ports: PettyCashPorts, storage: PettyCas
     return owner;
   }
 
+  /**
+   * The first plate is the primary vehicle; the others must be different fleet vehicles. Another
+   * destination (free text) is exclusive: it never comes with extra plates.
+   */
+  async function vehiclesOf(input: ExpenseInput) {
+    const primary = await resolveVehicle(ports, input.vehicle);
+    if (input.extraVehicles.length === 0) return { ...primary, extraVehicles: [] as ExtraVehicle[] };
+    if (primary.vehicleId === null) throw new PettyCashError("Las placas adicionales solo se combinan con placas de la flota.");
+    const taken = new Set([primary.vehicleId]);
+    const extraVehicles: ExtraVehicle[] = [];
+    for (const text of input.extraVehicles) {
+      const found = await resolveVehicle(ports, text);
+      if (found.vehicleId === null) throw new PettyCashError(`${found.vehicleLabel} no es un vehículo de la flota.`);
+      if (taken.has(found.vehicleId)) throw new PettyCashError(`La placa ${found.vehicleLabel} está repetida.`);
+      taken.add(found.vehicleId);
+      extraVehicles.push({ vehicleId: found.vehicleId, plate: found.vehicleLabel });
+    }
+    return { ...primary, extraVehicles };
+  }
+
   /** Manual entry is always complete and reviewed; a duplicate is flagged, never refused. */
   async function toValues(userId: string, input: ExpenseInput, excludeExpenseId?: number): Promise<ExpenseValues> {
     const sameNit = await ports.listInvoiceNumbers(userId, input.nit, excludeExpenseId);
@@ -183,7 +222,7 @@ export function createPettyCashCommands(ports: PettyCashPorts, storage: PettyCas
       needsReview: false,
       possibleDuplicate: isPossibleDuplicate(input.nit, input.invoiceNumber, sameNit),
       ...(await ownerOf(input.company)),
-      ...(await resolveVehicle(ports, input.vehicle)),
+      ...(await vehiclesOf(input)),
     };
   }
 
@@ -203,15 +242,17 @@ export function createPettyCashCommands(ports: PettyCashPorts, storage: PettyCas
       : storage.remove(paths).catch((err) => console.error("petty cash attachment removal failed", err));
 
   /**
-   * What to do with the expense's logbook entry: nothing (`write: null`, which deletes an existing
-   * link on update), a write, or a question for the user about an entry that may be the same one.
-   * Everything is checked before any file is stored or row written.
+   * What to do with the expense's logbook entries: nothing (`write: null`, which deletes the existing
+   * ones on update), a write, or a question for the user about an entry that may be the same one. One
+   * entry per vehicle, each with the full value. The duplicate question is only asked about vehicles that
+   * have no entry yet, and for the first one found. Everything is checked before any file is stored or
+   * row written.
    */
   async function planLogbook(
     input: ExpenseInput,
     values: ExpenseValues,
     ledgerDate: () => Promise<IsoDate>,
-    current: { linked: boolean },
+    current: { vehicleIds: readonly number[] },
   ): Promise<{ write: LogbookWrite | null; duplicate: LogbookDuplicate | null }> {
     if (!input.logbook) return { write: null, duplicate: null };
     const date = await ledgerDate();
@@ -219,27 +260,37 @@ export function createPettyCashCommands(ports: PettyCashPorts, storage: PettyCas
     // Saving the expense is its review, so an expense that still needs review can be sent in the same save.
     const blocker = logbookLinkBlocker({ fleetVehicle: vehicleId !== null, value });
     if (blocker || vehicleId === null || value === null) throw new PettyCashError(blocker ?? NO_LOGBOOK);
-    const status = await ports.findVehicleStatus(vehicleId);
-    if (!status) throw new PettyCashError("El vehículo no existe.");
-    assertEditable(status);
+    const vehicles = [
+      { vehicleId, plate: values.vehicleLabel ?? "" },
+      ...(values.extraVehicles ?? []),
+    ];
+    for (const v of vehicles) {
+      const status = await ports.findVehicleStatus(v.vehicleId);
+      if (!status) throw new PettyCashError("El vehículo no existe.");
+      assertEditable(status);
+    }
 
-    const entry: LogbookEntryValues = {
-      vehicleId,
+    const entries: LogbookEntryValues[] = vehicles.map((v) => ({
+      vehicleId: v.vehicleId,
       date,
-      kind: input.logbook.kind,
+      kind: input.logbook!.kind,
       description: values.detail,
       provider: values.supplierName,
       price: value,
-      km: input.logbook.km,
-    };
-    if (current.linked) return { write: { entry, adoptServiceId: null }, duplicate: null };
+      km: input.logbook!.km,
+      notes: sharedNote(vehicles.filter((o) => o.vehicleId !== v.vehicleId).map((o) => o.plate)),
+    }));
+    const without = vehicles.filter((v) => !current.vehicleIds.includes(v.vehicleId));
+    if (without.length === 0) return { write: { entries, adoptServiceId: null }, duplicate: null };
     const answer = input.logbookDuplicate;
-    if (answer?.action === "link") return { write: { entry, adoptServiceId: answer.serviceId }, duplicate: null };
+    if (answer?.action === "link") return { write: { entries, adoptServiceId: answer.serviceId }, duplicate: null };
     if (answer === null) {
-      const duplicate = await ports.findUnlinkedService({ vehicleId, date, price: value });
-      if (duplicate) return { write: null, duplicate };
+      for (const v of without) {
+        const duplicate = await ports.findUnlinkedService({ vehicleId: v.vehicleId, date, price: value });
+        if (duplicate) return { write: null, duplicate: vehicles.length > 1 ? { ...duplicate, plate: v.plate } : duplicate };
+      }
     }
-    return { write: { entry, adoptServiceId: null }, duplicate: null };
+    return { write: { entries, adoptServiceId: null }, duplicate: null };
   }
 
   async function rememberSupplier(input: ExpenseInput) {
@@ -303,7 +354,7 @@ export function createPettyCashCommands(ports: PettyCashPorts, storage: PettyCas
       const ledger = await ports.findLedger(userId, ledgerId);
       if (!ledger) throw new PettyCashError(NO_LEDGER);
       const values = await toValues(userId, input);
-      const { write, duplicate } = await planLogbook(input, values, async () => ledger.date, { linked: false });
+      const { write, duplicate } = await planLogbook(input, values, async () => ledger.date, { vehicleIds: [] });
       if (duplicate) return { duplicate };
       // Bytes first: a row must never point at an object that does not exist.
       const attachment = file ? await store(userId, file) : null;
@@ -332,7 +383,7 @@ export function createPettyCashCommands(ports: PettyCashPorts, storage: PettyCas
         if (!ledger) throw new PettyCashError(NO_LEDGER);
         return ledger.date;
       };
-      const { write, duplicate } = await planLogbook(input, values, ledgerDate, { linked: current.logbookLinked });
+      const { write, duplicate } = await planLogbook(input, values, ledgerDate, { vehicleIds: current.logbookVehicleIds });
       if (duplicate) return { duplicate };
       const attachment = change.upload ? await store(userId, change.upload) : change.remove ? null : undefined;
       // The form always says whether the entry is wanted: no write deletes the linked one.

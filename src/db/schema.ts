@@ -316,8 +316,8 @@ export const vehicleServices = transportes.table(
   },
   (t) => [
     index("vehicle_services_vehicle_date_idx").on(t.vehicleId, t.date),
-    // One entry per expense (nulls do not collide).
-    uniqueIndex("vehicle_services_petty_cash_expense_uq").on(t.pettyCashExpenseId),
+    // One entry per vehicle of an expense: an expense shared by several vehicles has one entry each (nulls do not collide).
+    uniqueIndex("vehicle_services_petty_cash_expense_uq").on(t.pettyCashExpenseId, t.vehicleId),
   ],
 );
 
@@ -954,6 +954,29 @@ export const pettyCashExpenses = transportes.table(
   (t) => [
     index("petty_cash_expenses_ledger_idx").on(t.ledgerId),
     check("petty_cash_expenses_value_positive", sql`${t.value} > 0`),
+  ],
+);
+
+/**
+ * The other fleet vehicles a petty-cash expense is for, besides its primary one (`vehicleId`/`vehicleLabel`
+ * on the expense). The value is not split: the full value belongs to the expense. `position` keeps the order
+ * the plates were chosen in. `vehicleId` is a soft link like the expense's own (it goes null if the vehicle
+ * is deleted); `vehicleLabel` keeps the plate. Deleting the expense removes its rows.
+ */
+export const pettyCashExpenseVehicles = transportes.table(
+  "petty_cash_expense_vehicles",
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    expenseId: integer("expense_id")
+      .notNull()
+      .references(() => pettyCashExpenses.id, { onDelete: "cascade" }),
+    vehicleId: integer("vehicle_id").references(() => vehicles.id, { onDelete: "set null" }),
+    vehicleLabel: text("vehicle_label").notNull(),
+    position: integer().notNull(),
+  },
+  (t) => [
+    // Also serves the lookup by expense; a vehicle appears once per expense (nulls do not collide).
+    uniqueIndex("petty_cash_expense_vehicles_expense_vehicle_uq").on(t.expenseId, t.vehicleId),
   ],
 );
 

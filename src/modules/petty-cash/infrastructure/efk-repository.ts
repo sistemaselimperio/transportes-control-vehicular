@@ -4,6 +4,7 @@ import { todayInBogota } from "@/modules/shared/domain/dates";
 import type { EfkPorts, EfkRecord } from "../application/efk-sync";
 import type { EfkReconciliationPorts } from "../application/efk-reconciliation";
 import type { ExpenseWithoutEfkRow, PendingEfkRow } from "../domain/petty-cash-rows";
+import { loadExtraVehicleLabels } from "./petty-cash-repository";
 
 const { syscafeEfk: efks, pettyCashExpenses: expenses, pettyCashLedgers: ledgers } = schema;
 
@@ -100,7 +101,7 @@ export const efkRepository: EfkPorts & EfkReconciliationPorts = {
   },
 
   async listCandidates(nit, window) {
-    return db
+    const rows = await db
       .select({
         id: expenses.id,
         nit: expenses.nit,
@@ -119,6 +120,9 @@ export const efkRepository: EfkPorts & EfkReconciliationPorts = {
           lte(expenses.createdAt, window.to),
         ),
       );
+    // An expense shared by several vehicles matches through any of its plates.
+    const extras = await loadExtraVehicleLabels(rows.map((r) => r.id));
+    return rows.map((r) => ({ ...r, extraVehicles: extras.get(r.id) ?? [] }));
   },
 
   async linkExpenses(number, expenseIds) {
@@ -228,5 +232,6 @@ export async function loadExpensesWithoutEfk(userId: string): Promise<ExpenseWit
     .where(and(eq(ledgers.userId, userId), noEfk, gte(expenses.createdAt, since), sql`${expenses.value} is not null`))
     .orderBy(desc(expenses.createdAt), desc(expenses.id))
     .limit(300);
-  return rows.map(({ createdAt, ...r }) => ({ ...r, registeredOn: todayInBogota(createdAt) }));
+  const extras = await loadExtraVehicleLabels(rows.map((r) => r.id));
+  return rows.map(({ createdAt, ...r }) => ({ ...r, extraVehicles: extras.get(r.id) ?? [], registeredOn: todayInBogota(createdAt) }));
 }

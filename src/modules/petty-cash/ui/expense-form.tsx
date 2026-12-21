@@ -17,6 +17,7 @@ import { formatNit, normalizeNit } from "../domain/nit";
 import type { ExpenseRow, OwnerOption, SupplierRow, VehicleOption } from "../domain/petty-cash-rows";
 import { AttachmentViewer } from "./attachment-viewer";
 import { LogbookDuplicateDialog } from "./logbook-duplicate-dialog";
+import { VehiclePicker } from "./vehicle-picker";
 
 const FIELD = "h-11 md:h-10";
 
@@ -37,8 +38,6 @@ const FIELD_IDS: Record<RequiredField, string> = {
   vehicle: "expense-vehicle",
   logbookKind: "expense-logbook-kind",
 };
-/** Dropdown value for a destination that is not a fleet vehicle (a plant, a yard...); typed by hand. */
-const OTHER_DESTINATION = "__other__";
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();
@@ -165,18 +164,12 @@ export function ExpenseForm({
   const [responsibility, setResponsibility] = useState<ResponsibilityType | "">(expense?.responsibilityType ?? "");
   const [fromCatalog, setFromCatalog] = useState(false);
   const [viewing, setViewing] = useState(false);
-  // The fleet, grouped by class for the dropdown; a label that is not a fleet plate is an "other" destination.
-  const vehicleGroups = useMemo(() => {
-    const groups = new Map<string, string[]>();
-    for (const v of vehicles) groups.set(v.className, [...(groups.get(v.className) ?? []), v.plate]);
-    return [...groups.entries()];
-  }, [vehicles]);
+  // The fleet plates of the expense (the first is the primary); a label that is not a fleet plate is an "other" destination.
   const savedVehicle = expense?.vehicleLabel ?? "";
   const savedIsFleet = vehicles.some((v) => v.plate === savedVehicle);
   const otherDestination = savedVehicle && !savedIsFleet ? savedVehicle : "";
-  const [vehicleChoice, setVehicleChoice] = useState(
-    savedIsFleet ? savedVehicle : otherDestination ? OTHER_DESTINATION : "",
-  );
+  const [plates, setPlates] = useState<string[]>(savedIsFleet ? [savedVehicle, ...(expense?.extraVehicles ?? [])] : []);
+  const [otherMode, setOtherMode] = useState(otherDestination !== "");
   // Older expenses may carry a company typed by hand or read by the AI: only an existing one is preselected.
   const knownCompany = owners.find((o) => o.name === expense?.company)?.name ?? null;
   const unknownCompany = expense?.company && !knownCompany ? expense.company : null;
@@ -207,13 +200,13 @@ export function ExpenseForm({
     setFromCatalog(filled);
   }
 
-  const chosenVehicle = vehicles.find((v) => v.plate === vehicleChoice);
+  const soldPlate = plates.find((plate) => vehicles.find((v) => v.plate === plate)?.sold);
   // The same rules the server applies; a linked expense can always be unchecked.
   const logbookReason =
     logbookLinkBlocker({
-      fleetVehicle: chosenVehicle !== undefined,
+      fleetVehicle: !otherMode && plates.length > 0,
       value: valueDigits === "" ? null : Number(valueDigits),
-    }) ?? (chosenVehicle?.sold ? "Este vehículo ya fue vendido y no admite cambios." : null);
+    }) ?? (soldPlate ? `El vehículo ${soldPlate} ya fue vendido y no admite cambios.` : null);
 
   function clearError(field: RequiredField) {
     setErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev));
@@ -397,51 +390,29 @@ export function ExpenseForm({
 
         <Group title="Vehículo">
           <FormField
-            label="Placa o destino"
+            label="Placas o destino"
             id="expense-vehicle"
             required
             error={errors.vehicle}
-            hint="Elige la placa de la lista. Si el gasto no es de un vehículo, elige «Otro destino»."
+            hint={
+              otherMode
+                ? "Escribe a dónde fue el gasto."
+                : "Elige la placa de la lista; si la factura es de varios vehículos, agrega las demás. El valor no se divide. Si el gasto no es de un vehículo, elige «Otro destino»."
+            }
           >
-            <NativeSelect
-              id="expense-vehicle"
-              className="h-11 md:h-10"
-              value={vehicleChoice}
-              onChange={(e) => {
-                setVehicleChoice(e.target.value);
-                clearError("vehicle");
+            <VehiclePicker
+              vehicles={vehicles}
+              plates={plates}
+              onPlates={setPlates}
+              other={otherMode}
+              onOther={(on) => {
+                setOtherMode(on);
+                if (on) setPlates([]);
               }}
-              {...describe("expense-vehicle", errors.vehicle, true)}
-            >
-              <option value="">Elige una placa…</option>
-              {vehicleGroups.map(([className, plates]) => (
-                <optgroup key={className} label={className}>
-                  {plates.map((plate) => (
-                    <option key={plate} value={plate}>
-                      {plate}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-              <option value={OTHER_DESTINATION}>Otro destino (escribir)…</option>
-            </NativeSelect>
-            {vehicleChoice === OTHER_DESTINATION ? (
-              <Input
-                id="expense-vehicle-other"
-                name="vehicle"
-                aria-label="Otro destino"
-                placeholder="Por ejemplo, PLANTA F. MIRAMAR"
-                className={`${FIELD} mt-2`}
-                defaultValue={otherDestination}
-                maxLength={80}
-                autoComplete="off"
-                autoCapitalize="characters"
-                autoFocus={otherDestination === ""}
-                onChange={() => clearError("vehicle")}
-              />
-            ) : (
-              <input type="hidden" name="vehicle" value={vehicleChoice} />
-            )}
+              otherDefault={otherDestination}
+              error={errors.vehicle}
+              onEdit={() => clearError("vehicle")}
+            />
           </FormField>
         </Group>
 

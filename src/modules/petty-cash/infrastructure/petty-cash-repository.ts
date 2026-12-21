@@ -1,13 +1,15 @@
-import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import {
   LedgerNumberTakenError,
   PettyCashError,
+  type ExtraVehicle,
+  type LogbookEntryValues,
   type LogbookWrite,
   type PettyCashPorts,
   type StoredAttachment,
 } from "../application/petty-cash-commands";
-import type { ServiceKind } from "../domain/logbook-link";
+import { SHARED_NOTE_PREFIX, type ServiceKind } from "../domain/logbook-link";
 import { computeLedgerChain, firstLedgerId } from "../domain/ledger-balances";
 import type { ExpenseRow, LedgerFigures, LedgerSheet, OwnerOption, SupplierRow, VehicleOption } from "../domain/petty-cash-rows";
 
@@ -16,6 +18,7 @@ const {
   pettyCashLedgers: ledgers,
   pettyCashExpenses: expenses,
   pettyCashSuppliers: suppliers,
+  pettyCashExpenseVehicles: extraVehicles,
   vehicleServices: services,
 } = schema;
 
@@ -48,7 +51,24 @@ export async function loadReviewCounts(userId: string): Promise<Record<number, n
   return Object.fromEntries(rows.map((r) => [r.ledgerId, r.count]));
 }
 
-function toExpenseRow(r: typeof expenses.$inferSelect, link: { kind: ServiceKind; km: number | null } | null): ExpenseRow {
+/** The plates each expense is shared with besides its primary one, in the order they were chosen, by expense id. */
+export async function loadExtraVehicleLabels(expenseIds: readonly number[]): Promise<Map<number, string[]>> {
+  const byExpense = new Map<number, string[]>();
+  if (expenseIds.length === 0) return byExpense;
+  const rows = await db
+    .select({ expenseId: extraVehicles.expenseId, label: extraVehicles.vehicleLabel })
+    .from(extraVehicles)
+    .where(inArray(extraVehicles.expenseId, [...expenseIds]))
+    .orderBy(asc(extraVehicles.expenseId), asc(extraVehicles.position));
+  for (const row of rows) byExpense.set(row.expenseId, [...(byExpense.get(row.expenseId) ?? []), row.label]);
+  return byExpense;
+}
+
+function toExpenseRow(
+  r: typeof expenses.$inferSelect,
+  extras: readonly string[],
+  link: { kind: ServiceKind; km: number | null } | null,
+): ExpenseRow {
   return {
     id: r.id,
     detail: r.detail,
@@ -61,6 +81,7 @@ function toExpenseRow(r: typeof expenses.$inferSelect, link: { kind: ServiceKind
     responsibilityType: r.responsibilityType,
     vehicleId: r.vehicleId,
     vehicleLabel: r.vehicleLabel,
+    extraVehicles: [...extras],
     value: r.value,
     attachment: r.attachmentPath ? { name: r.attachmentName ?? "Adjunto", mimeType: r.attachmentMime ?? "" } : null,
     needsReview: r.needsReview,
@@ -80,15 +101,23 @@ export async function loadLedgerSheet(userId: string, selector: LedgerSelector):
   );
   if (!balance) return null;
   const ledgerId = balance.id;
-  const rows = await db
-    .select({ expense: expenses, serviceId: services.id, kind: services.kind, km: services.km })
-    .from(expenses)
-    .leftJoin(services, eq(services.pettyCashExpenseId, expenses.id))
-    .where(eq(expenses.ledgerId, ledgerId))
-    .orderBy(asc(expenses.id));
+  const rows = await db.select().from(expenses).where(eq(expenses.ledgerId, ledgerId)).orderBy(asc(expenses.id));
+  const ids = rows.map((r) => r.id);
+  // An expense shared by several vehicles has one entry each, all with the same kind and km: the first speaks for it.
+  const entries =
+    ids.length === 0
+      ? []
+      : await db
+          .select({ expenseId: services.pettyCashExpenseId, kind: services.kind, km: services.km })
+          .from(services)
+          .where(inArray(services.pettyCashExpenseId, ids))
+          .orderBy(asc(services.id));
+  const linkOf = new Map<number, { kind: ServiceKind; km: number | null }>();
+  for (const e of entries) if (e.expenseId !== null && !linkOf.has(e.expenseId)) linkOf.set(e.expenseId, { kind: e.kind, km: e.km });
+  const extras = await loadExtraVehicleLabels(ids);
   return {
     balance,
-    expenses: rows.map((r) => toExpenseRow(r.expense, r.serviceId === null || r.kind === null ? null : { kind: r.kind, km: r.km })),
+    expenses: rows.map((r) => toExpenseRow(r, extras.get(r.id) ?? [], linkOf.get(r.id) ?? null)),
     isFirst: firstLedgerId(figures.ledgers) === ledgerId,
     ledgerKeys: figures.ledgers.map((l) => ({ id: l.id, date: l.date })),
   };
@@ -157,28 +186,66 @@ function efkSourceAfterEdit(efk: string | null) {
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /**
- * Brings the logbook entry of an expense in line with it, inside the caller's transaction: updates
- * the linked entry, takes over an existing unlinked one the user chose, or creates a new one.
- * `null` deletes the linked entry.
+ * An entry keeps whatever note a person wrote in the logbook, except the "Compartido con" one this sync
+ * wrote itself (the expense stopped being shared): that one goes.
+ */
+function updateEntry(tx: Tx, id: number, entry: LogbookEntryValues) {
+  const notes =
+    entry.notes ?? sql`case when ${services.notes} like ${`${SHARED_NOTE_PREFIX}%`} then null else ${services.notes} end`;
+  return tx.update(services).set({ ...entry, notes }).where(eq(services.id, id));
+}
+
+/**
+ * Brings the logbook entries of an expense in line with it, inside the caller's transaction: one entry
+ * per vehicle of the expense. The entry of a vehicle that already has one is updated; a new vehicle takes
+ * over the unlinked entry the user chose (when it is that vehicle's), reuses the row of a vehicle that
+ * left the expense, or gets a new entry; the entries of the vehicles that left and were not reused are
+ * deleted. `null` deletes every entry.
  */
 async function syncLogbook(tx: Tx, expenseId: number, logbook: LogbookWrite | null) {
   if (logbook === null) {
     await tx.delete(services).where(eq(services.pettyCashExpenseId, expenseId));
     return;
   }
-  const { entry, adoptServiceId } = logbook;
-  const updated = await tx.update(services).set(entry).where(eq(services.pettyCashExpenseId, expenseId)).returning({ id: services.id });
-  if (updated.length > 0) return;
-  if (adoptServiceId !== null) {
-    const adopted = await tx
-      .update(services)
-      .set({ ...entry, pettyCashExpenseId: expenseId })
-      .where(and(eq(services.id, adoptServiceId), eq(services.vehicleId, entry.vehicleId), isNull(services.pettyCashExpenseId)))
-      .returning({ id: services.id });
-    if (adopted.length === 0) throw new PettyCashError("El registro de la bitácora ya no está disponible. Intenta de nuevo.");
-    return;
+  const current = await tx
+    .select({ id: services.id, vehicleId: services.vehicleId })
+    .from(services)
+    .where(eq(services.pettyCashExpenseId, expenseId));
+  const wanted = new Set(logbook.entries.map((e) => e.vehicleId));
+  const spare = current.filter((c) => !wanted.has(c.vehicleId)).map((c) => c.id);
+  let adoptPending = logbook.adoptServiceId !== null;
+
+  for (const entry of logbook.entries) {
+    const row = current.find((c) => c.vehicleId === entry.vehicleId);
+    if (row) {
+      await updateEntry(tx, row.id, entry);
+      continue;
+    }
+    if (adoptPending && logbook.adoptServiceId !== null) {
+      const taken = await tx
+        .update(services)
+        // The entry keeps the note a person wrote on it unless the expense is shared.
+        .set({ ...entry, notes: entry.notes ?? sql`${services.notes}`, pettyCashExpenseId: expenseId })
+        .where(and(eq(services.id, logbook.adoptServiceId), eq(services.vehicleId, entry.vehicleId), isNull(services.pettyCashExpenseId)))
+        .returning({ id: services.id });
+      if (taken.length > 0) {
+        adoptPending = false;
+        continue;
+      }
+    }
+    const reusable = spare.shift();
+    if (reusable !== undefined) await updateEntry(tx, reusable, entry);
+    else await tx.insert(services).values({ ...entry, pettyCashExpenseId: expenseId });
   }
-  await tx.insert(services).values({ ...entry, notes: null, pettyCashExpenseId: expenseId });
+  if (adoptPending) throw new PettyCashError("El registro de la bitácora ya no está disponible. Intenta de nuevo.");
+  if (spare.length > 0) await tx.delete(services).where(inArray(services.id, spare));
+}
+
+/** Replaces the extra vehicles of an expense with these, in order, inside the caller's transaction. */
+async function syncExtraVehicles(tx: Tx, expenseId: number, vehicles: readonly ExtraVehicle[]) {
+  await tx.delete(extraVehicles).where(eq(extraVehicles.expenseId, expenseId));
+  if (vehicles.length === 0) return;
+  await tx.insert(extraVehicles).values(vehicles.map((v, position) => ({ expenseId, vehicleId: v.vehicleId, vehicleLabel: v.plate, position })));
 }
 
 /** Postgres 23505, whether pg raised it directly or drizzle wrapped it as the cause. */
@@ -276,13 +343,14 @@ export const pettyCashRepository: PettyCashPorts = {
   },
 
   async insertExpense(ledgerId, values) {
-    const { attachment, logbook, ...rest } = values;
+    const { attachment, logbook, extraVehicles: extras, ...rest } = values;
     await db.transaction(async (tx) => {
       const [row] = await tx
         .insert(expenses)
         // An EFK typed in the form is a person's; the SysCafé sync sets its own links later.
         .values({ ledgerId, ...rest, efkSource: rest.efk ? "manual" : null, ...attachmentColumns(attachment) })
         .returning({ id: expenses.id });
+      if (extras && extras.length > 0) await syncExtraVehicles(tx, row.id, extras);
       if (logbook) await syncLogbook(tx, row.id, logbook);
     });
   },
@@ -294,20 +362,18 @@ export const pettyCashRepository: PettyCashPorts = {
         ledgerId: expenses.ledgerId,
         attachmentPath: expenses.attachmentPath,
         needsReview: expenses.needsReview,
-        serviceId: services.id,
       })
       .from(expenses)
       .innerJoin(ledgers, eq(ledgers.id, expenses.ledgerId))
-      .leftJoin(services, eq(services.pettyCashExpenseId, expenses.id))
       .where(and(eq(expenses.id, id), eq(ledgers.userId, userId)))
       .limit(1);
     if (!row) return null;
-    const { serviceId, ...expense } = row;
-    return { ...expense, logbookLinked: serviceId !== null };
+    const entries = await db.select({ vehicleId: services.vehicleId }).from(services).where(eq(services.pettyCashExpenseId, id));
+    return { ...row, logbookVehicleIds: entries.map((e) => e.vehicleId) };
   },
 
   async updateExpense(id, values) {
-    const { attachment, logbook, ...rest } = values;
+    const { attachment, logbook, extraVehicles: extras, ...rest } = values;
     return db.transaction(async (tx) => {
       const rows = await tx
         .update(expenses)
@@ -315,6 +381,7 @@ export const pettyCashRepository: PettyCashPorts = {
         .where(eq(expenses.id, id))
         .returning({ id: expenses.id });
       if (rows.length !== 1) return false;
+      if (extras !== undefined) await syncExtraVehicles(tx, id, extras);
       if (logbook !== undefined) await syncLogbook(tx, id, logbook);
       return true;
     });

@@ -12,7 +12,7 @@ import { assignEfkAction } from "../application/petty-cash-actions";
 import { expenseFitsEfk } from "../domain/efk-matching";
 import { formatNit } from "../domain/nit";
 import type { EfkReviewData, ExpenseWithoutEfkRow, PendingEfkRow } from "../domain/petty-cash-rows";
-import { VehicleChip } from "./expense-badges";
+import { VehicleChip, VehicleChips } from "./expense-badges";
 
 type Tab = "efks" | "expenses";
 
@@ -74,7 +74,7 @@ function ExpenseOption({
             <span className="num shrink-0 font-semibold">{expense.value === null ? "—" : formatPrice(expense.value)}</span>
           </span>
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-            {expense.vehicleLabel && <VehicleChip label={expense.vehicleLabel} />}
+            <VehicleChips expense={expense} />
             <span className="num">NIT {expense.nit ? formatNit(expense.nit) : "pendiente"}</span>
             <span>Planilla {expense.ledgerNumber}</span>
             <span className="num">{formatShortDate(expense.registeredOn)}</span>

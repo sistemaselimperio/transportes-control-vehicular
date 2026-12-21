@@ -24,6 +24,8 @@ export interface ExpenseWithoutEfkRow {
   nit: string | null;
   value: number | null;
   vehicleLabel: string | null;
+  /** The other plates the expense is shared with. */
+  extraVehicles: string[];
   supplierName: string | null;
   ledgerNumber: number;
   /** The day it was registered, Bogotá time. */
@@ -54,6 +56,8 @@ export interface ExpenseRow {
   /** Set while the linked fleet vehicle exists. */
   vehicleId: number | null;
   vehicleLabel: string | null;
+  /** The other fleet plates the expense is for, in order; the value is not split among them. */
+  extraVehicles: string[];
   /** Null counts as zero in the totals. */
   value: number | null;
   attachment: { name: string; mimeType: string } | null;

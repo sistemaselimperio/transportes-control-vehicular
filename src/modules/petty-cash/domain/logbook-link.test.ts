@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { logbookLinkBlocker, parseLogbookDuplicate } from "./logbook-link";
+import { logbookLinkBlocker, parseLogbookDuplicate, sharedNote } from "./logbook-link";
+
+describe("sharedNote", () => {
+  it("names the other plates the expense was shared with", () => {
+    expect(sharedNote(["SKI-298", "JSL-828"])).toBe("Compartido con SKI-298, JSL-828");
+  });
+
+  it("is null when nothing is shared", () => {
+    expect(sharedNote([])).toBeNull();
+  });
+});
 
 const eligible = { fleetVehicle: true, value: 45_000 } as const;
 

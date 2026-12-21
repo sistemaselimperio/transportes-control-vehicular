@@ -10,7 +10,7 @@ import { formatNit } from "../domain/nit";
 import type { ExpenseRow } from "../domain/petty-cash-rows";
 import { ActionMenu, type ActionMenuItem } from "./action-menu";
 import { AttachmentViewer, type ViewedAttachment } from "./attachment-viewer";
-import { DuplicateBadge, ResponsibilityBadge, ReviewBadge, VehicleChip } from "./expense-badges";
+import { DuplicateBadge, ResponsibilityBadge, ReviewBadge, VehicleChips } from "./expense-badges";
 
 const PENDING_HINT = "Falta NIT, empresa o tipo de responsabilidad";
 
@@ -68,7 +68,7 @@ function ExpenseCard({ row, handlers }: { row: ExpenseRow; handlers: Handlers })
         </span>
         {(row.vehicleLabel || row.company) && (
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
-            {row.vehicleLabel && <VehicleChip label={row.vehicleLabel} />}
+            <VehicleChips expense={row} />
             {row.company && <span className="min-w-0 truncate">{row.company}</span>}
           </span>
         )}
@@ -186,7 +186,11 @@ export function ExpenseList({
                   <td className="px-3 py-3">
                     {row.responsibilityType && <ResponsibilityBadge type={row.responsibilityType} />}
                   </td>
-                  <td className="px-3 py-3">{row.vehicleLabel && <VehicleChip label={row.vehicleLabel} />}</td>
+                  <td className="px-3 py-3">
+                    <span className="flex flex-wrap gap-1">
+                      <VehicleChips expense={row} />
+                    </span>
+                  </td>
                   <td className="num px-3 py-3 text-right font-semibold whitespace-nowrap">
                     {row.value === null ? "—" : formatPrice(row.value)}
                   </td>

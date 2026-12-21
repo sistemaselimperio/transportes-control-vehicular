@@ -26,6 +26,12 @@ function labelPlates(label: string | null): string[] {
   return direct.length > 0 ? direct : extractPlates(label.replace(/[\s.]+/g, ""));
 }
 
+/** Every plate of an expense: its primary one (the label) plus the extra vehicles it was shared with. */
+function expensePlates(expense: { vehicleLabel: string | null; extraVehicles?: readonly string[] }): string[] {
+  const all = [...labelPlates(expense.vehicleLabel), ...(expense.extraVehicles ?? []).flatMap(labelPlates)];
+  return all.filter((p, i) => all.indexOf(p) === i);
+}
+
 /** SysCafé numbers its vouchers with leading zeros ("0000003659"); the app stores and shows "3659". */
 export function normalizeEfkNumber(raw: string): string {
   const digits = raw.trim().replace(/^0+(?=\d)/, "");
@@ -42,15 +48,15 @@ export function nitsMatch(expenseNit: string | null, efkNit: string): boolean {
 }
 
 /**
- * Whether an expense looks like part of an EFK (same supplier, and one of its plates when it has any):
- * what the reconciliation screen preselects for a person to confirm.
+ * Whether an expense looks like part of an EFK (same supplier, and at least one of its plates, primary or
+ * extra, when the EFK has any): what the reconciliation screen preselects for a person to confirm.
  */
 export function expenseFitsEfk(
   efk: { nit: string; plates: readonly string[] },
-  expense: { nit: string | null; vehicleLabel: string | null },
+  expense: { nit: string | null; vehicleLabel: string | null; extraVehicles?: readonly string[] },
 ): boolean {
   if (!nitsMatch(expense.nit, efk.nit)) return false;
-  return efk.plates.length === 0 || labelPlates(expense.vehicleLabel).some((p) => efk.plates.includes(p));
+  return efk.plates.length === 0 || expensePlates(expense).some((p) => efk.plates.includes(p));
 }
 
 export interface EfkHeader {
@@ -70,6 +76,8 @@ export interface EfkCandidate {
   nit: string | null;
   value: number | null;
   vehicleLabel: string | null;
+  /** Plates of the other vehicles the expense is shared with (the primary one is `vehicleLabel`). */
+  extraVehicles?: readonly string[];
   efk: string | null;
   createdAt: Date;
 }
@@ -127,7 +135,7 @@ export function matchEfk(efk: EfkHeader, candidates: readonly EfkCandidate[]): E
   );
 
   const withPlates = efk.plates.length > 0;
-  const pool = withPlates ? eligible.filter((c) => labelPlates(c.vehicleLabel).some((p) => efk.plates.includes(p))) : eligible;
+  const pool = withPlates ? eligible.filter((c) => expensePlates(c).some((p) => efk.plates.includes(p))) : eligible;
   if (pool.length === 0) return { kind: "review", reason: "no-candidates" };
   if (pool.length > MAX_EFK_CANDIDATES) return { kind: "review", reason: "too-many-candidates" };
 

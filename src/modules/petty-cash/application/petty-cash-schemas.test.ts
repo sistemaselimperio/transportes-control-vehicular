@@ -41,9 +41,22 @@ describe("expenseSchema", () => {
       company: null,
       responsibilityType: null,
       vehicle: "abc 123",
+      extraVehicles: [],
       value: 45_000,
       logbook: null,
       logbookDuplicate: null,
+    });
+  });
+
+  describe("extra vehicles", () => {
+    it("reads the comma-separated plates the expense is shared with, trimmed and without blanks", () => {
+      expect(expenseSchema.parse({ ...valid, extraVehicles: " sdl-959 , ,JSL-828," }).extraVehicles).toEqual(["sdl-959", "JSL-828"]);
+    });
+
+    it("accepts up to ten vehicles in total, the primary one included", () => {
+      const nine = Array.from({ length: 9 }, (_, i) => `AAA-10${i}`).join(",");
+      expect(expenseSchema.parse({ ...valid, extraVehicles: nine }).extraVehicles).toHaveLength(9);
+      expect(() => expenseSchema.parse({ ...valid, extraVehicles: `${nine},BBB-111` })).toThrow("Un gasto admite hasta 10 vehículos.");
     });
   });
 
