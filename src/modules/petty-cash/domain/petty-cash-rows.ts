@@ -3,12 +3,47 @@ import type { ResponsibilityType } from "./expense";
 import type { ServiceKind } from "./logbook-link";
 import type { LedgerBalance } from "./ledger-balances";
 
+export type EfkSource = "manual" | "syscafe";
+
+/** An EFK of SysCafé that no expense carries yet: what the reconciliation screen lists. */
+export interface PendingEfkRow {
+  /** Without leading zeros. */
+  number: string;
+  date: IsoDate;
+  /** Digits only. */
+  nit: string;
+  value: number;
+  detail: string;
+  plates: string[];
+}
+
+/** An expense of the user without EFK, a candidate to be assigned one. */
+export interface ExpenseWithoutEfkRow {
+  id: number;
+  detail: string;
+  nit: string | null;
+  value: number | null;
+  vehicleLabel: string | null;
+  supplierName: string | null;
+  ledgerNumber: number;
+  /** The day it was registered, Bogotá time. */
+  registeredOn: IsoDate;
+}
+
+/** What the "Conciliar EFK" dialog shows. */
+export interface EfkReviewData {
+  efks: PendingEfkRow[];
+  expenses: ExpenseWithoutEfkRow[];
+}
+
 export interface ExpenseRow {
   id: number;
   detail: string;
   invoiceNumber: string | null;
   /** Code or reference typed by hand. */
   efk: string | null;
+  /** Who set `efk`: a person ("manual") or the SysCafé sync ("syscafe"); null on legacy rows and without EFK. */
+  efkSource: EfkSource | null;
   /** The issuing supplier's NIT, digits only; shown with `formatNit`. Null until an AI import is reviewed. */
   nit: string | null;
   /** Name of the issuing supplier. */

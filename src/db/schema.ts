@@ -933,6 +933,8 @@ export const pettyCashExpenses = transportes.table(
     detail: text().notNull(),
     invoiceNumber: text("invoice_number"),
     efk: text(),
+    /** Where `efk` came from: typed or confirmed by a person ("manual") or linked from SysCafé ("syscafe"); null on legacy rows and when there is no EFK. */
+    efkSource: text("efk_source", { enum: ["manual", "syscafe"] }),
     nit: text(),
     supplierName: text("supplier_name"),
     company: text(),
@@ -962,6 +964,36 @@ export const pettyCashSuppliers = transportes.table("petty_cash_suppliers", {
   responsibilityType: pettyCashResponsibilityEnum("responsibility_type"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/**
+ * The EFK vouchers of SysCafé (the accounting system, read-only for this app), posted by a local agent.
+ * The office creates an EFK after the user registered the expense, so an expense gets its `efk` from
+ * here. `number` is the voucher number without leading zeros ("3659"); `nit` is digits only; `plates`
+ * are parsed from `detail`. `autoLinkBlocked`: a person unlinked it, so the sync never links it again.
+ */
+export const syscafeEfk = transportes.table(
+  "syscafe_efk",
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    number: text().notNull(),
+    date: date({ mode: "string" }).notNull(),
+    nit: text().notNull(),
+    /** Whole pesos. */
+    value: integer().notNull(),
+    detail: text().notNull(),
+    plates: text().array().notNull().default(sql`'{}'::text[]`),
+    annulled: boolean().notNull().default(false),
+    autoLinkBlocked: boolean("auto_link_blocked").notNull().default(false),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }),
+    syncedAt: timestamp("synced_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("syscafe_efk_number_uq").on(t.number),
+    index("syscafe_efk_date_idx").on(t.date),
+    check("syscafe_efk_value_non_negative", sql`${t.value} >= 0`),
+  ],
+);
 
 /* ---------------- Cotero payments (pagos a coteros) ---------------- */
 

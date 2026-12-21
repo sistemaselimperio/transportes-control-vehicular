@@ -19,6 +19,9 @@ import { openAiInvoiceExtractor } from "../infrastructure/openai-invoice-extract
 import { pdfLibPages } from "../infrastructure/pdf-lib-pages";
 import { pettyCashRepository } from "../infrastructure/petty-cash-repository";
 import { createRateLimiter } from "@/lib/rate-limit";
+import { efkRepository } from "../infrastructure/efk-repository";
+import { createEfkReconciliation } from "./efk-reconciliation";
+import { assignEfkSchema, unlinkEfkSchema } from "./efk-schemas";
 import { createInvoiceImport } from "./invoice-import";
 import { createPettyCashCommands, PettyCashError, type AttachmentUpload, type LogbookDuplicate } from "./petty-cash-commands";
 import { expenseIdSchema, expenseSchema, ledgerIdSchema, ledgerSchema } from "./petty-cash-schemas";
@@ -33,7 +36,9 @@ const invoiceImport = createInvoiceImport(
   createRateLimiter({ windowMs: 60 * 60_000, max: 20 }),
 );
 
-const formValues = (fd: FormData) => Object.fromEntries(fd.entries());
+const efkReconciliation = createEfkReconciliation(efkRepository);
+
+const formValues =(fd: FormData) => Object.fromEntries(fd.entries());
 
 async function run(fn: (userId: string) => Promise<string>): Promise<ActionResult> {
   try {
@@ -140,6 +145,24 @@ export async function deleteExpenseAction(id: number): Promise<ActionResult> {
     await commands.deleteExpense(userId, expenseIdSchema.parse(id));
     refreshLogbook();
     return "Gasto eliminado.";
+  });
+}
+
+/** Assigns an EFK of SysCafé, chosen by the user, to expenses of their ledgers that have none. */
+export async function assignEfkAction(number: string, expenseIds: number[]): Promise<ActionResult> {
+  return run(async (userId) => {
+    const input = assignEfkSchema.parse({ number, expenseIds });
+    await efkReconciliation.assignEfk(userId, input);
+    const count = new Set(input.expenseIds).size;
+    return count === 1 ? `EFK ${input.number} asignado a 1 gasto.` : `EFK ${input.number} asignado a ${count} gastos.`;
+  });
+}
+
+/** Releases an expense the SysCafé sync linked to an EFK; the sync does not link that EFK again by itself. */
+export async function unlinkEfkAction(expenseId: number): Promise<ActionResult> {
+  return run(async (userId) => {
+    await efkReconciliation.unlinkEfk(userId, unlinkEfkSchema.parse(expenseId));
+    return "EFK desvinculado del gasto.";
   });
 }
 

@@ -23,7 +23,7 @@ import { cn } from "@/lib/utils";
 import { formatPrice } from "@/modules/sales/domain/sale-row";
 import type { IsoDate } from "@/modules/shared/domain/dates";
 import type { ActionResult } from "@/modules/vehicles/application/vehicle-actions";
-import { deleteExpenseAction, deleteLedgerAction } from "../application/petty-cash-actions";
+import { deleteExpenseAction, deleteLedgerAction, unlinkEfkAction } from "../application/petty-cash-actions";
 import { formatLedgerTitle } from "../domain/ledger-date";
 import type { ExpenseRow, LedgerSheet, OwnerOption, SupplierRow, VehicleOption } from "../domain/petty-cash-rows";
 import { ActionMenu } from "./action-menu";
@@ -146,6 +146,11 @@ export function LedgerSheetView({
     setEditingExpense(expense);
     setExpenseOpen(true);
   };
+  const unlinkEfk = async (expense: ExpenseRow) => {
+    const result = await unlinkEfkAction(expense.id);
+    if (result.ok) done(result.message);
+    else show("error", result.error);
+  };
   // Let the menu finish closing, or it would be on the printed page.
   const print = () => setTimeout(() => window.print(), 200);
 
@@ -253,7 +258,7 @@ export function LedgerSheetView({
           {expenses.length === 0 ? (
             <EmptyExpenses />
           ) : (
-            <ExpenseList expenses={expenses} onEdit={openExpense} onDelete={setDeletingExpense} />
+            <ExpenseList expenses={expenses} onEdit={openExpense} onDelete={setDeletingExpense} onUnlinkEfk={unlinkEfk} />
           )}
         </div>
 

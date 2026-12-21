@@ -1,6 +1,6 @@
 "use client";
 
-import { Eye, Paperclip, Pencil, Trash2 } from "lucide-react";
+import { Eye, Paperclip, Pencil, Trash2, Unlink } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -18,11 +18,28 @@ type Handlers = {
   onEdit: (r: ExpenseRow) => void;
   onDelete: (r: ExpenseRow) => void;
   onView: (r: ExpenseRow) => void;
+  onUnlinkEfk: (r: ExpenseRow) => void;
 };
 
-function rowMenu(row: ExpenseRow, { onEdit, onDelete, onView }: Handlers): ActionMenuItem[] {
+/** The EFK of an expense; the ones the SysCafé sync linked say so, subtly. */
+function EfkLabel({ row, prefix = false }: { row: ExpenseRow; prefix?: boolean }) {
+  if (!row.efk) return null;
+  return (
+    <>
+      {prefix ? `EFK ${row.efk}` : row.efk}
+      {row.efkSource === "syscafe" && (
+        <span className="ml-1 text-xs font-normal text-muted-foreground" title="Vinculado automáticamente desde SysCafé">
+          · SysCafé
+        </span>
+      )}
+    </>
+  );
+}
+
+function rowMenu(row: ExpenseRow, { onEdit, onDelete, onView, onUnlinkEfk }: Handlers): ActionMenuItem[] {
   const items: ActionMenuItem[] = [{ label: "Editar", icon: Pencil, onSelect: () => onEdit(row) }];
   if (row.attachment) items.push({ label: "Ver adjunto", icon: Eye, onSelect: () => onView(row) });
+  if (row.efkSource === "syscafe") items.push({ label: "Desvincular EFK de SysCafé", icon: Unlink, onSelect: () => onUnlinkEfk(row) });
   items.push({ label: "Eliminar", icon: Trash2, onSelect: () => onDelete(row), destructive: true });
   return items;
 }
@@ -62,7 +79,11 @@ function ExpenseCard({ row, handlers }: { row: ExpenseRow; handlers: Handlers })
           >
             NIT {row.nit ? formatNit(row.nit) : "pendiente"}
           </span>
-          {row.efk && <span className="num text-muted-foreground">EFK {row.efk}</span>}
+          {row.efk && (
+            <span className="num text-muted-foreground">
+              <EfkLabel row={row} prefix />
+            </span>
+          )}
           {row.responsibilityType && <ResponsibilityBadge type={row.responsibilityType} />}
           {row.needsReview && <ReviewBadge />}
           {row.possibleDuplicate && <DuplicateBadge />}
@@ -86,14 +107,16 @@ export function ExpenseList({
   expenses,
   onEdit,
   onDelete,
+  onUnlinkEfk,
 }: {
   expenses: readonly ExpenseRow[];
   onEdit: (r: ExpenseRow) => void;
   onDelete: (r: ExpenseRow) => void;
+  onUnlinkEfk: (r: ExpenseRow) => void;
 }) {
   const [viewing, setViewing] = useState<ViewedAttachment | null>(null);
   const onView = (row: ExpenseRow) => row.attachment && setViewing({ expenseId: row.id, ...row.attachment });
-  const handlers: Handlers = { onEdit, onDelete, onView };
+  const handlers: Handlers = { onEdit, onDelete, onView, onUnlinkEfk };
   return (
     <>
       <AttachmentViewer attachment={viewing} onClose={() => setViewing(null)} />
@@ -157,7 +180,9 @@ export function ExpenseList({
                     {row.nit ? formatNit(row.nit) : pending ? "Pendiente" : ""}
                   </td>
                   <td className="px-3 py-3">{row.company}</td>
-                  <td className="num px-3 py-3 whitespace-nowrap">{row.efk}</td>
+                  <td className="num px-3 py-3 whitespace-nowrap">
+                    <EfkLabel row={row} />
+                  </td>
                   <td className="px-3 py-3">
                     {row.responsibilityType && <ResponsibilityBadge type={row.responsibilityType} />}
                   </td>

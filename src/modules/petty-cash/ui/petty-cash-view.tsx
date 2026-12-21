@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, CheckCircle2, ChevronRight, Pencil, Plus, Trash2, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronRight, Link2, Pencil, Plus, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { PageHeader } from "@/components/app/page-header";
@@ -14,7 +14,9 @@ import type { LedgerBalance } from "../domain/ledger-balances";
 import { formatLedgerTitle } from "../domain/ledger-date";
 import { ledgerSlug } from "../domain/ledger-slug";
 import { ActionMenu } from "./action-menu";
+import type { EfkReviewData } from "../domain/petty-cash-rows";
 import { ConfirmDeleteDialog } from "./confirm-delete-dialog";
+import { EfkReconcileDialog } from "./efk-reconcile-dialog";
 import { LedgerForm } from "./ledger-form";
 
 function ReviewCount({ count }: { count: number }) {
@@ -52,13 +54,17 @@ function EmptyLedgers({ onCreate }: { onCreate: () => void }) {
 export function PettyCashView({
   balances,
   reviewCounts,
+  efkReview,
   today,
 }: {
   balances: readonly LedgerBalance[];
   /** Expenses still to review, by ledger id. */
   reviewCounts: Readonly<Record<number, number>>;
+  /** The EFKs of SysCafé without expense and the user's expenses without EFK. */
+  efkReview: EfkReviewData;
   today: IsoDate;
 }) {
+  const [reconciling, setReconciling] = useState(false);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<LedgerBalance | undefined>();
   const [deleting, setDeleting] = useState<LedgerBalance | undefined>();
@@ -90,12 +96,23 @@ export function PettyCashView({
         title="Caja"
         description="Una planilla por cada compense: gastos, soportes y saldo."
         actions={
-          rows.length > 0 ? (
-            <Button className="h-11 px-4 md:h-10" onClick={() => openForm()}>
-              <Plus aria-hidden />
-              Nueva planilla
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" className="h-11 px-4 md:h-10" onClick={() => setReconciling(true)}>
+              <Link2 aria-hidden />
+              Conciliar EFK
+              {efkReview.efks.length > 0 && (
+                <span className="num rounded-[5px] bg-warn px-1.5 py-1 text-xs leading-none font-semibold text-warn-foreground">
+                  {efkReview.efks.length}
+                </span>
+              )}
             </Button>
-          ) : undefined
+            {rows.length > 0 && (
+              <Button className="h-11 px-4 md:h-10" onClick={() => openForm()}>
+                <Plus aria-hidden />
+                Nueva planilla
+              </Button>
+            )}
+          </div>
         }
       />
 
@@ -210,6 +227,8 @@ export function PettyCashView({
         onClose={() => setDeleting(undefined)}
         onDone={done}
       />
+
+      {reconciling && <EfkReconcileDialog data={efkReview} onClose={() => setReconciling(false)} onDone={done} />}
 
       <SlideOver
         open={open}

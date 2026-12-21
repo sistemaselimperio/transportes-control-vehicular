@@ -54,6 +54,7 @@ function toExpenseRow(r: typeof expenses.$inferSelect, link: { kind: ServiceKind
     detail: r.detail,
     invoiceNumber: r.invoiceNumber,
     efk: r.efk,
+    efkSource: r.efk ? r.efkSource : null,
     nit: r.nit,
     supplierName: r.supplierName,
     company: r.company,
@@ -143,6 +144,15 @@ const attachmentColumns = (a: StoredAttachment | null) => ({
   attachmentName: a?.name ?? null,
   attachmentMime: a?.mimeType ?? null,
 });
+
+/**
+ * The source of the EFK after the form saved `efk`: none without EFK, the same one when the text did not
+ * change (an EFK linked from SysCafé stays so), and "manual" when a person typed or changed it.
+ */
+function efkSourceAfterEdit(efk: string | null) {
+  if (!efk) return sql`null`;
+  return sql`case when ${expenses.efk} is not distinct from ${efk} then ${expenses.efkSource} else 'manual' end`;
+}
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -270,7 +280,8 @@ export const pettyCashRepository: PettyCashPorts = {
     await db.transaction(async (tx) => {
       const [row] = await tx
         .insert(expenses)
-        .values({ ledgerId, ...rest, ...attachmentColumns(attachment) })
+        // An EFK typed in the form is a person's; the SysCafé sync sets its own links later.
+        .values({ ledgerId, ...rest, efkSource: rest.efk ? "manual" : null, ...attachmentColumns(attachment) })
         .returning({ id: expenses.id });
       if (logbook) await syncLogbook(tx, row.id, logbook);
     });
@@ -300,7 +311,7 @@ export const pettyCashRepository: PettyCashPorts = {
     return db.transaction(async (tx) => {
       const rows = await tx
         .update(expenses)
-        .set({ ...rest, ...(attachment === undefined ? {} : attachmentColumns(attachment)) })
+        .set({ ...rest, efkSource: efkSourceAfterEdit(rest.efk), ...(attachment === undefined ? {} : attachmentColumns(attachment)) })
         .where(eq(expenses.id, id))
         .returning({ id: expenses.id });
       if (rows.length !== 1) return false;

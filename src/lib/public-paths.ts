@@ -7,7 +7,8 @@ export function isPublicPath(pathname: string): boolean {
   // A cookie may belong to a session that no longer exists, so /login is never redirected: the page validates the real session.
   // /preoperacional: drivers fill the daily inspection in without an account; its server action posts to this same path.
   // /firmar/<token>: a worker signs a document shared with them; its server action posts to the same path.
-  return pathname === "/login" || pathname === "/preoperacional" || SIGNING_PATH.test(pathname);
+  // /api/syscafe/efk: the local SysCafé agent posts with no session; the route checks its own bearer key.
+  return pathname === "/login" || pathname === "/preoperacional" || pathname === "/api/syscafe/efk" || SIGNING_PATH.test(pathname);
 }
 
 /** A signing page shows a person's document: never cached, never indexed. */

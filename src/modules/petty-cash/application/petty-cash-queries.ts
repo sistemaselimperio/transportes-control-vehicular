@@ -4,7 +4,8 @@
  */
 import { requirePettyCash } from "@/lib/session";
 import { computeLedgerChain, type LedgerBalance } from "../domain/ledger-balances";
-import type { LedgerSheet, OwnerOption, SupplierRow, VehicleOption } from "../domain/petty-cash-rows";
+import type { EfkReviewData, LedgerSheet, OwnerOption, SupplierRow, VehicleOption } from "../domain/petty-cash-rows";
+import { loadExpensesWithoutEfk, loadPendingEfks } from "../infrastructure/efk-repository";
 import {
   findLedgerNumber,
   loadLedgerFigures,
@@ -38,6 +39,16 @@ export async function getLedgerSheet(number: number): Promise<LedgerSheet | null
 export async function getLedgerNumberById(id: number): Promise<number | null> {
   const session = await requirePettyCash();
   return findLedgerNumber(session.user.id, id);
+}
+
+/**
+ * What the "Conciliar EFK" dialog shows: the recent EFKs of SysCafé that no expense carries (company-wide
+ * vouchers) and the session user's own recent expenses without EFK.
+ */
+export async function getEfkReviewData(): Promise<EfkReviewData> {
+  const session = await requirePettyCash();
+  const [efks, expenses] = await Promise.all([loadPendingEfks(), loadExpensesWithoutEfk(session.user.id)]);
+  return { efks, expenses };
 }
 
 export async function listSuppliers(): Promise<SupplierRow[]> {
