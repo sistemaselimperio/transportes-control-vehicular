@@ -8,7 +8,8 @@ export interface Brand {
   slogan: string;
 }
 
-const FLEET_BRAND: Brand = { variant: "imperio", name: "Transportes El Imperio", slogan: "Control de Flota" };
+// Fleet and hr sit under the group name with their area as the slogan; Logística Ganadera is a brand of its own.
+const FLEET_BRAND: Brand = { variant: "imperio", name: "Grupo Imperio", slogan: "Control de Flota" };
 const HR_BRAND: Brand = { variant: "hr", name: "Grupo Imperio", slogan: "Gestión de Personal" };
 const LOGISTICS_BRAND: Brand = { variant: "logistics", name: "Logística Ganadera", slogan: "Del campo a tu destino" };
 

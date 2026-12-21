@@ -15,9 +15,20 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+const DESCRIPTION =
+  "Plataforma interna de Comercializadora El Imperio para gestionar transporte, enturnamientos, caja, pagos y personal en un solo lugar.";
+
+// The public origin, so the share image gets an absolute URL; the same variable the auth setup is built with.
+const SITE_URL = process.env.BETTER_AUTH_URL;
+
 export const metadata: Metadata = {
-  title: "Control de Flota",
-  description: "Control de vehículos de Transportes El Imperio y Fabián Páez",
+  metadataBase: SITE_URL ? new URL(SITE_URL) : undefined,
+  applicationName: "Grupo Imperio",
+  title: { default: "Grupo Imperio", template: "%s · Grupo Imperio" },
+  description: DESCRIPTION,
+  openGraph: { siteName: "Grupo Imperio", title: "Grupo Imperio", description: DESCRIPTION, locale: "es_CO", type: "website" },
+  // An internal tool: nothing of it belongs in search engines.
+  robots: { index: false, follow: false },
 };
 
 export default function RootLayout({

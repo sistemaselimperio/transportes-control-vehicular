@@ -19,10 +19,10 @@ describe("brandFor", () => {
     });
   });
 
-  it.each<Role>(["admin", "staff", "assistant", "superadmin"])("keeps the fleet brand for %s", (role) => {
+  it.each<Role>(["admin", "staff", "assistant", "superadmin"])("gives %s the group name with the fleet area and logo", (role) => {
     expect(brandFor(role)).toEqual({
       variant: "imperio",
-      name: "Transportes El Imperio",
+      name: "Grupo Imperio",
       slogan: "Control de Flota",
     });
   });

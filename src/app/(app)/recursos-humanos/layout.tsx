@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { HrToaster } from "@/modules/human-resources/ui/hr-toaster";
 
 export const metadata: Metadata = {
-  title: { default: "Gestión de Personal", template: "%s · Gestión de Personal" },
+  title: { default: "Gestión de Personal", template: "%s · Gestión de Personal · Grupo Imperio" },
   description: "Gestión de personal de Grupo Imperio",
 };
 

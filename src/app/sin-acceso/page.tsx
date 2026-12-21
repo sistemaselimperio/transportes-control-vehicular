@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { SignOutButton } from "./sign-out-button";
 
 export const metadata: Metadata = {
-  title: "Sin acceso · Control de Flota",
+  title: "Sin acceso",
 };
 
 /**
