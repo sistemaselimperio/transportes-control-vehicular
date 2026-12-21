@@ -29,7 +29,7 @@ export function EnturnerTurnBoard({ turns, addresses, clients, points, showDate 
 
   function menuItems(turn: TurnView): ActionMenuItem[] {
     const items: ActionMenuItem[] = [];
-    items.push({ label: "Ver paradas", icon: Eye, onSelect: () => setDialog({ kind: "file", id: turn.id }) });
+    items.push({ label: "Ver remisiones", icon: Eye, onSelect: () => setDialog({ kind: "file", id: turn.id }) });
     if (turn.canEdit) items.push({ label: "Editar", icon: Pencil, onSelect: () => setDialog({ kind: "edit", id: turn.id }) });
     if (turn.canCancel) items.push({ label: "Cancelar", icon: X, destructive: true, onSelect: () => run(() => cancelTurnAction(turn.id)) });
     return items;
@@ -58,7 +58,7 @@ export function EnturnerTurnBoard({ turns, addresses, clients, points, showDate 
         />
       )}
 
-      <TurnSheet open={current !== undefined} onOpenChange={(open) => !open && setDialog(null)} variant="dialog" title={dialog?.kind === "edit" ? "Editar la solicitud" : "Paradas"} description={current ? `${remissionText(current)} · ${current.destination}` : undefined}>
+      <TurnSheet open={current !== undefined} onOpenChange={(open) => !open && setDialog(null)} variant="dialog" title={dialog?.kind === "edit" ? "Editar la solicitud" : "Remisiones"} description={current ? `${remissionText(current)} · ${current.destination}` : undefined}>
         {current && dialog?.kind === "file" && <StopsDetail turn={current} />}
         {current && dialog?.kind === "edit" && current.canEdit && <EditTurnForm turn={current} addresses={addresses} clients={clients} points={points} onClose={() => setDialog(null)} />}
       </TurnSheet>

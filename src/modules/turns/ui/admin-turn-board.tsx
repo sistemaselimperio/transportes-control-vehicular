@@ -1,8 +1,9 @@
 "use client";
 
-import { Flag, Route, Truck } from "lucide-react";
+import { Eye, Flag, Route, Truck } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { ActionMenu } from "@/modules/petty-cash/ui/action-menu";
 import { arriveTurnAction, departTurnAction } from "../application/turn-actions";
 import type { SuggestionVehicle } from "../domain/assignment-suggestions";
 import type { CompanyPointRow } from "../domain/company-point";
@@ -86,13 +87,19 @@ export function AdminTurnBoard({
           onOpen={(turn) => setSelected({ id: turn.id, panel: null })}
           action={(turn) => {
             const action = nextAction(turn);
-            if (action === null) return null;
-            const Icon = ICONS[action];
+            const Icon = action === null ? null : ICONS[action];
+            const label = `${remissionText(turn)} · ${turn.destination}`;
             return (
-              <Button className={BTN} disabled={pending} onClick={() => step(turn, action)} aria-label={`${nextActionLabel(action)}: solicitud ${remissionText(turn)} · ${turn.destination}`}>
-                <Icon aria-hidden />
-                {nextActionLabel(action)}
-              </Button>
+              <div className="inline-flex items-center gap-1">
+                {action !== null && Icon && (
+                  <Button className={BTN} disabled={pending} onClick={() => step(turn, action)} aria-label={`${nextActionLabel(action)}: solicitud ${label}`}>
+                    <Icon aria-hidden />
+                    {nextActionLabel(action)}
+                  </Button>
+                )}
+                {/* The row also opens the panel; the menu makes it discoverable, as on the enturners' rows. */}
+                <ActionMenu label={`Acciones de la solicitud ${label}`} items={[{ label: "Ver remisiones", icon: Eye, onSelect: () => setSelected({ id: turn.id, panel: null }) }]} />
+              </div>
             );
           }}
         />

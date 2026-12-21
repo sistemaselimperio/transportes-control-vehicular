@@ -92,7 +92,7 @@ export function TurnTable({
                 </td>
                 <td className={cn(TD, "whitespace-nowrap")}><WeightText turn={turn} /></td>
                 <td className={TD}>
-                  <span className="flex flex-wrap items-center gap-1.5">
+                  <span className="inline-flex flex-col items-center gap-1">
                     <TurnStatusBadge status={turn.status} />
                     <OriginBadge origin={turn.origin} />
                   </span>
