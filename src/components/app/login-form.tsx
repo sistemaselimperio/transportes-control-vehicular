@@ -1,10 +1,17 @@
 "use client";
 
-import { Eye, EyeOff, Loader2 } from "lucide-react";
+import { AlertCircle, ArrowRight, Eye, EyeOff, KeyRound, Loader2, UserRound } from "lucide-react";
 import { useState, type FormEvent, type KeyboardEvent } from "react";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth-client";
+
+// A field whose label sits inside it and rises to the top edge once the field is focused or filled. The placeholder
+// is a single space so `:placeholder-shown` tells an empty field from a filled one.
+const FIELD =
+  "peer h-15 w-full rounded-xl border-2 border-transparent bg-[#eef2f8] pt-5 pl-12 text-base text-foreground outline-none transition-[background-color,border-color,box-shadow] placeholder:text-transparent hover:bg-[#e6ecf5] focus:border-[#113d7c] focus:bg-white focus:shadow-[0_0_0_4px_rgb(17_61_124/0.12)] aria-[invalid=true]:border-danger";
+const FLOATING_LABEL =
+  "pointer-events-none absolute top-1/2 left-12 -translate-y-1/2 text-base text-muted-foreground transition-all duration-150 peer-focus:top-4 peer-focus:text-xs peer-focus:font-semibold peer-focus:text-[#113d7c] peer-[:not(:placeholder-shown)]:top-4 peer-[:not(:placeholder-shown)]:text-xs peer-[:not(:placeholder-shown)]:font-semibold";
+const FIELD_ICON =
+  "pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-muted-foreground transition-colors peer-focus:text-[#113d7c]";
 
 export function LoginForm() {
   const [error, setError] = useState<string | null>(null);
@@ -39,38 +46,32 @@ export function LoginForm() {
 
   return (
     <form onSubmit={onSubmit} className="flex flex-col">
-      <div className="flex flex-col gap-4">
-        <div className="flex flex-col gap-1.5">
-          <Label
-            htmlFor="username"
-            className="text-sm font-medium text-foreground"
-          >
-            Usuario
-          </Label>
-          <Input
+      <div className="flex flex-col gap-3.5">
+        <div className="relative">
+          <input
             id="username"
-            className="h-12 rounded-lg border-2 border-input bg-card shadow-none transition-colors hover:border-muted-foreground/60 focus-visible:border-foreground focus-visible:ring-[3px] focus-visible:ring-plate px-4 text-base"
+            className={FIELD}
             name="username"
+            placeholder=" "
             autoComplete="username"
             autoCapitalize="none"
             spellCheck={false}
             aria-invalid={error ? true : undefined}
             required
           />
+          <UserRound aria-hidden className={FIELD_ICON} />
+          <label htmlFor="username" className={FLOATING_LABEL}>
+            Usuario
+          </label>
         </div>
 
-        <div className="flex flex-col">
-          <Label
-            htmlFor="password"
-            className="text-sm font-medium text-foreground"
-          >
-            Contraseña
-          </Label>
+        <div>
           <div className="relative">
-            <Input
+            <input
               id="password"
-              className="h-12 rounded-lg border-2 border-input bg-card shadow-none transition-colors hover:border-muted-foreground/60 focus-visible:border-foreground focus-visible:ring-[3px] focus-visible:ring-plate pr-12 pl-4 text-base"
+              className={`${FIELD} pr-13`}
               name="password"
+              placeholder=" "
               type={showPassword ? "text" : "password"}
               autoComplete="current-password"
               aria-invalid={error ? true : undefined}
@@ -80,48 +81,47 @@ export function LoginForm() {
               onBlur={() => setCapsLock(false)}
               required
             />
+            <KeyRound aria-hidden className={FIELD_ICON} />
+            <label htmlFor="password" className={FLOATING_LABEL}>
+              Contraseña
+            </label>
             <button
               type="button"
               onClick={() => setShowPassword((v) => !v)}
-              aria-label={
-                showPassword ? "Ocultar contraseña" : "Mostrar contraseña"
-              }
+              aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
               aria-pressed={showPassword}
-              className="absolute inset-y-0 right-0 flex w-12 items-center justify-center rounded-r-lg text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+              className="absolute top-1/2 right-2 grid size-11 -translate-y-1/2 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-[#113d7c]/8 hover:text-[#113d7c] focus-visible:outline-2 focus-visible:outline-ring"
             >
-              {showPassword ? (
-                <EyeOff className="size-5" />
-              ) : (
-                <Eye className="size-5" />
-              )}
+              {showPassword ? <EyeOff className="size-5" /> : <Eye className="size-5" />}
             </button>
           </div>
           {capsLock ? (
-            <p
-              id="caps-lock"
-              className="text-sm font-medium text-warn-foreground"
-            >
+            <p id="caps-lock" className="mt-1.5 text-sm font-medium text-warn-foreground">
               Tienes activadas las mayúsculas.
             </p>
           ) : null}
         </div>
       </div>
 
-      <label className="mt-3 flex min-h-11 items-center gap-2.5 text-sm text-muted-foreground select-none">
-        <input
-          type="checkbox"
-          name="remember"
-          defaultChecked
-          className="size-4"
-        />
+      {/* Keep signed in, as a switch. */}
+      <label className="mt-4 flex min-h-11 cursor-pointer items-center gap-3 text-sm text-muted-foreground select-none">
+        <span className="relative inline-flex shrink-0">
+          <input type="checkbox" name="remember" defaultChecked className="peer sr-only" />
+          <span
+            aria-hidden
+            className="h-6 w-11 rounded-full bg-[#cfd8e6] transition-colors peer-checked:bg-[#53910c] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring"
+          />
+          <span
+            aria-hidden
+            className="absolute top-1 left-1 size-4 rounded-full bg-white shadow-sm transition-transform peer-checked:translate-x-5"
+          />
+        </span>
         Mantener la sesión iniciada en este equipo
       </label>
 
       {error ? (
-        <p
-          role="alert"
-          className="mt-3 rounded-md bg-danger px-4 py-3 text-sm font-medium text-danger-foreground"
-        >
+        <p role="alert" className="mt-3 flex items-center gap-2.5 rounded-xl bg-danger px-4 py-3 text-sm font-medium text-danger-foreground">
+          <AlertCircle aria-hidden className="size-4.5 shrink-0" />
           {error}
         </p>
       ) : null}
@@ -129,15 +129,15 @@ export function LoginForm() {
       <button
         type="submit"
         disabled={pending}
-        className="mt-8 flex cursor-pointer h-12 items-center justify-center gap-2 rounded-lg border-[3px] border-foreground bg-plate text-base font-black tracking-[0.04em] uppercase text-plate-foreground transition-colors hover:bg-[#f5c800] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:bg-[#e6bc00] disabled:cursor-not-allowed disabled:opacity-70"
+        className="group relative mt-6 flex h-14 cursor-pointer items-center justify-center overflow-hidden rounded-xl bg-plate text-base font-semibold text-plate-foreground transition-[background-color,transform] hover:bg-plate/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-70"
       >
-        {pending ? (
-          <Loader2
-            aria-hidden
-            className="size-4 animate-spin motion-reduce:animate-none "
-          />
-        ) : null}
         {pending ? "Ingresando…" : "Ingresar"}
+        <span
+          aria-hidden
+          className="absolute top-1/2 right-2 grid size-10 -translate-y-1/2 place-items-center rounded-lg text-[#FFFFFF] transition-transform group-hover:translate-x-0.5 group-disabled:translate-x-0"
+        >
+          {pending ? <Loader2 className="size-4.5 animate-spin motion-reduce:animate-none" /> : <ArrowRight className="size-4.5" />}
+        </span>
       </button>
     </form>
   );

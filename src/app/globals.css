@@ -340,12 +340,23 @@ body:has([data-theme="orange"]) {
     --foreground: #18181b;
     --background: #f4f4f5;
     --card: #ffffff;
-    --plate: #ffd400;
-    --plate-foreground: #0b0b0c;
+    --plate: #113d7c;
+    --plate-foreground: #ffffff;
     --input: #d4d4d8;
     --muted-foreground: #52525b;
-    --brand: #a16207;
-    --ring: #a16207;
+    --brand: #113d7c;
+    --ring: #113d7c;
+  }
+  /* The same sign-in set on the dark brand blue: white fields' edges and a white button. */
+  .login-theme-dark {
+    --foreground: #ffffff;
+    --card: rgb(255 255 255 / 0.06);
+    --plate: #ffffff;
+    --plate-foreground: #0d3166;
+    --input: rgb(255 255 255 / 0.28);
+    --muted-foreground: #c9d3e3;
+    --brand: #ffffff;
+    --ring: #ffffff;
   }
   .brand-texture {
     background-image: radial-gradient(oklch(0.3 0.02 var(--tint-hue) / 0.1) 1px, transparent 1px);
