@@ -1,6 +1,7 @@
-import { and, desc, eq, gte, inArray, isNull, like, lte, notExists, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, like, lte, notExists, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { todayInBogota } from "@/modules/shared/domain/dates";
+import type { EfkExpenseLinkPorts } from "../application/efk-expense-link";
 import type { EfkPorts, EfkRecord } from "../application/efk-sync";
 import type { EfkReconciliationPorts } from "../application/efk-reconciliation";
 import type { ExpenseWithoutEfkRow, PendingEfkRow } from "../domain/petty-cash-rows";
@@ -42,7 +43,7 @@ const efkColumns = (r: EfkRecord) => ({
   recordedAt: r.recordedAt,
 });
 
-export const efkRepository: EfkPorts & EfkReconciliationPorts = {
+export const efkRepository: EfkPorts & EfkReconciliationPorts & EfkExpenseLinkPorts = {
   async upsertEfks(records) {
     const existing = await db
       .select()
@@ -123,6 +124,43 @@ export const efkRepository: EfkPorts & EfkReconciliationPorts = {
     // An expense shared by several vehicles matches through any of its plates.
     const extras = await loadExtraVehicleLabels(rows.map((r) => r.id));
     return rows.map((r) => ({ ...r, extraVehicles: extras.get(r.id) ?? [] }));
+  },
+
+  async findExpenseForEfkLink(expenseId) {
+    const [row] = await db
+      .select({ id: expenses.id, nit: expenses.nit, value: expenses.value, efk: expenses.efk, createdAt: expenses.createdAt })
+      .from(expenses)
+      .where(eq(expenses.id, expenseId))
+      .limit(1);
+    return row ?? null;
+  },
+
+  async listPendingEfks(nit, since) {
+    // The EFK NIT is the expense one, or the expense one without its trailing check digit.
+    const efkNits = nit.length > 1 ? [nit, nit.slice(0, -1)] : [nit];
+    const rows = await db
+      .select()
+      .from(efks)
+      .where(
+        and(
+          eq(efks.annulled, false),
+          eq(efks.autoLinkBlocked, false),
+          gte(efks.date, since),
+          inArray(efks.nit, efkNits),
+          notExists(db.select({ one: sql`1` }).from(expenses).where(eq(expenses.efk, efks.number))),
+        ),
+      )
+      .orderBy(asc(efks.date), asc(sql`${efks.number}::numeric`));
+    return rows.map((r) => ({
+      number: r.number,
+      date: r.date,
+      nit: r.nit,
+      value: r.value,
+      detail: r.detail,
+      plates: r.plates,
+      annulled: r.annulled,
+      recordedAt: r.recordedAt,
+    }));
   },
 
   async linkExpenses(number, expenseIds) {

@@ -10,6 +10,7 @@ import { z, ZodError } from "zod";
 import { expireAfterAction } from "@/lib/cache-invalidation";
 import { ForbiddenError } from "@/lib/permissions";
 import { requirePettyCash } from "@/lib/session";
+import { todayInBogota } from "@/modules/shared/domain/dates";
 import { createSignedUploadUrl, listFolder, supabaseFileStorage } from "@/modules/documents/infrastructure/supabase-file-storage";
 import type { ActionResult } from "@/modules/vehicles/application/vehicle-actions";
 import { RuleError } from "@/modules/vehicles/domain/vehicle-rules";
@@ -20,7 +21,9 @@ import { pdfLibPages } from "../infrastructure/pdf-lib-pages";
 import { pettyCashRepository } from "../infrastructure/petty-cash-repository";
 import { createRateLimiter } from "@/lib/rate-limit";
 import { efkRepository } from "../infrastructure/efk-repository";
+import { createEfkExpenseLink, linkPendingEfksSafely } from "./efk-expense-link";
 import { createEfkReconciliation } from "./efk-reconciliation";
+import { isAutoLinkEnabled } from "./efk-sync";
 import { assignEfkSchema, unlinkEfkSchema } from "./efk-schemas";
 import { createInvoiceImport } from "./invoice-import";
 import { createPettyCashCommands, PettyCashError, type AttachmentUpload, type LogbookDuplicate } from "./petty-cash-commands";
@@ -37,6 +40,14 @@ const invoiceImport = createInvoiceImport(
 );
 
 const efkReconciliation = createEfkReconciliation(efkRepository);
+const efkExpenseLink = createEfkExpenseLink(efkRepository);
+
+/**
+ * An expense just saved without an EFK may fit an EFK that arrived before it was complete: link it now so the
+ * screen shows it right away. It never fails the save; `run` revalidates the caja pages afterwards.
+ */
+const linkPendingEfks = (expenseIds: ReadonlyArray<number | null | undefined>) =>
+  linkPendingEfksSafely(efkExpenseLink, expenseIds, { autoLink: isAutoLinkEnabled(process.env.SYSCAFE_EFK_AUTOLINK), today: todayInBogota() });
 
 const formValues =(fd: FormData) => Object.fromEntries(fd.entries());
 
@@ -122,6 +133,7 @@ export async function createExpenseAction(ledgerId: number, fd: FormData): Promi
     const input = expenseSchema.parse(formValues(fd));
     const saved = await commands.addExpense(userId, ledgerIdSchema.parse(ledgerId), input, await readUpload(fd));
     if (saved.duplicate) return { duplicate: saved.duplicate };
+    await linkPendingEfks([saved.expenseId]);
     refreshLogbook();
     return "Gasto registrado.";
   });
@@ -135,6 +147,7 @@ export async function updateExpenseAction(id: number, fd: FormData): Promise<Exp
       remove: fd.get("removeAttachment") === "on",
     });
     if (saved.duplicate) return { duplicate: saved.duplicate };
+    await linkPendingEfks([saved.expenseId]);
     refreshLogbook();
     return "Gasto actualizado.";
   });
@@ -187,6 +200,7 @@ export async function importExpensesAction(ledgerId: number, path: string, fileN
       path: z.string().min(1).max(300).parse(path),
       fileName: z.string().max(200).parse(fileName),
     });
+    await linkPendingEfks(summary.expenseIds);
     return importMessage(summary);
   });
 }

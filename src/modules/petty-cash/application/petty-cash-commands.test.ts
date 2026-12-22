@@ -52,7 +52,7 @@ function ports(over: Partial<PettyCashPorts> = {}): PettyCashPorts {
     findLedger: vi.fn(async () => ({ id: 1, date: "2026-10-01" })),
     deleteLedger: vi.fn(async () => ["u/a.pdf"] as string[] | null),
     findVehicleByPlate: vi.fn(async (plate: string) => FLEET.find((v) => v.plate === plate) ?? null),
-    insertExpense: vi.fn(async () => undefined),
+    insertExpense: vi.fn(async () => ({ id: 55 })),
     findExpense: vi.fn(async () => ({
       id: 4,
       ledgerId: 1,
@@ -435,7 +435,7 @@ describe("sending an expense to the logbook", () => {
     it("creates the entry with the expense's data, in the same write", async () => {
       const p = onLedger();
       const result = await createPettyCashCommands(p, storage()).addExpense(USER, 1, expenseInput(checked()), null);
-      expect(result).toEqual({ duplicate: null });
+      expect(result).toEqual({ duplicate: null, expenseId: 55 });
       expect(p.insertExpense).toHaveBeenCalledWith(1, expect.objectContaining({ logbook: { entries: [entry], adoptServiceId: null } }));
     });
 
@@ -483,7 +483,7 @@ describe("sending an expense to the logbook", () => {
       const p = onLedger({ findUnlinkedService: vi.fn(async () => existing) });
       const input = expenseInput({ ...checked(), logbookDuplicate: { action: "link", serviceId: 31 } });
       const result = await createPettyCashCommands(p, storage()).addExpense(USER, 1, input, null);
-      expect(result).toEqual({ duplicate: null });
+      expect(result).toEqual({ duplicate: null, expenseId: 55 });
       expect(p.insertExpense).toHaveBeenCalledWith(1, expect.objectContaining({ logbook: { entries: [entry], adoptServiceId: 31 } }));
     });
 
@@ -507,7 +507,7 @@ describe("sending an expense to the logbook", () => {
     it("creates the entry when the box is checked on an expense that had none", async () => {
       const p = onLedger({ findExpense: vi.fn(async () => noRepair) });
       const result = await createPettyCashCommands(p, storage()).updateExpense(USER, 4, expenseInput(checked()), change);
-      expect(result).toEqual({ duplicate: null });
+      expect(result).toEqual({ duplicate: null, expenseId: 4 });
       expect(vi.mocked(p.updateExpense).mock.calls[0][1].logbook).toEqual({ entries: [entry], adoptServiceId: null });
     });
 
@@ -517,7 +517,7 @@ describe("sending an expense to the logbook", () => {
         findUnlinkedService: vi.fn(async () => existing),
       });
       const result = await createPettyCashCommands(p, storage()).updateExpense(USER, 4, expenseInput(checked({ km: null })), change);
-      expect(result).toEqual({ duplicate: null });
+      expect(result).toEqual({ duplicate: null, expenseId: 4 });
       expect(p.findUnlinkedService).not.toHaveBeenCalled();
       expect(vi.mocked(p.updateExpense).mock.calls[0][1].logbook).toEqual({ entries: [{ ...entry, km: null }], adoptServiceId: null });
     });

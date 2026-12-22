@@ -344,7 +344,7 @@ export const pettyCashRepository: PettyCashPorts = {
 
   async insertExpense(ledgerId, values) {
     const { attachment, logbook, extraVehicles: extras, ...rest } = values;
-    await db.transaction(async (tx) => {
+    return db.transaction(async (tx) => {
       const [row] = await tx
         .insert(expenses)
         // An EFK typed in the form is a person's; the SysCafé sync sets its own links later.
@@ -352,6 +352,7 @@ export const pettyCashRepository: PettyCashPorts = {
         .returning({ id: expenses.id });
       if (extras && extras.length > 0) await syncExtraVehicles(tx, row.id, extras);
       if (logbook) await syncLogbook(tx, row.id, logbook);
+      return { id: row.id };
     });
   },
 

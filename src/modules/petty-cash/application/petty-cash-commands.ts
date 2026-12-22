@@ -114,10 +114,11 @@ export interface LogbookDuplicate {
   plate?: string;
 }
 
-/** `duplicate` is set when nothing was saved because the user must first decide about an existing entry. */
-export interface ExpenseSaveResult {
-  duplicate: LogbookDuplicate | null;
-}
+/**
+ * `duplicate` is set when nothing was saved because the user must first decide about an existing entry;
+ * otherwise the expense was saved and `expenseId` is its id.
+ */
+export type ExpenseSaveResult = { duplicate: LogbookDuplicate } | { duplicate: null; expenseId: number };
 
 export interface PettyCashPorts {
   /** Date, id and permanent number of every ledger of the user. */
@@ -138,8 +139,8 @@ export interface PettyCashPorts {
   listSuppliers(): Promise<SupplierEntry[]>;
   /** Invoice numbers of the user's expenses with this supplier NIT, leaving out `excludeExpenseId`. */
   listInvoiceNumbers(userId: string, nit: string, excludeExpenseId?: number): Promise<Array<string | null>>;
-  /** `logbook`: the entry to create in the same transaction (null or absent: none). */
-  insertExpense(ledgerId: number, values: ExpenseValues & { attachment: StoredAttachment | null; logbook?: LogbookWrite | null }): Promise<void>;
+  /** `logbook`: the entry to create in the same transaction (null or absent: none). Returns the new expense's id. */
+  insertExpense(ledgerId: number, values: ExpenseValues & { attachment: StoredAttachment | null; logbook?: LogbookWrite | null }): Promise<{ id: number }>;
   /** An expense of one of the user's ledgers. */
   findExpense(userId: string, id: number): Promise<{
     id: number;
@@ -358,14 +359,15 @@ export function createPettyCashCommands(ports: PettyCashPorts, storage: PettyCas
       if (duplicate) return { duplicate };
       // Bytes first: a row must never point at an object that does not exist.
       const attachment = file ? await store(userId, file) : null;
+      let created: { id: number };
       try {
-        await ports.insertExpense(ledgerId, { ...values, attachment, logbook: write });
+        created = await ports.insertExpense(ledgerId, { ...values, attachment, logbook: write });
       } catch (e) {
         if (attachment) await discard([attachment.path]);
         throw e;
       }
       await rememberSupplier(input);
-      return { duplicate: null };
+      return { duplicate: null, expenseId: created.id };
     },
 
     /** Saving through the edit form (also the review form) is the review: it clears the flag. */
@@ -401,7 +403,7 @@ export function createPettyCashCommands(ports: PettyCashPorts, storage: PettyCas
       }
       if (attachment !== undefined && current.attachmentPath) await discard([current.attachmentPath]);
       await rememberSupplier(input);
-      return { duplicate: null };
+      return { duplicate: null, expenseId: id };
     },
 
     async deleteExpense(userId: string, id: number) {

@@ -41,7 +41,7 @@ function ports(over: Partial<PettyCashPorts> = {}): PettyCashPorts {
     listFleet: vi.fn(async () => [{ id: 7, plate: "TRN-084" }]),
     listSuppliers: vi.fn(async () => []),
     listInvoiceNumbers: vi.fn(async () => [] as Array<string | null>),
-    insertExpense: vi.fn(async () => undefined),
+    insertExpense: vi.fn(async () => ({ id: 55 })),
     findExpense: vi.fn(async () => null),
     updateExpense: vi.fn(async () => true),
     deleteExpense: vi.fn(async () => true),
@@ -139,7 +139,7 @@ describe("importExpenses", () => {
   it("inserts every extracted expense with needs_review in the ledger", async () => {
     const { cmds, p } = build({ x: extractor({ expenses: [found(), found({ invoiceNumber: "FE-13", pages: [2] })], unreadablePages: [] }) });
     const result = await cmds.importExpenses(USER, 1, upload);
-    expect(result).toEqual({ added: 2, failed: 0, unreadablePages: [] });
+    expect(result).toEqual({ added: 2, failed: 0, unreadablePages: [], expenseIds: [55, 55] });
     expect(p.insertExpense).toHaveBeenCalledTimes(2);
     expect(p.insertExpense).toHaveBeenNthCalledWith(
       1,
@@ -167,7 +167,7 @@ describe("importExpenses", () => {
 
   it("returns an empty result when no invoice was found, and stores nothing", async () => {
     const { cmds, p, s } = build({ x: extractor({ expenses: [], unreadablePages: [] }) });
-    expect(await cmds.importExpenses(USER, 1, upload)).toEqual({ added: 0, failed: 0, unreadablePages: [] });
+    expect(await cmds.importExpenses(USER, 1, upload)).toEqual({ added: 0, failed: 0, unreadablePages: [], expenseIds: [] });
     expect(p.insertExpense).not.toHaveBeenCalled();
     expect(s.put).not.toHaveBeenCalled();
   });
@@ -338,14 +338,14 @@ describe("importExpenses", () => {
   });
 
   it("keeps going when one expense cannot be saved, removing its attachment", async () => {
-    const insert = vi.fn().mockRejectedValueOnce(new Error("db")).mockResolvedValue(undefined);
+    const insert = vi.fn().mockRejectedValueOnce(new Error("db")).mockResolvedValue({ id: 56 });
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { cmds, s } = build({
       p: ports({ insertExpense: insert }),
       x: extractor({ expenses: [found(), found({ invoiceNumber: "FE-13", pages: [2] })], unreadablePages: [] }),
     });
     const result = await cmds.importExpenses(USER, 1, upload);
-    expect(result).toMatchObject({ added: 1, failed: 1 });
+    expect(result).toMatchObject({ added: 1, failed: 1, expenseIds: [56] });
     const firstPath = vi.mocked(s.put).mock.calls[0][0];
     expect(s.remove).toHaveBeenCalledWith([firstPath]);
   });

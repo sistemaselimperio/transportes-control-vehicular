@@ -166,7 +166,7 @@ export function createInvoiceImport(
       return { path, uploadUrl: await storage.createUploadUrl(path) };
     },
 
-    async importExpenses(userId: string, ledgerId: number, upload: { path: string; fileName: string }): Promise<ImportSummary> {
+    async importExpenses(userId: string, ledgerId: number, upload: { path: string; fileName: string }): Promise<ImportSummary & { expenseIds: number[] }> {
       // Only an object this user was given may be read (and deleted) here; anything else is never touched.
       // Exact match of the shape prepareUpload issues: a prefix check lets encoded dot segments (`%2e%2e`) through.
       const prefix = `${userId}/tmp/`;
@@ -208,6 +208,7 @@ export function createInvoiceImport(
 
         let added = 0;
         let failed = 0;
+        const expenseIds: number[] = [];
         // One at a time: an invoice repeated inside the same file is flagged against the one saved just before.
         for (const item of output.expenses) {
           const values = toValues(item, { owners, fleet, suppliers });
@@ -221,7 +222,8 @@ export function createInvoiceImport(
           };
           const attachment = await attach(userId, source, item.pages);
           try {
-            await ports.insertExpense(ledgerId, { ...row, attachment });
+            const created = await ports.insertExpense(ledgerId, { ...row, attachment });
+            expenseIds.push(created.id);
             added++;
           } catch (e) {
             console.error("petty cash import insert failed", e);
@@ -232,7 +234,7 @@ export function createInvoiceImport(
 
         const unreadablePages =
           type.kind === "pdf" ? validPages(output.unreadablePages, pageCount) : [];
-        return { added, failed, unreadablePages };
+        return { added, failed, unreadablePages, expenseIds };
       } finally {
         await discard([upload.path]);
       }
