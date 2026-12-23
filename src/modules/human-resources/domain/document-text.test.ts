@@ -183,6 +183,9 @@ describe("docBlocks", () => {
   it("returns only text when there is no table", () => {
     expect(docBlocks("a\nb")).toEqual([{ type: "text", text: "a\nb" }]);
   });
+  it("turns the signature marker into a block of its own", () => {
+    expect(docBlocks("Firma:\n{FIRMA_TRABAJADOR}\nLuis")).toEqual([{ type: "text", text: "Firma:" }, { type: "signature" }, { type: "text", text: "Luis" }]);
+  });
   it("weighs the label columns less than the value columns", () => {
     expect(tableColumnWeights([["a", "b"], ["c", "d", "e", "f"]])).toEqual([0.8, 1.2, 0.8, 1.2]);
   });

@@ -4,6 +4,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
+import type { ContractChangeInput } from "../domain/contract-change-notice";
 import { MONTHS_LONG, calendarDaysInclusive } from "../domain/document-dates";
 import type { DocumentCompany } from "../domain/document-types";
 import { DOTACION_SECCIONES, dotacionFilas, type DotacionInput } from "../domain/equipment-delivery";
@@ -369,6 +370,46 @@ export function DiasNoLaboradosForm({ value, onChange, companies }: FormProps<Di
             ))}
           </NativeSelect>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------ preaviso de modificación de contrato */
+
+export function ContractChangeForm({ value, onChange, companies }: FormProps<ContractChangeInput>) {
+  const set = <K extends keyof ContractChangeInput>(key: K, v: ContractChangeInput[K]) => onChange({ ...value, [key]: v });
+  const field = (key: Exclude<keyof ContractChangeInput, "empresaId">, label: string, type = "text") => (
+    <TextField id={`pm-${key}`} label={label} type={type} value={value[key]} onChange={(v) => set(key, v)} />
+  );
+
+  // Another company brings its own name, NIT and city.
+  const setCompany = (empresaId: string | null) => {
+    const company = companies.find((c) => c.id === empresaId);
+    onChange({ ...value, empresaId, ...(company ? { empresaNombre: company.name, empresaNit: company.nit ?? "", ciudad: company.city || value.ciudad } : {}) });
+  };
+
+  return (
+    <div className="space-y-3">
+      <FormSection>Contrato</FormSection>
+      {field("fechaVencimiento", "Fecha en que vence el contrato", "date")}
+      {!value.fechaVencimiento && <p className="text-xs text-muted-foreground">El empleado no tiene fecha de fin de contrato registrada. Escríbela aquí.</p>}
+
+      <FormSection>Trabajador</FormSection>
+      {field("nombre", "Nombre")}
+      {field("cedula", "Cédula")}
+
+      <FormSection>Empresa</FormSection>
+      <CompanyLogoSelect id="pm-empresa" value={value.empresaId} onChange={setCompany} companies={companies} />
+      <div className="grid grid-cols-2 gap-3">
+        {field("empresaNombre", "Empresa")}
+        {field("empresaNit", "NIT")}
+      </div>
+
+      <FormSection>Carta</FormSection>
+      <div className="grid grid-cols-2 gap-3">
+        {field("ciudad", "Ciudad")}
+        {field("fecha", "Fecha", "date")}
       </div>
     </div>
   );

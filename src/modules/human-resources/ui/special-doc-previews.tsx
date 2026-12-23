@@ -6,8 +6,10 @@ import { dvCarta, type DescuentoVacacionesInput } from "../domain/vacation-disco
 import { diasNoLaboradosCarta, type DiasNoLaboradosInput } from "../domain/unworked-days";
 import type { DotacionInput } from "../domain/equipment-delivery";
 import { calcLiquidacion, type LiquidacionCalc, type LiquidacionInput } from "../domain/liquidation";
+import { contractChangeBody, type ContractChangeInput } from "../domain/contract-change-notice";
 import { calcNomina, type NominaCalc, type NominaInput } from "../domain/payroll-slip";
 import { DotacionPreview } from "./equipment-preview";
+import { DocumentText } from "./document-text-view";
 import { CartaPreview } from "./letter-preview";
 import { LiquidacionPreview } from "./liquidation-preview";
 import { NominaPreview } from "./payroll-preview";
@@ -32,6 +34,21 @@ export function DvPreview({ input, logo }: { input: DescuentoVacacionesInput; lo
 
 export function DnlPreview({ input, logo }: { input: DiasNoLaboradosInput; logo: string | null }) {
   return <CartaPreview carta={diasNoLaboradosCarta(input)} logo={logo} />;
+}
+
+/** A letter of plain paragraphs on a white sheet. */
+function TextSheet({ text, logo, firma }: { text: string; logo: string | null; firma?: string | null }) {
+  return (
+    <div className="bg-white p-4 text-black sm:p-6">
+      {/* eslint-disable-next-line @next/next/no-img-element -- a guarded route or a data URL */}
+      {logo && <img src={logo} alt="Logo de la empresa" className="mb-6 h-16 object-contain" />}
+      <DocumentText text={text} firma={firma} />
+    </div>
+  );
+}
+
+export function PmPreview({ input, logo }: { input: ContractChangeInput; logo: string | null }) {
+  return <TextSheet text={contractChangeBody(input)} logo={logo} />;
 }
 
 /* ------------------------------------------- views of the signing links */
@@ -62,4 +79,8 @@ export function DvSharedPreview({ data, logo, firma }: SharedViewProps<{ input: 
 
 export function DnlSharedPreview({ data, logo, firma }: SharedViewProps<{ input: DiasNoLaboradosInput }>) {
   return <CartaPreview carta={diasNoLaboradosCarta(data.input)} logo={logo} firma={firma} />;
+}
+
+export function PmSharedPreview({ data, logo, firma }: SharedViewProps<{ input: ContractChangeInput }>) {
+  return <TextSheet text={contractChangeBody(data.input)} logo={logo} firma={firma} />;
 }

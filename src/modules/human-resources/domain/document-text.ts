@@ -58,6 +58,9 @@ export function renderDocument(category: string, ctx: DocContext): string {
 
 /* ------------------------------------------------- templates with variables */
 
+/** Where the worker signs in the text of a document with a form: alone on its line. */
+export const SIGNATURE_MARKER = "{FIRMA_TRABAJADOR}";
+
 export interface DocVariable {
   key: string;
   label: string;
@@ -170,7 +173,7 @@ export function draftTemplate(body: string): string {
 
 /* ------------------------------------------------------ tables in the text */
 
-export type DocBlock = { type: "text"; text: string } | { type: "table"; rows: string[][] };
+export type DocBlock = { type: "text"; text: string } | { type: "table"; rows: string[][] } | { type: "signature" };
 
 /** A table line starts with "|", e.g. "| Empleador | {EMPRESA} |". */
 function tableCells(line: string): string[] | null {
@@ -183,7 +186,7 @@ function tableCells(line: string): string[] | null {
     .map((c) => c.trim());
 }
 
-/** Splits the document into text blocks and tables (consecutive lines that start with "|"). */
+/** Splits the document into text blocks, tables (consecutive lines that start with "|") and the places where the worker signs. */
 export function docBlocks(text: string): DocBlock[] {
   const blocks: DocBlock[] = [];
   let buf: string[] = [];
@@ -193,6 +196,11 @@ export function docBlocks(text: string): DocBlock[] {
   };
   for (const line of text.split("\n")) {
     const cells = tableCells(line);
+    if (line.trim() === SIGNATURE_MARKER) {
+      flush();
+      blocks.push({ type: "signature" });
+      continue;
+    }
     if (!cells) {
       buf.push(line);
       continue;

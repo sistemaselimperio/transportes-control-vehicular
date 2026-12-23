@@ -9,9 +9,9 @@ import { SPECIAL_DOCUMENT_SPECS, findSpecialSpec, type AnyDocumentSpec } from ".
 import type { TemplateLike } from "../domain/document-types";
 import { calcLiquidacion } from "../domain/liquidation";
 import { calcNomina } from "../domain/payroll-slip";
-import { downloadDescuentoVacacionesPdf, downloadDiasNoLaboradosPdf, downloadDotacionPdf, downloadLiquidacionPdf, downloadNominaPdf, type PdfOutput } from "./document-pdf";
-import { DescuentoVacacionesForm, DiasNoLaboradosForm, DotacionForm, LiquidacionForm, NominaForm, type FormProps } from "./special-doc-forms";
-import { DnlPreview, DnlSharedPreview, DotPreview, DotSharedPreview, DvPreview, DvSharedPreview, LiqPreview, LiqSharedPreview, NomPreview, NomSharedPreview } from "./special-doc-previews";
+import { downloadContractChangePdf, downloadDescuentoVacacionesPdf, downloadDiasNoLaboradosPdf, downloadDotacionPdf, downloadLiquidacionPdf, downloadNominaPdf, type PdfOutput } from "./document-pdf";
+import { ContractChangeForm, DescuentoVacacionesForm, DiasNoLaboradosForm, DotacionForm, LiquidacionForm, NominaForm, type FormProps } from "./special-doc-forms";
+import { DnlPreview, DnlSharedPreview, DotPreview, DotSharedPreview, DvPreview, DvSharedPreview, LiqPreview, LiqSharedPreview, NomPreview, NomSharedPreview, PmPreview, PmSharedPreview } from "./special-doc-previews";
 
 export interface SharedParts<S> {
   Preview: ComponentType<{ data: S; logo: string | null; firma: string | null }>;
@@ -74,6 +74,13 @@ const UI_DOCS: readonly SpecialDocUi[] = [
     Preview: DnlPreview,
     downloadPdf: (i, logoUrl, output) => downloadDiasNoLaboradosPdf({ input: i, logoUrl, output }),
     share: { Preview: DnlSharedPreview, downloadPdf: (d, logoUrl, firma) => downloadDiasNoLaboradosPdf({ input: d.input, logoUrl, firma }) },
+  },
+  {
+    spec: specOf("preaviso_modificacion"),
+    Form: ContractChangeForm,
+    Preview: PmPreview,
+    downloadPdf: (i, logoUrl, output) => downloadContractChangePdf({ input: i, logoUrl, output }),
+    share: { Preview: PmSharedPreview, downloadPdf: (d, logoUrl, firma) => downloadContractChangePdf({ input: d.input, logoUrl, firma }) },
   },
 ];
 

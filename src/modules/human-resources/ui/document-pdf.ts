@@ -13,7 +13,8 @@ import {
   type LiquidacionCalc,
   type LiquidacionInput,
 } from "../domain/liquidation";
-import { docBlocks, tableColumnWeights } from "../domain/document-text";
+import { ACCEPTANCE_HEADING, contractChangeBody, type ContractChangeInput } from "../domain/contract-change-notice";
+import { SIGNATURE_MARKER, docBlocks, tableColumnWeights } from "../domain/document-text";
 import {
   fmtIngreso,
   fmtNum,
@@ -136,6 +137,12 @@ export async function downloadDocumentPdf(opts: {
   title: string;
   text: string;
   logoUrl?: string | null;
+  /** Firma del trabajador (PNG data URL). */
+  firma?: string | null;
+  /** Letra, interlineado y márgenes un poco menores, para que una carta quepa en una hoja. */
+  compact?: boolean;
+  /** Línea desde la que el resto del texto va junto: si no cabe, pasa completo a la hoja siguiente. */
+  keepTogetherFrom?: string;
   fileName?: string;
   output?: PdfOutput;
 }): Promise<boolean> {
@@ -145,29 +152,43 @@ export async function downloadDocumentPdf(opts: {
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
   const marginX = 20;
-  const marginTop = 20;
-  const marginBottom = 20;
+  const marginTop = opts.compact ? 15 : 20;
+  const marginBottom = opts.compact ? 15 : 20;
+  const logoH = opts.compact ? 18 : 24;
+  const fontSize = opts.compact ? 11 : 12;
   const maxW = pageW - marginX * 2;
   let y = marginTop;
 
   if (opts.logoUrl) {
     const img = await loadImage(opts.logoUrl);
     if (img) {
-      const scale = Math.min(maxW / img.w, 24 / img.h);
+      const scale = Math.min(maxW / img.w, logoH / img.h);
       const w = img.w * scale;
       const h = img.h * scale;
       const fmt = img.data.startsWith("data:image/png") ? "PNG" : "JPEG";
       doc.addImage(img.data, fmt, marginX, y, w, h);
-      y += h + 10;
+      y += h + (opts.compact ? 7 : 10);
     }
   }
 
   doc.setFont("times", "normal");
-  doc.setFontSize(12);
-  const lineH = 6.2;
+  doc.setFontSize(fontSize);
+  const lineH = opts.compact ? 4.7 : 6.2;
+  const signatureH = 18;
+
+  /* Alto del texto desde `keepTogetherFrom` hasta su último renglón, con el espacio de la firma. */
+  const closingHeight = (from: string) =>
+    opts.text
+      .slice(opts.text.lastIndexOf(from))
+      .split("\n")
+      .reduce((sum, line) => sum + (line === SIGNATURE_MARKER ? signatureH + lineH : (line ? (doc.splitTextToSize(line, maxW) as string[]).length : 1) * lineH), -lineH);
 
   const writeText = (text: string) => {
     for (const para of text.split("\n")) {
+      if (para && para === opts.keepTogetherFrom && y + closingHeight(para) > pageH - marginBottom) {
+        doc.addPage();
+        y = marginTop;
+      }
       const lines = para.length ? doc.splitTextToSize(para, maxW) : [""];
       for (const line of lines) {
         if (y > pageH - marginBottom) {
@@ -213,12 +234,28 @@ export async function downloadDocumentPdf(opts: {
       y += h;
     }
     doc.setFont("times", "normal");
-    doc.setFontSize(12);
+    doc.setFontSize(fontSize);
+    y += lineH;
+  };
+
+  /* Línea donde firma el trabajador, sin separarla de los datos que van debajo. */
+  const writeSignature = () => {
+    const h = signatureH;
+    const sigW = 70;
+    if (y + h + lineH * 3 > pageH - marginBottom) {
+      doc.addPage();
+      y = marginTop;
+    }
+    y += h;
+    if (opts.firma) doc.addImage(opts.firma, "PNG", marginX, y - h - 1, Math.min(sigW, (h * 600) / 220), h);
+    doc.setLineWidth(0.2);
+    doc.line(marginX, y, marginX + sigW, y);
     y += lineH;
   };
 
   for (const block of docBlocks(opts.text)) {
     if (block.type === "table") writeTable(block.rows);
+    else if (block.type === "signature") writeSignature();
     else writeText(block.text);
   }
 
@@ -909,6 +946,24 @@ export function downloadDiasNoLaboradosPdf(opts: {
     logoUrl: opts.logoUrl,
     firma: opts.firma,
     fileName: opts.fileName ?? pdfFileName(`Dias no laborados ${opts.input.nombre}`),
+    output: opts.output,
+  });
+}
+
+/** Preaviso de modificación de contrato. */
+export function downloadContractChangePdf(opts: {
+  input: ContractChangeInput;
+  logoUrl?: string | null;
+  firma?: string | null;
+  output?: PdfOutput;
+}): Promise<boolean> {
+  return downloadDocumentPdf({
+    title: `Preaviso modificacion contrato ${opts.input.nombre}`,
+    text: contractChangeBody(opts.input),
+    compact: true,
+    keepTogetherFrom: ACCEPTANCE_HEADING,
+    logoUrl: opts.logoUrl,
+    firma: opts.firma,
     output: opts.output,
   });
 }

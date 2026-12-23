@@ -1,7 +1,7 @@
 import { docBlocks, tableColumnWeights } from "../domain/document-text";
 
-/** The document text with the "| a | b |" tables drawn as tables. */
-export function DocumentText({ text }: { text: string }) {
+/** The document text with the "| a | b |" tables drawn as tables and a line where the worker signs. */
+export function DocumentText({ text, firma }: { text: string; firma?: string | null }) {
   return (
     <div className="font-sans text-sm leading-relaxed">
       {docBlocks(text).map((b, idx) => {
@@ -10,6 +10,14 @@ export function DocumentText({ text }: { text: string }) {
             <pre key={idx} className="font-sans whitespace-pre-wrap">
               {b.text}
             </pre>
+          );
+        }
+        if (b.type === "signature") {
+          return (
+            <div key={idx} className="relative mt-20 w-64 max-w-full border-t border-current pb-1">
+              {/* eslint-disable-next-line @next/next/no-img-element -- data URL of the signature */}
+              {firma && <img src={firma} alt="Firma del trabajador" className="absolute bottom-full left-0 mb-0.5 h-16 object-contain" />}
+            </div>
           );
         }
         const weights = tableColumnWeights(b.rows);

@@ -4,6 +4,7 @@
  * the form, the preview and the PDF on top of these (`ui/special-docs.tsx`). The `key` is also the `kind` stored in the links.
  */
 import type { DocumentCompany, DocumentEmployee, TemplateLike } from "./document-types";
+import { contractChangeDefaults, contractChangeText, isContractChange, validateContractChange, type ContractChangeInput } from "./contract-change-notice";
 import { findSignableDoc, findSpecialDoc } from "./special-document";
 import {
   descuentoVacacionesDefaults,
@@ -106,14 +107,25 @@ const diasNoLaborados: DocumentSpec<DiasNoLaboradosInput> = {
   pack: (i) => ({ input: i }),
 };
 
+const preavisoModificacion: DocumentSpec<ContractChangeInput> = {
+  key: "preaviso_modificacion",
+  label: "preaviso de modificación de contrato",
+  matches: isContractChange,
+  defaults: ({ employee, company }) => contractChangeDefaults(employee, company),
+  validate: validateContractChange,
+  toText: contractChangeText,
+  logoPath: (i, { companies }) => dotacionLogoPath(i.empresaId, companies),
+  pack: (i) => ({ input: i }),
+};
+
 // The specs are typed by their own input; the lists below hold them all, so the input is `any` there.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type AnyDocumentSpec = DocumentSpec<any>;
 
 /** The order matters: the first one that matches the template wins. */
-export const SPECIAL_DOCUMENT_SPECS: readonly AnyDocumentSpec[] = [liquidacion, nomina, dotacion, descuentoVacaciones, diasNoLaborados];
+export const SPECIAL_DOCUMENT_SPECS: readonly AnyDocumentSpec[] = [liquidacion, nomina, dotacion, descuentoVacaciones, diasNoLaborados, preavisoModificacion];
 
-export const SIGNABLE_KINDS = ["liquidacion", "nomina", "dotacion", "descuento_vacaciones", "dias_no_laborados"] as const;
+export const SIGNABLE_KINDS = ["liquidacion", "nomina", "dotacion", "descuento_vacaciones", "dias_no_laborados", "preaviso_modificacion"] as const;
 export type SignableKind = (typeof SIGNABLE_KINDS)[number];
 
 export function findSpecialSpec(template: TemplateLike): AnyDocumentSpec | undefined {

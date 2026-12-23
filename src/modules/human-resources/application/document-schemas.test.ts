@@ -122,6 +122,11 @@ describe("parseShareInput", () => {
   it("rejects a kind that cannot be shared", () => {
     expect(() => parseShareInput("contrato", {})).toThrow();
   });
+  it("accepts a contract change notice and rejects a wrong date", () => {
+    const notice = { fecha: "2026-11-20", ciudad: "Tunja", empresaId: null, empresaNombre: "A", empresaNit: "1", nombre: "Ana", cedula: "1", fechaVencimiento: "2026-12-31" };
+    expect(parseShareInput("preaviso_modificacion", { ...notice, extra: "x" })).toEqual(notice);
+    expect(() => parseShareInput("preaviso_modificacion", { ...notice, fechaVencimiento: "mañana" })).toThrow();
+  });
   it("accepts a payroll receipt and rejects a wrong shape", () => {
     const nomina = { nombre: "Ana", cedula: "1", expedicion: "Tunja", fechaIngreso: "2026-01-01", mes: 11, anio: 2026, salario: 1_500_000, auxilio: 200_000, dias: 30, tasaSalud: 0.04, tasaPension: 0.04, otrasDeducciones: 0 };
     expect(parseShareInput("nomina", { ...nomina, extra: "x" })).toEqual(nomina);
