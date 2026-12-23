@@ -1,6 +1,7 @@
 /** What the two notices about a fixed-term contract share: their data, how it is filled and validated, and the dates. */
 import { MONTHS_LONG, todayISO } from "./document-dates";
 import type { DocumentCompany, DocumentEmployee } from "./document-types";
+import type { Gender } from "./employee";
 import { employerData } from "./employer-data";
 
 export interface ContractNoticeInput {
@@ -12,6 +13,8 @@ export interface ContractNoticeInput {
   empresaNombre: string;
   empresaNit: string;
   nombre: string;
+  /** Para "Señor/Señora"; ausente en los documentos anteriores al dato. */
+  genero?: Gender | null;
   cedula: string;
   /** ISO: día en que vence el contrato a término fijo. */
   fechaVencimiento: string;
@@ -27,6 +30,7 @@ export function contractNoticeDefaults(employee: DocumentEmployee, company?: Doc
     empresaNombre: employer.empresaNombre,
     empresaNit: employer.empleadorNit,
     nombre: employee.fullName,
+    genero: employee.gender ?? null,
     cedula: employee.cedula,
     fechaVencimiento: employee.contractEndDate ?? "",
   };

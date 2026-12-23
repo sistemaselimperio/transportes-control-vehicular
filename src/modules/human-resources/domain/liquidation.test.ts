@@ -43,6 +43,7 @@ const employee: DocumentEmployee = {
   phone: null,
   landline: null,
   idType: "cc",
+  gender: null,
   email: null,
   municipality: null,
   workLocation: null,

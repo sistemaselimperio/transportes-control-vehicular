@@ -3,6 +3,7 @@ import { blank, longDate, type ContractNoticeInput } from "./contract-notice";
 import { parseDate } from "./document-dates";
 import { SIGNATURE_MARKER } from "./document-text";
 import { letterDateLine } from "./employer-data";
+import { gendered } from "./gendered";
 
 /** Days before the end of the contract by which the worker must have the notice (art. 46 CST). */
 export const NOTICE_DAYS = 30;
@@ -26,7 +27,7 @@ export function terminationBody(i: ContractNoticeInput, receivedOn?: string | nu
   return [
     letterDateLine(i.ciudad, longDate(i.fecha)),
     "",
-    "Señor(a)",
+    gendered(i.genero, "Señor", "Señora", "Señor(a)"),
     blank(i.nombre.toUpperCase()),
     `C.C. ${blank(i.cedula)}`,
     "",

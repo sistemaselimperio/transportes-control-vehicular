@@ -21,7 +21,7 @@ describe("contractNoticeDefaults", () => {
   it("fills the employee, the company and the end of the contract", () => {
     expect(filled()).toEqual({
       fecha: "2026-11-20", ciudad: "Tunja", empresaId: "c1", empresaNombre: "Comercializadora Andina SAS", empresaNit: "900123456-1",
-      nombre: "Luis Pineda", cedula: "1053348102", fechaVencimiento: "2026-12-31",
+      nombre: "Luis Pineda", genero: null, cedula: "1053348102", fechaVencimiento: "2026-12-31",
     });
   });
   it("takes the city of the employee when the company has none, and leaves the unknown empty", () => {
@@ -50,7 +50,7 @@ describe("contractChangeBody", () => {
   it("states the end of the contract, not the day of the letter", () => {
     const text = contractChangeBody(filled());
     expect(text).toContain("Tunja, 20 de noviembre de 2026");
-    expect(text).toContain("el día 31 de diciembre de 2026 vence el contrato de trabajo a término fijo celebrado entre usted y Comercializadora Andina SAS identificado/a con NIT: 900123456-1.");
+    expect(text).toContain("el día 31 de diciembre de 2026 vence el contrato de trabajo a término fijo celebrado entre usted y Comercializadora Andina SAS con NIT: 900123456-1.");
     expect(text).toContain("Yo, LUIS PINEDA identificado/a con cédula de ciudadanía No. 1053348102 manifiesto que sí estoy de acuerdo con la modificación de mi contrato laboral a término indefinido");
   });
   it("has one place to sign, and the text of the history shows it as a line", () => {

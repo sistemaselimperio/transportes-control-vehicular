@@ -3,7 +3,9 @@ import { blank, longDate } from "./contract-notice";
 import { todayISO } from "./document-dates";
 import { EMPLOYER_SIGNATURE_MARKER } from "./document-text";
 import type { DocumentCompany, DocumentEmployee } from "./document-types";
+import type { Gender } from "./employee";
 import { employerData } from "./employer-data";
+import { gendered } from "./gendered";
 
 export interface EmploymentCertificateInput {
   /** ISO: fecha de expedición. */
@@ -17,6 +19,8 @@ export interface EmploymentCertificateInput {
   /** Cédula del representante; no está registrada en la app y es opcional. */
   representanteCedula: string;
   nombre: string;
+  /** Para "Señor/Señora"; ausente en los documentos anteriores al dato. */
+  genero?: Gender | null;
   /** "cédula de ciudadanía" o "Permiso por Protección Temporal (PPT)". */
   tipoDocumento: string;
   cedula: string;
@@ -45,6 +49,7 @@ export function employmentCertificateDefaults(employee: DocumentEmployee, compan
     representante: employer.empleador,
     representanteCedula: "",
     nombre: employee.fullName,
+    genero: employee.gender ?? null,
     tipoDocumento: employee.idType === "ppt" ? "Permiso por Protección Temporal (PPT)" : "cédula de ciudadanía",
     cedula: employee.cedula,
     cedulaLugar: employee.idIssuePlace ?? "",
@@ -55,7 +60,7 @@ export function employmentCertificateDefaults(employee: DocumentEmployee, compan
   };
 }
 
-const REQUIRED: ReadonlyArray<[Exclude<keyof EmploymentCertificateInput, "empresaId">, string]> = [
+const REQUIRED: ReadonlyArray<[Exclude<keyof EmploymentCertificateInput, "empresaId" | "genero">, string]> = [
   ["nombre", "Escribe el nombre del trabajador."],
   ["cedula", "Escribe el número de documento del trabajador."],
   ["cargo", "Escribe el cargo."],
@@ -88,9 +93,9 @@ export function employmentCertificateBody(i: EmploymentCertificateInput): string
     "CERTIFICACIÓN LABORAL",
     "",
     "",
-    `${blank(i.empresaNombre)}, con NIT ${blank(i.empresaNit)}, certifica que ${blank(i.nombre.toUpperCase())}, identificado/a con ${i.tipoDocumento} No. ${blank(i.cedula)}${place}, ${verb} en nuestra empresa mediante contrato de trabajo a término ${blank(i.tipoContrato)}, desde el ${longDate(i.fechaIngreso)}${until}, en el cargo de ${blank(i.cargo)}.`,
+    `${blank(i.empresaNombre)}, con NIT ${blank(i.empresaNit)}, certifica que ${blank(i.nombre.toUpperCase())}, ${gendered(i.genero, "identificado", "identificada", "identificado/a")} con ${i.tipoDocumento} No. ${blank(i.cedula)}${place}, ${verb} en nuestra empresa mediante contrato de trabajo a término ${blank(i.tipoContrato)}, desde el ${longDate(i.fechaIngreso)}${until}, en el cargo de ${blank(i.cargo)}.`,
     "",
-    `La presente certificación se expide a solicitud del interesado/a en ${blank(i.ciudad)}, el ${longDate(i.fecha)}, con destino a quien interese.`,
+    `La presente certificación se expide a solicitud ${gendered(i.genero, "del interesado", "de la interesada", "del interesado/a")} en ${blank(i.ciudad)}, el ${longDate(i.fecha)}, con destino a quien interese.`,
     "",
     "Atentamente,",
     "",

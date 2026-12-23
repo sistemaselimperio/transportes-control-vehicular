@@ -1,0 +1,1 @@
+ALTER TABLE "recursos_humanos"."employees" ADD COLUMN "gender" text;

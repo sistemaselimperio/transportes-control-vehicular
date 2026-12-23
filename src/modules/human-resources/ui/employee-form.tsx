@@ -8,7 +8,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { createEmployeeAction, updateEmployeeAction } from "../application/hr-actions";
 import { parseFormDraft, serializeFormDraft, type FormDraftValues } from "../domain/form-draft";
-import { ACCOUNT_TYPE_LABELS, CONTRACT_TYPE_LABELS, ID_TYPE_LABELS, STATUS_LABELS, type CompanyOption, type EmployeeRecord } from "../domain/employee";
+import { ACCOUNT_TYPE_LABELS, CONTRACT_TYPE_LABELS, GENDER_LABELS, ID_TYPE_LABELS, STATUS_LABELS, type CompanyOption, type EmployeeRecord } from "../domain/employee";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -159,6 +159,17 @@ function EmployeeFields({
           <TextInput name="phone" label="Celular" defaultValue={pick("phone", employee?.phone)} required inputMode="tel" />
           <TextInput name="landline" label="Teléfono" defaultValue={pick("landline", employee?.landline)} inputMode="tel" />
         </Pair>
+        <Field label="Sexo" htmlFor="gender">
+          <NativeSelect id="gender" name="gender" defaultValue={pick("gender", employee?.gender) ?? ""} aria-describedby="gender-hint">
+            <option value="">Sin registrar</option>
+            {Object.entries(GENDER_LABELS).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </NativeSelect>
+          <p id="gender-hint" className="text-xs text-muted-foreground">Los documentos lo usan para decir «señor» o «señora».</p>
+        </Field>
         <TextInput name="email" label="Correo" defaultValue={pick("email", employee?.email)} inputMode="email" placeholder="usuario@dominio.com" />
         <TextInput name="address" label="Dirección de residencia" defaultValue={pick("address", employee?.address)} />
       </Section>

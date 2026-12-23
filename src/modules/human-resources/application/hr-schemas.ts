@@ -1,7 +1,7 @@
 /** Zod schemas that parse the raw form values (strings) of the human-resources forms. */
 import { z } from "zod";
 import { dateField, textField } from "@/modules/vehicles/application/vehicle-action-schemas";
-import { ACCOUNT_TYPES, CONTRACT_TYPES, EMPLOYEE_STATUSES, ID_TYPES, TERMINATION_TYPES, type EmployeeValues, type TerminationValues } from "../domain/employee";
+import { ACCOUNT_TYPES, CONTRACT_TYPES, EMPLOYEE_STATUSES, GENDERS, ID_TYPES, TERMINATION_TYPES, type EmployeeValues, type TerminationValues } from "../domain/employee";
 
 const VALID_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const PHONE = /^\+?\d{6,15}$/;
@@ -42,6 +42,7 @@ export const employeeSchema = z
   .object({
     cedula: required("El número de documento es obligatorio.").refine((v) => /^\d{5,15}$/.test(v), "El número de documento debe tener solo números (5 a 15)."),
     idType: z.enum(ID_TYPES, "Elige el tipo de documento."),
+    gender: z.preprocess((v) => v || null, z.enum(GENDERS, "Elige si es hombre o mujer.").nullable()),
     idIssuePlace: textField,
     firstName: trimmed.refine((v) => NAME.test(v), "Los nombres deben tener mínimo 2 letras."),
     lastName: trimmed.refine((v) => NAME.test(v), "Los apellidos deben tener mínimo 2 letras."),

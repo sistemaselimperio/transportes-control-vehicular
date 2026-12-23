@@ -378,11 +378,16 @@ export function DiasNoLaboradosForm({ value, onChange, companies }: FormProps<Di
   );
 }
 
+/** Shown while the employee has no gender registered. */
+function GenderNotice() {
+  return <p className="text-xs text-muted-foreground">El documento dirá «o/a» porque la ficha del empleado no tiene registrado si es hombre o mujer.</p>;
+}
+
 /* ------------------------------------ preavisos de contrato */
 
 export function ContractNoticeForm({ value, onChange, companies }: FormProps<ContractNoticeInput>) {
   const set = <K extends keyof ContractNoticeInput>(key: K, v: ContractNoticeInput[K]) => onChange({ ...value, [key]: v });
-  const field = (key: Exclude<keyof ContractNoticeInput, "empresaId">, label: string, type = "text") => (
+  const field = (key: Exclude<keyof ContractNoticeInput, "empresaId" | "genero">, label: string, type = "text") => (
     <TextField id={`pm-${key}`} label={label} type={type} value={value[key]} onChange={(v) => set(key, v)} />
   );
 
@@ -400,6 +405,7 @@ export function ContractNoticeForm({ value, onChange, companies }: FormProps<Con
 
       <FormSection>Trabajador</FormSection>
       {field("nombre", "Nombre")}
+      {!value.genero && <GenderNotice />}
       {field("cedula", "Cédula")}
 
       <FormSection>Empresa</FormSection>
@@ -437,7 +443,7 @@ export function TerminationForm(props: FormProps<ContractNoticeInput>) {
 
 export function DriverContractForm({ value, onChange, companies }: FormProps<DriverContractInput>) {
   const set = <K extends keyof DriverContractInput>(key: K, v: DriverContractInput[K]) => onChange({ ...value, [key]: v });
-  const field = (key: Exclude<keyof DriverContractInput, "empresaId">, label: string, type = "text") => (
+  const field = (key: Exclude<keyof DriverContractInput, "empresaId" | "genero">, label: string, type = "text") => (
     <TextField id={`cc-${key}`} label={label} type={type} value={value[key]} onChange={(v) => set(key, v)} />
   );
   // Another company brings its own name, NIT and city.
@@ -456,6 +462,7 @@ export function DriverContractForm({ value, onChange, companies }: FormProps<Dri
       )}
       <FormSection>Trabajador</FormSection>
       {field("nombre", "Nombre")}
+      {!value.genero && <GenderNotice />}
       <div className="grid grid-cols-2 gap-3">
         {field("cedula", "Cédula")}
         {field("cedulaLugar", "Expedida en")}
@@ -495,7 +502,7 @@ export function DriverContractForm({ value, onChange, companies }: FormProps<Dri
 
 export function EmploymentCertificateForm({ value, onChange, companies }: FormProps<EmploymentCertificateInput>) {
   const set = <K extends keyof EmploymentCertificateInput>(key: K, v: EmploymentCertificateInput[K]) => onChange({ ...value, [key]: v });
-  const field = (key: Exclude<keyof EmploymentCertificateInput, "empresaId">, label: string, type = "text") => (
+  const field = (key: Exclude<keyof EmploymentCertificateInput, "empresaId" | "genero">, label: string, type = "text") => (
     <TextField id={`cl-${key}`} label={label} type={type} value={value[key]} onChange={(v) => set(key, v)} />
   );
   // Another company brings its own name, NIT, representative and city.
@@ -512,6 +519,7 @@ export function EmploymentCertificateForm({ value, onChange, companies }: FormPr
     <div className="space-y-3">
       <FormSection>Trabajador</FormSection>
       {field("nombre", "Nombre")}
+      {!value.genero && <GenderNotice />}
       <div className="grid grid-cols-2 gap-3">
         {field("cedula", "Número de documento")}
         {field("cedulaLugar", "Expedido en (opcional)")}

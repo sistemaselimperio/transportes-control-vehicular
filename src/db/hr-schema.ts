@@ -34,6 +34,8 @@ export const employees = recursosHumanos.table(
     lastName: text("last_name"),
     /** "cc" (cédula de ciudadanía) or "ppt" (Permiso por Protección Temporal). */
     idType: text("id_type").notNull().default("cc"),
+    /** "hombre" or "mujer", for the wording of the documents; null = not registered. */
+    gender: text().$type<"hombre" | "mujer">(),
     idIssuePlace: text("id_issue_place"),
     email: text(),
     phone: text(),

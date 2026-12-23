@@ -3,6 +3,7 @@ import { z } from "zod";
 import { DOC_CATEGORIES, LEGACY_CATEGORY_LABELS } from "../domain/document-text";
 import type { ContractNoticeInput } from "../domain/contract-notice";
 import type { DriverContractInput } from "../domain/driver-contract";
+import { GENDERS } from "../domain/employee";
 import { SPECIAL_DOCUMENT_SPECS, type SignableKind } from "../domain/document-kinds";
 import type { DescuentoVacacionesInput } from "../domain/vacation-discount";
 import type { DiasNoLaboradosInput } from "../domain/unworked-days";
@@ -151,6 +152,7 @@ const contractNoticeInputSchema = z.object({
   empresaId: z.uuid().nullable(),
   empresaNombre: text,
   empresaNit: text,
+  genero: z.enum(GENDERS).nullable().optional(),
   nombre: text,
   cedula: text,
   fechaVencimiento: isoOrEmpty,
@@ -162,6 +164,7 @@ const driverContractInputSchema = z.object({
   empresaId: z.uuid().nullable(),
   empresaNombre: text,
   empresaNit: text,
+  genero: z.enum(GENDERS).nullable().optional(),
   nombre: text,
   cedula: text,
   cedulaLugar: text,

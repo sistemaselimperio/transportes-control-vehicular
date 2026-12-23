@@ -3,6 +3,8 @@
  * a company that the document texts and PDFs read; the repository builds them from the tables.
  */
 
+import type { Gender } from "./employee";
+
 export interface DocumentEmployee {
   id: string;
   fullName: string;
@@ -17,6 +19,7 @@ export interface DocumentEmployee {
   phone: string | null;
   landline: string | null;
   idType: string | null;
+  gender: Gender | null;
   email: string | null;
   municipality: string | null;
   workLocation: string | null;

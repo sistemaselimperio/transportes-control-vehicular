@@ -2,7 +2,9 @@
 import { blank, longDate } from "./contract-notice";
 import { EMPLOYER_SIGNATURE_MARKER, SIGNATURE_MARKER } from "./document-text";
 import type { DocumentCompany, DocumentEmployee } from "./document-types";
+import type { Gender } from "./employee";
 import { employerData } from "./employer-data";
+import { gendered } from "./gendered";
 
 export interface DriverContractInput {
   ciudad: string;
@@ -13,6 +15,8 @@ export interface DriverContractInput {
   empresaNombre: string;
   empresaNit: string;
   nombre: string;
+  /** Para "Señor/Señora"; ausente en los documentos anteriores al dato. */
+  genero?: Gender | null;
   cedula: string;
   /** Lugar de expedición de la cédula. */
   cedulaLugar: string;
@@ -42,6 +46,7 @@ export function driverContractDefaults(employee: DocumentEmployee, company?: Doc
     empresaNombre: employer.empresaNombre,
     empresaNit: employer.empleadorNit,
     nombre: employee.fullName,
+    genero: employee.gender ?? null,
     cedula: employee.cedula,
     cedulaLugar: employee.idIssuePlace ?? "",
     direccion: employee.address ?? "",
@@ -55,7 +60,7 @@ export function driverContractDefaults(employee: DocumentEmployee, company?: Doc
   };
 }
 
-const REQUIRED: ReadonlyArray<[Exclude<keyof DriverContractInput, "empresaId">, string]> = [
+const REQUIRED: ReadonlyArray<[Exclude<keyof DriverContractInput, "empresaId" | "genero">, string]> = [
   ["nombre", "Escribe el nombre del trabajador."],
   ["cedula", "Escribe la cédula del trabajador."],
   ["cedulaLugar", "Escribe dónde se expidió la cédula."],
@@ -93,7 +98,7 @@ export function driverContractBody(i: DriverContractInput): string {
   return [
     "CONTRATO DE TRABAJO A TÉRMINO INDEFINIDO",
     "",
-    `En ${blank(i.ciudad)}, el ${inicio}, se celebra el presente CONTRATO DE TRABAJO – TÉRMINO INDEFINIDO entre la empresa ${empresa} con NIT. ${nit} de una parte como EMPLEADOR y de otra parte el/la señor/a ${nombre}, con cédula de ciudadanía No. ${cedula} de ${blank(i.cedulaLugar)}, como el TRABAJADOR, se ha convenido celebrar el presente contrato individual de trabajo regulado por el articulado de la Constitución Política De Colombia, Código Sustantivo del trabajo y C.P.T, y de la S.S, decretos, reglamentos y resoluciones vigentes y regidas además por las siguientes cláusulas.`,
+    `En ${blank(i.ciudad)}, el ${inicio}, se celebra el presente CONTRATO DE TRABAJO – TÉRMINO INDEFINIDO entre la empresa ${empresa} con NIT. ${nit} de una parte como EMPLEADOR y de otra parte ${gendered(i.genero, "el señor", "la señora", "el/la señor/a")} ${nombre}, con cédula de ciudadanía No. ${cedula} de ${blank(i.cedulaLugar)}, como el TRABAJADOR, se ha convenido celebrar el presente contrato individual de trabajo regulado por el articulado de la Constitución Política De Colombia, Código Sustantivo del trabajo y C.P.T, y de la S.S, decretos, reglamentos y resoluciones vigentes y regidas además por las siguientes cláusulas.`,
     "",
     `| Empleador | ${empresa} - NIT. ${nit} |`,
     `| Trabajador | ${nombre} |`,

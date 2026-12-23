@@ -19,6 +19,7 @@ export const blankEmployee: DocumentEmployee = {
   phone: null,
   landline: null,
   idType: null,
+  gender: null,
   email: null,
   municipality: null,
   workLocation: null,

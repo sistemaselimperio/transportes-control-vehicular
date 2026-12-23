@@ -51,6 +51,17 @@ describe("employeeSchema", () => {
     expect(result.success && [result.data.address, result.data.eps, result.data.position]).toEqual(["Calle 10 # 5-20", null, "Operaria"]);
   });
 
+  it("reads the gender, and leaves it unregistered when nothing is chosen", () => {
+    const gender = (patch: Record<string, string>) => {
+      const result = parse(patch);
+      return result.success ? result.data.gender : "error";
+    };
+    expect(gender({ gender: "mujer" })).toBe("mujer");
+    expect(gender({ gender: "" })).toBeNull();
+    expect(gender({})).toBeNull();
+    expect(message({ gender: "x" })).toBe("Elige si es hombre o mujer.");
+  });
+
   it("requires a cédula of 5 to 15 digits", () => {
     expect(message({ cedula: "" })).toBe("El número de documento es obligatorio.");
     expect(message({ cedula: "12-34" })).toBe("El número de documento debe tener solo números (5 a 15).");

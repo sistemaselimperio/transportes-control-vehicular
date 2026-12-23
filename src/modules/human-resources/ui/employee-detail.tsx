@@ -13,7 +13,7 @@ import { ActionMenu, type ActionMenuItem } from "@/modules/petty-cash/ui/action-
 import { formatDisplayDate } from "@/modules/shared/domain/dates";
 import { titleCase } from "@/modules/shared/domain/title-case";
 import { contractAlerts, contractRenewalLabel, contractRenewalStatus, isFixedTerm } from "../domain/contract";
-import { ACCOUNT_TYPE_LABELS, CONTRACT_TYPE_LABELS, ID_TYPE_LABELS, TERMINATION_LABELS, type CompanyOption, type EmployeeRecord, type TerminationRecord } from "../domain/employee";
+import { ACCOUNT_TYPE_LABELS, CONTRACT_TYPE_LABELS, GENDER_LABELS, ID_TYPE_LABELS, TERMINATION_LABELS, type CompanyOption, type EmployeeRecord, type TerminationRecord } from "../domain/employee";
 import { EMPLOYEE_TABS, EMPLOYEE_TAB_LABELS, fieldValue, initialsOf, sortNewestFirst, type EmployeeTab } from "../domain/employee-detail-tabs";
 import { AlertBadge, EmployeeStatusBadge } from "./employee-badges";
 import type { EmployeeNoveltiesView } from "../application/novelty-queries";
@@ -174,6 +174,7 @@ export function EmployeeDetail({
               <Group title="Datos personales" columns="wide">
                 <Datum label="Nombres" value={e.firstName} />
                 <Datum label="Apellidos" value={e.lastName} />
+                <Datum label="Sexo" value={e.gender && GENDER_LABELS[e.gender]} />
                 <Datum label="Tipo de documento" value={ID_TYPE_LABELS[e.idType] ?? e.idType} />
                 <Datum label="N° de documento" value={e.cedula} />
                 <Datum label="Lugar de expedición" value={e.idIssuePlace} />

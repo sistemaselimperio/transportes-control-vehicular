@@ -8,6 +8,7 @@ const actor = { userId: "user-1" };
 const employee = (patch: Partial<EmployeeValues> = {}): EmployeeValues => ({
   cedula: "1053344163",
   idType: "cc",
+  gender: null,
   idIssuePlace: null,
   firstName: "Ana",
   lastName: "Gómez",

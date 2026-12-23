@@ -2,12 +2,14 @@
 import type { IsoDate } from "@/modules/shared/domain/dates";
 
 export const ID_TYPES = ["cc", "ppt"] as const;
+export const GENDERS = ["hombre", "mujer"] as const;
 export const CONTRACT_TYPES = ["fijo", "indefinido"] as const;
 export const EMPLOYEE_STATUSES = ["activo", "retirado"] as const;
 export const ACCOUNT_TYPES = ["ahorros", "corriente"] as const;
 export const TERMINATION_TYPES = ["vencimiento", "renuncia", "justa_causa"] as const;
 
 export type IdType = (typeof ID_TYPES)[number];
+export type Gender = (typeof GENDERS)[number];
 export type ContractType = (typeof CONTRACT_TYPES)[number];
 export type EmployeeStatus = (typeof EMPLOYEE_STATUSES)[number];
 export type AccountType = (typeof ACCOUNT_TYPES)[number];
@@ -16,6 +18,11 @@ export type TerminationType = (typeof TERMINATION_TYPES)[number];
 export const ID_TYPE_LABELS: Record<string, string> = {
   cc: "Cédula de ciudadanía",
   ppt: "Permiso por Protección Temporal (PPT)",
+};
+
+export const GENDER_LABELS: Record<string, string> = {
+  hombre: "Hombre",
+  mujer: "Mujer",
 };
 
 export const CONTRACT_TYPE_LABELS: Record<string, string> = {
@@ -43,6 +50,8 @@ export const TERMINATION_LABELS: Record<string, string> = {
 export interface EmployeeValues {
   cedula: string;
   idType: IdType;
+  /** Only for the wording of the documents; null = not registered. */
+  gender: Gender | null;
   idIssuePlace: string | null;
   firstName: string;
   lastName: string;
@@ -88,6 +97,7 @@ export interface EmployeeRecord {
   id: string;
   cedula: string;
   idType: string;
+  gender: Gender | null;
   idIssuePlace: string | null;
   firstName: string | null;
   lastName: string | null;

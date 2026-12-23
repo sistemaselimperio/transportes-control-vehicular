@@ -25,6 +25,7 @@ const employee: DocumentEmployee = {
   phone: "3101234567",
   landline: null,
   idType: "cc",
+  gender: null,
   email: null,
   municipality: "Chiquinquirá",
   workLocation: "Sede principal",

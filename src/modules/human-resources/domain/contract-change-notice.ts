@@ -2,6 +2,7 @@
 import { blank, longDate, type ContractNoticeInput } from "./contract-notice";
 import { SIGNATURE_MARKER } from "./document-text";
 import { letterDateLine } from "./employer-data";
+import { gendered } from "./gendered";
 
 export function isContractChange(t: { category?: string | null; name?: string | null }): boolean {
   return /preaviso.*modificaci[oó]n/i.test(t.name ?? "");
@@ -17,7 +18,7 @@ export function contractChangeBody(i: ContractNoticeInput): string {
   return [
     letterDateLine(i.ciudad, longDate(i.fecha)),
     "",
-    "Señor(a)",
+    gendered(i.genero, "Señor", "Señora", "Señor(a)"),
     nombre,
     `C.C. ${blank(i.cedula)}`,
     "",
@@ -25,7 +26,7 @@ export function contractChangeBody(i: ContractNoticeInput): string {
     "",
     "Cordial saludo:",
     "",
-    `Por medio de la presente, nos permitimos informarle que el día ${longDate(i.fechaVencimiento)} vence el contrato de trabajo a término fijo celebrado entre usted y ${empresa} identificado/a con NIT: ${blank(i.empresaNit)}.`,
+    `Por medio de la presente, nos permitimos informarle que el día ${longDate(i.fechaVencimiento)} vence el contrato de trabajo a término fijo celebrado entre usted y ${empresa} con NIT: ${blank(i.empresaNit)}.`,
     "",
     "En virtud de lo dispuesto en el artículo 46 del Código Sustantivo del Trabajo y considerando la continuidad, necesidad permanente de su cargo y buen desempeño, la empresa ha decidido modificar la modalidad del contrato actual, pasando de término fijo a término indefinido, con el fin de fortalecer la estabilidad laboral y la permanencia de su vínculo con la organización.",
     "",
@@ -43,7 +44,7 @@ export function contractChangeBody(i: ContractNoticeInput): string {
     "",
     ACCEPTANCE_HEADING,
     "",
-    `Yo, ${nombre} identificado/a con cédula de ciudadanía No. ${blank(i.cedula)} manifiesto que sí estoy de acuerdo con la modificación de mi contrato laboral a término indefinido, según lo indicado en la presente comunicación.`,
+    `Yo, ${nombre} ${gendered(i.genero, "identificado", "identificada", "identificado/a")} con cédula de ciudadanía No. ${blank(i.cedula)} manifiesto que sí estoy de acuerdo con la modificación de mi contrato laboral a término indefinido, según lo indicado en la presente comunicación.`,
     "",
     SIGNATURE_MARKER,
     `C.C. ${blank(i.cedula)}`,

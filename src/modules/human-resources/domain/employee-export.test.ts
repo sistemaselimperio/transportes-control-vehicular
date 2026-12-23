@@ -42,6 +42,7 @@ const employee: EmployeeRecord = {
   id: "e1",
   cedula: "1053",
   idType: "cc",
+  gender: null,
   idIssuePlace: "Bogotá",
   firstName: "Ana",
   lastName: "Pérez",
