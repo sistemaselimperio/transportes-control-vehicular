@@ -1,67 +1,17 @@
 /** Preaviso de modificación de contrato: de término fijo a término indefinido, con la aceptación del trabajador. */
-import { MONTHS_LONG, todayISO } from "./document-dates";
+import { blank, longDate, type ContractNoticeInput } from "./contract-notice";
 import { SIGNATURE_MARKER } from "./document-text";
-import type { DocumentCompany, DocumentEmployee } from "./document-types";
-import { employerData, letterDateLine } from "./employer-data";
-
-export interface ContractChangeInput {
-  /** ISO: fecha de la carta. */
-  fecha: string;
-  ciudad: string;
-  /** Empresa cuyo logo lleva la carta; por defecto la del empleado. */
-  empresaId: string | null;
-  empresaNombre: string;
-  empresaNit: string;
-  nombre: string;
-  cedula: string;
-  /** ISO: día en que vence el contrato a término fijo. */
-  fechaVencimiento: string;
-}
+import { letterDateLine } from "./employer-data";
 
 export function isContractChange(t: { category?: string | null; name?: string | null }): boolean {
   return /preaviso.*modificaci[oó]n/i.test(t.name ?? "");
 }
 
-/** Everything comes from the employee and their company; it stays editable in the form. */
-export function contractChangeDefaults(employee: DocumentEmployee, company?: DocumentCompany | null): ContractChangeInput {
-  const employer = employerData(company);
-  return {
-    fecha: todayISO(),
-    ciudad: employer.ciudad || (employee.municipality ?? ""),
-    empresaId: employee.companyId,
-    empresaNombre: employer.empresaNombre,
-    empresaNit: employer.empleadorNit,
-    nombre: employee.fullName,
-    cedula: employee.cedula,
-    fechaVencimiento: employee.contractEndDate ?? "",
-  };
-}
-
-export function validateContractChange(i: ContractChangeInput): string | null {
-  if (!i.nombre.trim()) return "Escribe el nombre del trabajador.";
-  if (!i.cedula.trim()) return "Escribe la cédula del trabajador.";
-  if (!i.empresaNombre.trim()) return "Escribe el nombre de la empresa.";
-  if (!i.empresaNit.trim()) return "Escribe el NIT de la empresa.";
-  if (!i.fecha.trim()) return "Indica la fecha de la carta.";
-  if (!i.fechaVencimiento.trim()) return "Indica la fecha en que vence el contrato.";
-  return null;
-}
-
 /** Where the acceptance starts: the signature never goes to another page without it. */
 export const ACCEPTANCE_HEADING = "Recibido y aceptado:";
 
-const BLANK_LINE = "____________________";
-const blank = (v: string) => v.trim() || BLANK_LINE;
-
-/** "31 de diciembre de 2026", or a blank to fill. */
-function longDate(iso: string): string {
-  const [y, m, d] = iso.split("-");
-  const month = MONTHS_LONG[Number(m) - 1];
-  return y && d && month ? `${Number(d)} de ${month.toLowerCase()} de ${y}` : BLANK_LINE;
-}
-
 /** The whole letter, with the marker where the worker signs. */
-export function contractChangeBody(i: ContractChangeInput): string {
+export function contractChangeBody(i: ContractNoticeInput): string {
   const nombre = blank(i.nombre.toUpperCase());
   const empresa = blank(i.empresaNombre);
   return [
@@ -101,6 +51,6 @@ export function contractChangeBody(i: ContractChangeInput): string {
 }
 
 /** The letter as the history keeps it: a plain line where the worker signs. */
-export function contractChangeText(i: ContractChangeInput): string {
+export function contractChangeText(i: ContractNoticeInput): string {
   return contractChangeBody(i).replace(SIGNATURE_MARKER, "______________________");
 }

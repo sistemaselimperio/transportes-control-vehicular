@@ -125,6 +125,7 @@ describe("parseShareInput", () => {
   it("accepts a contract change notice and rejects a wrong date", () => {
     const notice = { fecha: "2026-11-20", ciudad: "Tunja", empresaId: null, empresaNombre: "A", empresaNit: "1", nombre: "Ana", cedula: "1", fechaVencimiento: "2026-12-31" };
     expect(parseShareInput("preaviso_modificacion", { ...notice, extra: "x" })).toEqual(notice);
+    expect(parseShareInput("preaviso_terminacion", notice)).toEqual(notice);
     expect(() => parseShareInput("preaviso_modificacion", { ...notice, fechaVencimiento: "mañana" })).toThrow();
   });
   it("accepts a payroll receipt and rejects a wrong shape", () => {

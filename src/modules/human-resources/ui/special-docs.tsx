@@ -9,13 +9,14 @@ import { SPECIAL_DOCUMENT_SPECS, findSpecialSpec, type AnyDocumentSpec } from ".
 import type { TemplateLike } from "../domain/document-types";
 import { calcLiquidacion } from "../domain/liquidation";
 import { calcNomina } from "../domain/payroll-slip";
-import { downloadContractChangePdf, downloadDescuentoVacacionesPdf, downloadDiasNoLaboradosPdf, downloadDotacionPdf, downloadLiquidacionPdf, downloadNominaPdf, type PdfOutput } from "./document-pdf";
-import { ContractChangeForm, DescuentoVacacionesForm, DiasNoLaboradosForm, DotacionForm, LiquidacionForm, NominaForm, type FormProps } from "./special-doc-forms";
-import { DnlPreview, DnlSharedPreview, DotPreview, DotSharedPreview, DvPreview, DvSharedPreview, LiqPreview, LiqSharedPreview, NomPreview, NomSharedPreview, PmPreview, PmSharedPreview } from "./special-doc-previews";
+import { downloadContractChangePdf, downloadDescuentoVacacionesPdf, downloadDiasNoLaboradosPdf, downloadDotacionPdf, downloadLiquidacionPdf, downloadNominaPdf, downloadTerminationPdf, type PdfOutput } from "./document-pdf";
+import { ContractNoticeForm, DescuentoVacacionesForm, DiasNoLaboradosForm, DotacionForm, LiquidacionForm, NominaForm, TerminationForm, type FormProps } from "./special-doc-forms";
+import { DnlPreview, DnlSharedPreview, DotPreview, DotSharedPreview, DvPreview, DvSharedPreview, LiqPreview, LiqSharedPreview, NomPreview, NomSharedPreview, PmPreview, PmSharedPreview, PtPreview, PtSharedPreview } from "./special-doc-previews";
 
 export interface SharedParts<S> {
-  Preview: ComponentType<{ data: S; logo: string | null; firma: string | null }>;
-  downloadPdf: (data: S, logoUrl: string | null, firma: string | null) => Promise<boolean>;
+  Preview: ComponentType<{ data: S; logo: string | null; firma: string | null; signedOn?: string | null }>;
+  /** `signedOn`: ISO day (Bogotá) of the signature, for the documents that print it. */
+  downloadPdf: (data: S, logoUrl: string | null, firma: string | null, signedOn?: string | null) => Promise<boolean>;
 }
 
 /* The page handles different document types in one state: every entry only receives the input its own `defaults` produced. */
@@ -77,10 +78,17 @@ const UI_DOCS: readonly SpecialDocUi[] = [
   },
   {
     spec: specOf("preaviso_modificacion"),
-    Form: ContractChangeForm,
+    Form: ContractNoticeForm,
     Preview: PmPreview,
     downloadPdf: (i, logoUrl, output) => downloadContractChangePdf({ input: i, logoUrl, output }),
     share: { Preview: PmSharedPreview, downloadPdf: (d, logoUrl, firma) => downloadContractChangePdf({ input: d.input, logoUrl, firma }) },
+  },
+  {
+    spec: specOf("preaviso_terminacion"),
+    Form: TerminationForm,
+    Preview: PtPreview,
+    downloadPdf: (i, logoUrl, output) => downloadTerminationPdf({ input: i, logoUrl, output }),
+    share: { Preview: PtSharedPreview, downloadPdf: (d, logoUrl, firma, signedOn) => downloadTerminationPdf({ input: d.input, logoUrl, firma, signedOn }) },
   },
 ];
 

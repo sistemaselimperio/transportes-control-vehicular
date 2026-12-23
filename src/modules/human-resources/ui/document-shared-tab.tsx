@@ -77,7 +77,7 @@ export function DocumentSharedTab({
         if (!result.ok) throw new Error(result.error);
         firma = result.value.firma;
       }
-      await ui.share.downloadPdf(data, logo, firma);
+      await ui.share.downloadPdf(data, logo, firma, s.signedAt);
     } catch {
       onError("No se pudo generar el PDF.");
     }

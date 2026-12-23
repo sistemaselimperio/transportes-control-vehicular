@@ -4,7 +4,9 @@
  * the form, the preview and the PDF on top of these (`ui/special-docs.tsx`). The `key` is also the `kind` stored in the links.
  */
 import type { DocumentCompany, DocumentEmployee, TemplateLike } from "./document-types";
-import { contractChangeDefaults, contractChangeText, isContractChange, validateContractChange, type ContractChangeInput } from "./contract-change-notice";
+import { contractChangeText, isContractChange } from "./contract-change-notice";
+import { contractNoticeDefaults, validateContractNotice, type ContractNoticeInput } from "./contract-notice";
+import { isTerminationNotice, terminationText } from "./termination-notice";
 import { findSignableDoc, findSpecialDoc } from "./special-document";
 import {
   descuentoVacacionesDefaults,
@@ -107,15 +109,23 @@ const diasNoLaborados: DocumentSpec<DiasNoLaboradosInput> = {
   pack: (i) => ({ input: i }),
 };
 
-const preavisoModificacion: DocumentSpec<ContractChangeInput> = {
+const preavisoModificacion: DocumentSpec<ContractNoticeInput> = {
   key: "preaviso_modificacion",
   label: "preaviso de modificación de contrato",
   matches: isContractChange,
-  defaults: ({ employee, company }) => contractChangeDefaults(employee, company),
-  validate: validateContractChange,
+  defaults: ({ employee, company }) => contractNoticeDefaults(employee, company),
+  validate: validateContractNotice,
   toText: contractChangeText,
   logoPath: (i, { companies }) => dotacionLogoPath(i.empresaId, companies),
   pack: (i) => ({ input: i }),
+};
+
+const preavisoTerminacion: DocumentSpec<ContractNoticeInput> = {
+  ...preavisoModificacion,
+  key: "preaviso_terminacion",
+  label: "preaviso de terminación de contrato",
+  matches: isTerminationNotice,
+  toText: terminationText,
 };
 
 // The specs are typed by their own input; the lists below hold them all, so the input is `any` there.
@@ -123,9 +133,9 @@ const preavisoModificacion: DocumentSpec<ContractChangeInput> = {
 export type AnyDocumentSpec = DocumentSpec<any>;
 
 /** The order matters: the first one that matches the template wins. */
-export const SPECIAL_DOCUMENT_SPECS: readonly AnyDocumentSpec[] = [liquidacion, nomina, dotacion, descuentoVacaciones, diasNoLaborados, preavisoModificacion];
+export const SPECIAL_DOCUMENT_SPECS: readonly AnyDocumentSpec[] = [liquidacion, nomina, dotacion, descuentoVacaciones, diasNoLaborados, preavisoModificacion, preavisoTerminacion];
 
-export const SIGNABLE_KINDS = ["liquidacion", "nomina", "dotacion", "descuento_vacaciones", "dias_no_laborados", "preaviso_modificacion"] as const;
+export const SIGNABLE_KINDS = ["liquidacion", "nomina", "dotacion", "descuento_vacaciones", "dias_no_laborados", "preaviso_modificacion", "preaviso_terminacion"] as const;
 export type SignableKind = (typeof SIGNABLE_KINDS)[number];
 
 export function findSpecialSpec(template: TemplateLike): AnyDocumentSpec | undefined {

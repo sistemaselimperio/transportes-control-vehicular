@@ -1,7 +1,7 @@
 /** Zod schemas of the documents page: the template form and the inputs of the documents shared for signing. */
 import { z } from "zod";
 import { DOC_CATEGORIES, LEGACY_CATEGORY_LABELS } from "../domain/document-text";
-import type { ContractChangeInput } from "../domain/contract-change-notice";
+import type { ContractNoticeInput } from "../domain/contract-notice";
 import { SPECIAL_DOCUMENT_SPECS, type SignableKind } from "../domain/document-kinds";
 import type { DescuentoVacacionesInput } from "../domain/vacation-discount";
 import type { DiasNoLaboradosInput } from "../domain/unworked-days";
@@ -144,7 +144,7 @@ const diasNoLaboradosInputSchema = z.object({
   quincenaMes: z.string().regex(/^(\d{1,2})?$/),
 });
 
-const contractChangeInputSchema = z.object({
+const contractNoticeInputSchema = z.object({
   fecha: isoOrEmpty,
   ciudad: text,
   empresaId: z.uuid().nullable(),
@@ -155,7 +155,7 @@ const contractChangeInputSchema = z.object({
   fechaVencimiento: isoOrEmpty,
 });
 
-export type ShareInput = LiquidacionInput | NominaInput | DotacionInput | DescuentoVacacionesInput | DiasNoLaboradosInput | ContractChangeInput;
+export type ShareInput = LiquidacionInput | NominaInput | DotacionInput | DescuentoVacacionesInput | DiasNoLaboradosInput | ContractNoticeInput;
 
 const SHARE_SCHEMAS: Record<SignableKind, z.ZodType<ShareInput>> = {
   liquidacion: liquidationInputSchema as z.ZodType<ShareInput>,
@@ -163,7 +163,8 @@ const SHARE_SCHEMAS: Record<SignableKind, z.ZodType<ShareInput>> = {
   dotacion: dotacionInputSchema as z.ZodType<ShareInput>,
   descuento_vacaciones: descuentoVacacionesInputSchema as z.ZodType<ShareInput>,
   dias_no_laborados: diasNoLaboradosInputSchema as z.ZodType<ShareInput>,
-  preaviso_modificacion: contractChangeInputSchema as z.ZodType<ShareInput>,
+  preaviso_modificacion: contractNoticeInputSchema as z.ZodType<ShareInput>,
+  preaviso_terminacion: contractNoticeInputSchema as z.ZodType<ShareInput>,
 };
 
 /** The kinds of document that can be shared for signing. */

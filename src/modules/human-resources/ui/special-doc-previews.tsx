@@ -6,7 +6,9 @@ import { dvCarta, type DescuentoVacacionesInput } from "../domain/vacation-disco
 import { diasNoLaboradosCarta, type DiasNoLaboradosInput } from "../domain/unworked-days";
 import type { DotacionInput } from "../domain/equipment-delivery";
 import { calcLiquidacion, type LiquidacionCalc, type LiquidacionInput } from "../domain/liquidation";
-import { contractChangeBody, type ContractChangeInput } from "../domain/contract-change-notice";
+import { contractChangeBody } from "../domain/contract-change-notice";
+import type { ContractNoticeInput } from "../domain/contract-notice";
+import { terminationBody } from "../domain/termination-notice";
 import { calcNomina, type NominaCalc, type NominaInput } from "../domain/payroll-slip";
 import { DotacionPreview } from "./equipment-preview";
 import { DocumentText } from "./document-text-view";
@@ -47,8 +49,12 @@ function TextSheet({ text, logo, firma }: { text: string; logo: string | null; f
   );
 }
 
-export function PmPreview({ input, logo }: { input: ContractChangeInput; logo: string | null }) {
+export function PmPreview({ input, logo }: { input: ContractNoticeInput; logo: string | null }) {
   return <TextSheet text={contractChangeBody(input)} logo={logo} />;
+}
+
+export function PtPreview({ input, logo }: { input: ContractNoticeInput; logo: string | null }) {
+  return <TextSheet text={terminationBody(input)} logo={logo} />;
 }
 
 /* ------------------------------------------- views of the signing links */
@@ -57,6 +63,8 @@ interface SharedViewProps<S> {
   data: S;
   logo: string | null;
   firma: string | null;
+  /** ISO day of the signature; only some documents print it. */
+  signedOn?: string | null;
 }
 
 /** A shared liquidation keeps the calculation it was sent with. */
@@ -81,6 +89,10 @@ export function DnlSharedPreview({ data, logo, firma }: SharedViewProps<{ input:
   return <CartaPreview carta={diasNoLaboradosCarta(data.input)} logo={logo} firma={firma} />;
 }
 
-export function PmSharedPreview({ data, logo, firma }: SharedViewProps<{ input: ContractChangeInput }>) {
+export function PmSharedPreview({ data, logo, firma }: SharedViewProps<{ input: ContractNoticeInput }>) {
   return <TextSheet text={contractChangeBody(data.input)} logo={logo} firma={firma} />;
+}
+
+export function PtSharedPreview({ data, logo, firma, signedOn }: SharedViewProps<{ input: ContractNoticeInput }>) {
+  return <TextSheet text={terminationBody(data.input, signedOn)} logo={logo} firma={firma} />;
 }

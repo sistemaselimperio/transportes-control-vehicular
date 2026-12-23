@@ -4,13 +4,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
-import type { ContractChangeInput } from "../domain/contract-change-notice";
+import type { ContractNoticeInput } from "../domain/contract-notice";
 import { MONTHS_LONG, calendarDaysInclusive } from "../domain/document-dates";
 import type { DocumentCompany } from "../domain/document-types";
 import { DOTACION_SECCIONES, dotacionFilas, type DotacionInput } from "../domain/equipment-delivery";
 import { EMPLOYER_DATA_NOTICE, employerDataMissing } from "../domain/employer-data";
 import { calcLiquidacion, fmtCOP, selectDependencia, type LiquidacionInput } from "../domain/liquidation";
 import type { NominaInput } from "../domain/payroll-slip";
+import { NOTICE_DAYS, shortNoticeDays } from "../domain/termination-notice";
 import { DNL_MESES, quincenaDe, type DiasNoLaboradosInput, type Quincena } from "../domain/unworked-days";
 import type { DescuentoVacacionesInput } from "../domain/vacation-discount";
 import { CompanyLogoSelect, FormSection, NumberField, TextField, parseNum } from "./document-fields";
@@ -375,11 +376,11 @@ export function DiasNoLaboradosForm({ value, onChange, companies }: FormProps<Di
   );
 }
 
-/* ------------------------------------ preaviso de modificación de contrato */
+/* ------------------------------------ preavisos de contrato */
 
-export function ContractChangeForm({ value, onChange, companies }: FormProps<ContractChangeInput>) {
-  const set = <K extends keyof ContractChangeInput>(key: K, v: ContractChangeInput[K]) => onChange({ ...value, [key]: v });
-  const field = (key: Exclude<keyof ContractChangeInput, "empresaId">, label: string, type = "text") => (
+export function ContractNoticeForm({ value, onChange, companies }: FormProps<ContractNoticeInput>) {
+  const set = <K extends keyof ContractNoticeInput>(key: K, v: ContractNoticeInput[K]) => onChange({ ...value, [key]: v });
+  const field = (key: Exclude<keyof ContractNoticeInput, "empresaId">, label: string, type = "text") => (
     <TextField id={`pm-${key}`} label={label} type={type} value={value[key]} onChange={(v) => set(key, v)} />
   );
 
@@ -411,6 +412,21 @@ export function ContractChangeForm({ value, onChange, companies }: FormProps<Con
         {field("ciudad", "Ciudad")}
         {field("fecha", "Fecha", "date")}
       </div>
+    </div>
+  );
+}
+
+/** The same data; it warns, without blocking, when the notice comes too late. */
+export function TerminationForm(props: FormProps<ContractNoticeInput>) {
+  const days = shortNoticeDays(props.value);
+  return (
+    <div className="space-y-3">
+      {days !== null && (
+        <p role="status" className="rounded-md bg-warn/40 px-2 py-1.5 text-xs text-warn-foreground">
+          {days < 0 ? "La fecha de la carta es posterior al vencimiento del contrato." : `Entre la carta y el vencimiento hay ${days} ${days === 1 ? "día" : "días"}.`} El preaviso debe entregarse con al menos {NOTICE_DAYS} días de anticipación; si no, el contrato puede quedar prorrogado.
+        </p>
+      )}
+      <ContractNoticeForm {...props} />
     </div>
   );
 }

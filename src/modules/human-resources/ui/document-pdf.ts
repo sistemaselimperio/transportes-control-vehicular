@@ -13,7 +13,9 @@ import {
   type LiquidacionCalc,
   type LiquidacionInput,
 } from "../domain/liquidation";
-import { ACCEPTANCE_HEADING, contractChangeBody, type ContractChangeInput } from "../domain/contract-change-notice";
+import { ACCEPTANCE_HEADING, contractChangeBody } from "../domain/contract-change-notice";
+import type { ContractNoticeInput } from "../domain/contract-notice";
+import { RECEIPT_HEADING, terminationBody } from "../domain/termination-notice";
 import { SIGNATURE_MARKER, docBlocks, tableColumnWeights } from "../domain/document-text";
 import {
   fmtIngreso,
@@ -958,7 +960,7 @@ export function downloadDiasNoLaboradosPdf(opts: {
 
 /** Preaviso de modificación de contrato. */
 export function downloadContractChangePdf(opts: {
-  input: ContractChangeInput;
+  input: ContractNoticeInput;
   logoUrl?: string | null;
   firma?: string | null;
   output?: PdfOutput;
@@ -968,6 +970,25 @@ export function downloadContractChangePdf(opts: {
     text: contractChangeBody(opts.input),
     compact: true,
     keepTogetherFrom: ACCEPTANCE_HEADING,
+    logoUrl: opts.logoUrl,
+    firma: opts.firma,
+    output: opts.output,
+  });
+}
+
+/** Preaviso de terminación de contrato; con la fecha de recibido cuando se firmó por link. */
+export function downloadTerminationPdf(opts: {
+  input: ContractNoticeInput;
+  logoUrl?: string | null;
+  firma?: string | null;
+  signedOn?: string | null;
+  output?: PdfOutput;
+}): Promise<boolean> {
+  return downloadDocumentPdf({
+    title: `Preaviso terminacion contrato ${opts.input.nombre}`,
+    text: terminationBody(opts.input, opts.signedOn),
+    compact: true,
+    keepTogetherFrom: RECEIPT_HEADING,
     logoUrl: opts.logoUrl,
     firma: opts.firma,
     output: opts.output,

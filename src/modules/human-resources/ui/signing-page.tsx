@@ -4,7 +4,7 @@ import { CheckCircle2, Clock, FileDown, Loader2, Lock, PenTool, RotateCcw } from
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { formatTimeInBogota } from "@/modules/shared/domain/dates";
+import { formatTimeInBogota, todayInBogota } from "@/modules/shared/domain/dates";
 import { signDocumentAction } from "../application/signing-actions";
 import type { SigningView } from "../domain/signing";
 import { SignatureDialog } from "./signature-dialog";
@@ -36,6 +36,7 @@ export function SigningPage({ token, view }: { token: string; view: SigningView 
 
   const signed = firma !== null;
   const preview = signed ? firma : draft;
+  const signedOn = signedAt ? todayInBogota(new Date(signedAt)) : null;
 
   const confirm = async () => {
     if (!draft) return;
@@ -70,7 +71,7 @@ export function SigningPage({ token, view }: { token: string; view: SigningView 
   const download = async () => {
     setError(null);
     try {
-      await share.downloadPdf(view.data, view.logoUrl, firma);
+      await share.downloadPdf(view.data, view.logoUrl, firma, signedOn);
     } catch {
       setError("No se pudo generar el PDF.");
     }
@@ -126,7 +127,7 @@ export function SigningPage({ token, view }: { token: string; view: SigningView 
         )}
 
         <div className="overflow-x-auto rounded-2xl border bg-card p-2 sm:p-4">
-          <share.Preview data={view.data} logo={view.logoUrl} firma={preview} />
+          <share.Preview data={view.data} logo={view.logoUrl} firma={preview} signedOn={signedOn} />
         </div>
       </main>
 

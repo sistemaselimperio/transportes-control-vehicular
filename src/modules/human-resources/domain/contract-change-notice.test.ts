@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { contractChangeBody, contractChangeDefaults, contractChangeText, isContractChange, validateContractChange } from "./contract-change-notice";
+import { contractChangeBody, contractChangeText, isContractChange } from "./contract-change-notice";
+import { contractNoticeDefaults, validateContractNotice } from "./contract-notice";
 import { docBlocks } from "./document-text";
 import type { DocumentCompany, DocumentEmployee } from "./document-types";
 
 const employee = { fullName: "Luis Pineda", cedula: "1053348102", companyId: "c1", municipality: "Chiquinquirá", contractEndDate: "2026-12-31" } as DocumentEmployee;
 const company: DocumentCompany = { id: "c1", name: "Comercializadora Andina SAS", nit: "900123456-1", logoPath: null, legalRepresentative: "ANA RUIZ", address: null, city: "Tunja" };
-const filled = () => ({ ...contractChangeDefaults(employee, company), fecha: "2026-11-20" });
+const filled = () => ({ ...contractNoticeDefaults(employee, company), fecha: "2026-11-20" });
 
 describe("isContractChange", () => {
   it("recognizes the notice by its name and leaves the other notices and contracts alone", () => {
@@ -16,7 +17,7 @@ describe("isContractChange", () => {
   });
 });
 
-describe("contractChangeDefaults", () => {
+describe("contractNoticeDefaults", () => {
   it("fills the employee, the company and the end of the contract", () => {
     expect(filled()).toEqual({
       fecha: "2026-11-20", ciudad: "Tunja", empresaId: "c1", empresaNombre: "Comercializadora Andina SAS", empresaNit: "900123456-1",
@@ -24,14 +25,14 @@ describe("contractChangeDefaults", () => {
     });
   });
   it("takes the city of the employee when the company has none, and leaves the unknown empty", () => {
-    expect(contractChangeDefaults(employee, { ...company, city: null }).ciudad).toBe("Chiquinquirá");
-    expect(contractChangeDefaults({ ...employee, contractEndDate: null, companyId: null }, undefined)).toMatchObject({ empresaId: null, empresaNombre: "", empresaNit: "", fechaVencimiento: "" });
+    expect(contractNoticeDefaults(employee, { ...company, city: null }).ciudad).toBe("Chiquinquirá");
+    expect(contractNoticeDefaults({ ...employee, contractEndDate: null, companyId: null }, undefined)).toMatchObject({ empresaId: null, empresaNombre: "", empresaNit: "", fechaVencimiento: "" });
   });
 });
 
-describe("validateContractChange", () => {
+describe("validateContractNotice", () => {
   it("accepts a complete notice", () => {
-    expect(validateContractChange(filled())).toBeNull();
+    expect(validateContractNotice(filled())).toBeNull();
   });
   it.each([
     ["nombre", "Escribe el nombre del trabajador."],
@@ -41,7 +42,7 @@ describe("validateContractChange", () => {
     ["fecha", "Indica la fecha de la carta."],
     ["fechaVencimiento", "Indica la fecha en que vence el contrato."],
   ] as const)("requires %s", (key, message) => {
-    expect(validateContractChange({ ...filled(), [key]: " " })).toBe(message);
+    expect(validateContractNotice({ ...filled(), [key]: " " })).toBe(message);
   });
 });
 

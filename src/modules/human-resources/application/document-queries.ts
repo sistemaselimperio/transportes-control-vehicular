@@ -91,7 +91,7 @@ export async function getDocumentsView(): Promise<DocumentsView> {
     isleroLogoUrl: isleroLogo && isImageLogo(isleroLogo.path) ? "/api/recursos-humanos/configuracion/logo-islero" : null,
     templates: templates.map((t) => ({ ...t, createdAt: day(t.createdAt) })),
     history: history.map((h) => ({ ...h, createdAt: day(h.createdAt), updatedAt: h.updatedAt ? day(h.updatedAt) : null })),
-    shared: shared.map((s) => ({ id: s.id, token: s.token, kind: s.kind, employeeName: s.employeeName, data: s.data, signedAt: s.signedAt ? day(s.signedAt) : null, createdAt: day(s.createdAt), expired: isSigningLinkExpired(s.createdAt, now, s.linkRenewedAt), expiresAtTime: formatTimeInBogota(signingLinkExpiresAt(s.createdAt, s.linkRenewedAt)) })),
+    shared: shared.map((s) => ({ id: s.id, token: s.token, kind: s.kind, employeeName: s.employeeName, data: s.data, signedAt: s.signedAt ? todayInBogota(s.signedAt) : null, createdAt: day(s.createdAt), expired: isSigningLinkExpired(s.createdAt, now, s.linkRenewedAt), expiresAtTime: formatTimeInBogota(signingLinkExpiresAt(s.createdAt, s.linkRenewedAt)) })),
     today: todayInBogota(),
   };
 }
