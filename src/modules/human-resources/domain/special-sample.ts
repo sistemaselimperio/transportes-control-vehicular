@@ -24,6 +24,7 @@ export const blankEmployee: DocumentEmployee = {
   workLocation: null,
   workSchedule: null,
   address: null,
+  contractType: null,
   idIssuePlace: null,
   bankName: null,
   bankAccountType: null,

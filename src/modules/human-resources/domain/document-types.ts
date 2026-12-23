@@ -22,6 +22,8 @@ export interface DocumentEmployee {
   workLocation: string | null;
   workSchedule: string | null;
   address: string | null;
+  /** "fijo" or "indefinido". */
+  contractType: string | null;
   /** Where the ID was issued. */
   idIssuePlace: string | null;
   /** The payroll account. */

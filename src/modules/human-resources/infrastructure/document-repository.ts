@@ -66,6 +66,7 @@ export async function loadDocumentEmployees(): Promise<DocumentEmployee[]> {
       workLocation: employees.workLocation,
       workSchedule: employees.workSchedule,
       address: employees.address,
+      contractType: employees.contractType,
       idIssuePlace: employees.idIssuePlace,
       bankName: employees.bankName,
       bankAccountType: employees.bankAccountType,

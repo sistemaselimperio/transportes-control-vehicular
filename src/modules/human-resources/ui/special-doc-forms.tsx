@@ -12,6 +12,7 @@ import { EMPLOYER_DATA_NOTICE, employerDataMissing } from "../domain/employer-da
 import { calcLiquidacion, fmtCOP, selectDependencia, type LiquidacionInput } from "../domain/liquidation";
 import type { NominaInput } from "../domain/payroll-slip";
 import { validateDriverContract, type DriverContractInput } from "../domain/driver-contract";
+import type { EmploymentCertificateInput } from "../domain/employment-certificate";
 import { NOTICE_DAYS, shortNoticeDays } from "../domain/termination-notice";
 import { DNL_MESES, quincenaDe, type DiasNoLaboradosInput, type Quincena } from "../domain/unworked-days";
 import type { DescuentoVacacionesInput } from "../domain/vacation-discount";
@@ -486,6 +487,66 @@ export function DriverContractForm({ value, onChange, companies }: FormProps<Dri
         {field("empresaNit", "NIT")}
       </div>
       {field("ciudad", "Ciudad donde se firma")}
+    </div>
+  );
+}
+
+/* ------------------------------------ certificado laboral */
+
+export function EmploymentCertificateForm({ value, onChange, companies }: FormProps<EmploymentCertificateInput>) {
+  const set = <K extends keyof EmploymentCertificateInput>(key: K, v: EmploymentCertificateInput[K]) => onChange({ ...value, [key]: v });
+  const field = (key: Exclude<keyof EmploymentCertificateInput, "empresaId">, label: string, type = "text") => (
+    <TextField id={`cl-${key}`} label={label} type={type} value={value[key]} onChange={(v) => set(key, v)} />
+  );
+  // Another company brings its own name, NIT, representative and city.
+  const setCompany = (empresaId: string | null) => {
+    const company = companies.find((c) => c.id === empresaId);
+    onChange({
+      ...value,
+      empresaId,
+      ...(company ? { empresaNombre: company.name, empresaNit: company.nit ?? "", representante: company.legalRepresentative ?? "", representanteCedula: "", ciudad: company.city || value.ciudad } : {}),
+    });
+  };
+
+  return (
+    <div className="space-y-3">
+      <FormSection>Trabajador</FormSection>
+      {field("nombre", "Nombre")}
+      <div className="grid grid-cols-2 gap-3">
+        {field("cedula", "Número de documento")}
+        {field("cedulaLugar", "Expedido en (opcional)")}
+      </div>
+
+      <FormSection>Trabajo</FormSection>
+      <div className="grid grid-cols-2 gap-3">
+        {field("cargo", "Cargo")}
+        <div className="space-y-1">
+          <Label htmlFor="cl-tipoContrato">Tipo de contrato</Label>
+          <NativeSelect id="cl-tipoContrato" value={value.tipoContrato} onChange={(e) => set("tipoContrato", e.target.value)}>
+            <option value="">Elegir…</option>
+            <option value="fijo">Término fijo</option>
+            <option value="indefinido">Término indefinido</option>
+          </NativeSelect>
+        </div>
+        {field("fechaIngreso", "Fecha de ingreso", "date")}
+        {field("fechaSalida", "Fecha de salida", "date")}
+      </div>
+      <p className="text-xs text-muted-foreground">Sin fecha de salida, el certificado dice que el trabajador sigue en la empresa.</p>
+
+      <FormSection>Empresa</FormSection>
+      <CompanyLogoSelect id="cl-empresa" value={value.empresaId} onChange={setCompany} companies={companies} />
+      <div className="grid grid-cols-2 gap-3">
+        {field("empresaNombre", "Empresa")}
+        {field("empresaNit", "NIT")}
+        {field("representante", "Firma por la empresa")}
+        {field("representanteCedula", "Cédula de quien firma (opcional)")}
+      </div>
+
+      <FormSection>Certificado</FormSection>
+      <div className="grid grid-cols-2 gap-3">
+        {field("ciudad", "Ciudad")}
+        {field("fecha", "Fecha", "date")}
+      </div>
     </div>
   );
 }

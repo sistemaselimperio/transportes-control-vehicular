@@ -9,9 +9,9 @@ import { SPECIAL_DOCUMENT_SPECS, findSpecialSpec, type AnyDocumentSpec } from ".
 import type { TemplateLike } from "../domain/document-types";
 import { calcLiquidacion } from "../domain/liquidation";
 import { calcNomina } from "../domain/payroll-slip";
-import { downloadContractChangePdf, downloadDriverContractPdf, downloadDescuentoVacacionesPdf, downloadDiasNoLaboradosPdf, downloadDotacionPdf, downloadLiquidacionPdf, downloadNominaPdf, downloadTerminationPdf, type PdfOutput } from "./document-pdf";
-import { ContractNoticeForm, DescuentoVacacionesForm, DiasNoLaboradosForm, DotacionForm, LiquidacionForm, NominaForm, TerminationForm, DriverContractForm, type FormProps } from "./special-doc-forms";
-import { CcPreview, CcSharedPreview, DnlPreview, DnlSharedPreview, DotPreview, DotSharedPreview, DvPreview, DvSharedPreview, LiqPreview, LiqSharedPreview, NomPreview, NomSharedPreview, PmPreview, PmSharedPreview, PtPreview, PtSharedPreview } from "./special-doc-previews";
+import { downloadContractChangePdf, downloadDriverContractPdf, downloadEmploymentCertificatePdf, downloadDescuentoVacacionesPdf, downloadDiasNoLaboradosPdf, downloadDotacionPdf, downloadLiquidacionPdf, downloadNominaPdf, downloadTerminationPdf, type PdfOutput } from "./document-pdf";
+import { ContractNoticeForm, DescuentoVacacionesForm, DiasNoLaboradosForm, DotacionForm, LiquidacionForm, NominaForm, TerminationForm, DriverContractForm, EmploymentCertificateForm, type FormProps } from "./special-doc-forms";
+import { CcPreview, CcSharedPreview, ClPreview, DnlPreview, DnlSharedPreview, DotPreview, DotSharedPreview, DvPreview, DvSharedPreview, LiqPreview, LiqSharedPreview, NomPreview, NomSharedPreview, PmPreview, PmSharedPreview, PtPreview, PtSharedPreview } from "./special-doc-previews";
 
 export interface SharedParts<S> {
   Preview: ComponentType<{ data: S; logo: string | null; firma: string | null; signedOn?: string | null }>;
@@ -96,6 +96,12 @@ const UI_DOCS: readonly SpecialDocUi[] = [
     Preview: CcPreview,
     downloadPdf: (i, logoUrl, output) => downloadDriverContractPdf({ input: i, logoUrl, output }),
     share: { Preview: CcSharedPreview, downloadPdf: (d, logoUrl, firma) => downloadDriverContractPdf({ input: d.input, text: d.texto, logoUrl, firma }) },
+  },
+  {
+    spec: specOf("certificado_laboral"),
+    Form: EmploymentCertificateForm,
+    Preview: ClPreview,
+    downloadPdf: (i, logoUrl, output) => downloadEmploymentCertificatePdf({ input: i, logoUrl, output }),
   },
 ];
 

@@ -47,7 +47,7 @@ const employee: DocumentEmployee = {
   municipality: null,
   workLocation: null,
   workSchedule: null,
-  address: null, idIssuePlace: null, bankName: null, bankAccountType: null, bankAccountNumber: null,
+  address: null, contractType: null, idIssuePlace: null, bankName: null, bankAccountType: null, bankAccountNumber: null,
 };
 
 beforeEach(() => {

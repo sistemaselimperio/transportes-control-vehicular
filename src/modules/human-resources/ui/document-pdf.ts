@@ -16,6 +16,7 @@ import {
 import { ACCEPTANCE_HEADING, contractChangeBody } from "../domain/contract-change-notice";
 import type { ContractNoticeInput } from "../domain/contract-notice";
 import { driverContractBody, driverContractClosing, type DriverContractInput } from "../domain/driver-contract";
+import { employmentCertificateBody, type EmploymentCertificateInput } from "../domain/employment-certificate";
 import { RECEIPT_HEADING, terminationBody } from "../domain/termination-notice";
 import { EMPLOYER_SIGNATURE_MARKER, SIGNATURE_MARKER, docBlocks, tableColumnWeights } from "../domain/document-text";
 import {
@@ -1012,6 +1013,16 @@ export function downloadDriverContractPdf(opts: {
     keepTogetherFrom: driverContractClosing(opts.input),
     logoUrl: opts.logoUrl,
     firma: opts.firma,
+    output: opts.output,
+  });
+}
+
+/** Certificado laboral, con la línea para que firme la empresa. */
+export function downloadEmploymentCertificatePdf(opts: { input: EmploymentCertificateInput; logoUrl?: string | null; output?: PdfOutput }): Promise<boolean> {
+  return downloadDocumentPdf({
+    title: `Certificado laboral ${opts.input.nombre}`,
+    text: employmentCertificateBody(opts.input),
+    logoUrl: opts.logoUrl,
     output: opts.output,
   });
 }

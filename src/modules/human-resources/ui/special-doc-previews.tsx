@@ -9,6 +9,7 @@ import { calcLiquidacion, type LiquidacionCalc, type LiquidacionInput } from "..
 import { contractChangeBody } from "../domain/contract-change-notice";
 import type { ContractNoticeInput } from "../domain/contract-notice";
 import { driverContractBody, type DriverContractInput } from "../domain/driver-contract";
+import { employmentCertificateBody, type EmploymentCertificateInput } from "../domain/employment-certificate";
 import { terminationBody } from "../domain/termination-notice";
 import { calcNomina, type NominaCalc, type NominaInput } from "../domain/payroll-slip";
 import { DotacionPreview } from "./equipment-preview";
@@ -60,6 +61,10 @@ export function PtPreview({ input, logo }: { input: ContractNoticeInput; logo: s
 
 export function CcPreview({ input, logo }: { input: DriverContractInput; logo: string | null }) {
   return <TextSheet text={driverContractBody(input)} logo={logo} />;
+}
+
+export function ClPreview({ input, logo }: { input: EmploymentCertificateInput; logo: string | null }) {
+  return <TextSheet text={employmentCertificateBody(input)} logo={logo} />;
 }
 
 /* ------------------------------------------- views of the signing links */
