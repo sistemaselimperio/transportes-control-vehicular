@@ -3,6 +3,8 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
 import { username } from "better-auth/plugins";
 import { db, schema } from "@/db";
+import { resolveMcpResource } from "@/lib/mcp-config";
+import { mcpOAuthPlugins } from "@/lib/mcp-oauth";
 
 /**
  * Vercel serves the app under several hosts (production domain, team alias, branch and deployment
@@ -57,8 +59,12 @@ export const auth = betterAuth({
       "/sign-in/username": { window: 15 * 60, max: 20 },
     },
   },
+  // The session-to-JWT endpoint of the jwt plugin is not used: tokens are only issued through OAuth.
+  disabledPaths: ["/token"],
   plugins: [
     username(),
+    // OAuth authorization server for the MCP endpoint (`/api/mcp`).
+    ...mcpOAuthPlugins(resolveMcpResource(process.env)),
     nextCookies(), // must be the last plugin
   ],
 });

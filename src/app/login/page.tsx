@@ -36,11 +36,11 @@ const AREAS: readonly { name: string; icon: LucideIcon }[] = [
  * The page prerenders; only the session check reads the request, so it streams in behind a boundary
  * (cacheComponents requires it). A signed-in visitor is sent on to the app.
  */
-export default function LoginPage() {
+export default function LoginPage({ searchParams }: { searchParams: Promise<{ sig?: string }> }) {
   return (
     <main className={`${display.variable} ${greeting.variable} relative isolate flex min-h-dvh flex-1 flex-col overflow-hidden bg-[#081f42] text-white`}>
       <Suspense fallback={null}>
-        <RedirectIfSignedIn />
+        <RedirectIfSignedIn searchParams={searchParams} />
       </Suspense>
       <LoginBackgroundVideo
         tintClassName="bg-[linear-gradient(90deg,rgb(8_31_66/0.85)_0%,rgb(8_31_66/0.55)_50%,rgb(8_31_66/0.35)_100%)]"
@@ -115,9 +115,10 @@ export default function LoginPage() {
   );
 }
 
-async function RedirectIfSignedIn() {
+/** An app authorization (signed query) may ask a signed-in user to sign in again: she stays on the form. */
+async function RedirectIfSignedIn({ searchParams }: { searchParams: Promise<{ sig?: string }> }) {
   const session = await getRequestSession();
-  if (session) redirect("/");
+  if (session && !(await searchParams).sig) redirect("/");
   return null;
 }
 

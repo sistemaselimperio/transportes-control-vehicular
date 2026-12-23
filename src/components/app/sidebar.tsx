@@ -33,6 +33,7 @@ import { useState } from "react";
 import { brandFor, type Brand } from "@/components/app/brand";
 import { BrandMark } from "@/components/app/brand-mark";
 import { Garland, SidebarGarlandFrame } from "@/components/app/christmas-decor";
+import { ConnectedApps } from "@/components/app/connected-apps";
 import { SlideOver } from "@/components/app/slide-over";
 import { ThemePicker } from "@/components/app/theme-picker";
 import { authClient } from "@/lib/auth-client";
@@ -314,6 +315,9 @@ function SidebarBody({ pathname, role, hasPettyCash, hasCoteroPayments, hasDaily
           </p>
           <ThemePicker />
         </div>
+        <ConnectedApps
+          className={cn("h-11 rounded-sm px-3.5 text-sm text-muted-foreground transition-colors duration-150 hover:bg-background hover:text-foreground md:h-9", focus)}
+        />
         <button
           type="button"
           onClick={signOut}

@@ -32,3 +32,17 @@ describe("publicPageHeaders", () => {
     expect(publicPageHeaders("/preoperacional")).toEqual({});
   });
 });
+
+describe("MCP and OAuth discovery paths", () => {
+  it("serves them without a session cookie: they authenticate with a bearer token or are public metadata", () => {
+    for (const path of ["/api/mcp", "/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/api/mcp", "/.well-known/oauth-authorization-server", "/.well-known/oauth-authorization-server/api/auth"]) {
+      expect(isPublicPath(path), path).toBe(true);
+    }
+  });
+
+  it("keeps the consent page and look-alike paths behind the session", () => {
+    for (const path of ["/consent", "/api/mcpx", "/api/mcp/extra", "/.well-known/other"]) {
+      expect(isPublicPath(path), path).toBe(false);
+    }
+  });
+});

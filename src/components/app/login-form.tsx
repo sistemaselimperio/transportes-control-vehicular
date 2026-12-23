@@ -3,6 +3,7 @@
 import { AlertCircle, ArrowRight, Eye, EyeOff, KeyRound, Loader2, UserRound } from "lucide-react";
 import { useState, type FormEvent, type KeyboardEvent } from "react";
 import { authClient } from "@/lib/auth-client";
+import { signInErrorMessage } from "@/lib/sign-in-error";
 
 // A field whose label sits inside it and rises to the top edge once the field is focused or filled. The placeholder
 // is a single space so `:placeholder-shown` tells an empty field from a filled one.
@@ -24,16 +25,19 @@ export function LoginForm() {
     setError(null);
     setPending(true);
     const form = new FormData(event.currentTarget);
-    const { error } = await authClient.signIn.username({
+    const { data, error } = await authClient.signIn.username({
       username: String(form.get("username") ?? ""),
       password: String(form.get("password") ?? ""),
       rememberMe: form.get("remember") === "on",
     });
     if (error) {
       setPending(false);
-      setError("Usuario o contraseña incorrectos.");
+      setError(signInErrorMessage(error));
       return;
     }
+    // Signing in from an app authorization (/login?…&sig=…): the client is already following the redirect
+    // back to it.
+    if (data && "redirect" in data && data.redirect) return;
     // A full load, not a client navigation: nothing the router kept in memory from a previous
     // session (another user's screens, a stuck "signing out" button) survives into this one.
     // The button stays busy until the new page replaces this one.
