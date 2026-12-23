@@ -49,12 +49,13 @@ describe("contractChangeBody", () => {
   it("states the end of the contract, not the day of the letter", () => {
     const text = contractChangeBody(filled());
     expect(text).toContain("Tunja, 20 de noviembre de 2026");
-    expect(text).toContain("el día 31 de diciembre de 2026 vence el contrato de trabajo a término fijo celebrado entre usted y Comercializadora Andina SAS identificad@ con NIT: 900123456-1.");
-    expect(text).toContain("Yo, LUIS PINEDA identificad@ con cédula de ciudadanía No. 1053348102 manifiesto que sí estoy de acuerdo con la modificación de mi contrato laboral a término indefinido");
+    expect(text).toContain("el día 31 de diciembre de 2026 vence el contrato de trabajo a término fijo celebrado entre usted y Comercializadora Andina SAS identificado/a con NIT: 900123456-1.");
+    expect(text).toContain("Yo, LUIS PINEDA identificado/a con cédula de ciudadanía No. 1053348102 manifiesto que sí estoy de acuerdo con la modificación de mi contrato laboral a término indefinido");
   });
   it("has one place to sign, and the text of the history shows it as a line", () => {
     expect(docBlocks(contractChangeBody(filled())).filter((b) => b.type === "signature")).toHaveLength(1);
-    expect(contractChangeText(filled())).toContain("\n______________________\nLUIS PINEDA\nC.C. 1053348102\nTrabajador");
+    expect(contractChangeText(filled())).toContain("\n______________________\nC.C. 1053348102");
+    expect(contractChangeText(filled()).endsWith("C.C. 1053348102")).toBe(true);
     expect(contractChangeText(filled())).not.toContain("{");
   });
   it("shows blanks for the missing data", () => {

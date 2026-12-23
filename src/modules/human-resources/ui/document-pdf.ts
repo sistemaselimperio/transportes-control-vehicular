@@ -99,6 +99,14 @@ function finishPdf(doc: import("jspdf").jsPDF, fileName: string, output: PdfOutp
   else doc.save(fileName);
 }
 
+/** La línea donde se firma: negra y más gruesa que las demás, para que resalte. */
+function signatureLine(doc: import("jspdf").jsPDF, x: number, y: number, width: number): void {
+  doc.setDrawColor(0);
+  doc.setLineWidth(0.6);
+  doc.line(x, y, x + width, y);
+  doc.setLineWidth(0.2);
+}
+
 async function loadImage(url: string): Promise<{ data: string; w: number; h: number } | null> {
   try {
     const res = await fetch(url);
@@ -248,8 +256,7 @@ export async function downloadDocumentPdf(opts: {
     }
     y += h;
     if (opts.firma) doc.addImage(opts.firma, "PNG", marginX, y - h - 1, Math.min(sigW, (h * 600) / 220), h);
-    doc.setLineWidth(0.2);
-    doc.line(marginX, y, marginX + sigW, y);
+    signatureLine(doc, marginX, y, sigW);
     y += lineH;
   };
 
@@ -472,10 +479,10 @@ export async function downloadLiquidacionPdf(opts: {
     const h = 18;
     doc.addImage(opts.firma, "PNG", mx, y - h - 1, Math.min(sigW, (h * 600) / 220), h);
   }
-  doc.line(mx, y, mx + sigW, y);
+  signatureLine(doc, mx, y, sigW);
   doc.text("FIRMA DEL TRABAJADOR", mx, y + 4.5);
   doc.text(`No. CÉDULA: ${i.cedula || "____________________"}`, mx, y + 10);
-  doc.line(xEmp, y, xEmp + sigW, y);
+  signatureLine(doc, xEmp, y, sigW);
   doc.text("FIRMA DEL EMPLEADOR", xEmp, y + 4.5);
   doc.rect(xHuella, y - 22, huellaW, 28);
   doc.text(["HUELLA DEL", "TRABAJADOR"], xHuella + huellaW / 2, y + 10, { align: "center" });
@@ -603,8 +610,7 @@ export async function downloadNominaPdf(opts: {
     const h = 18;
     doc.addImage(opts.firma, "PNG", mx, y - h - 1, Math.min(sigW, (h * 600) / 220), h);
   }
-  doc.setLineWidth(0.2);
-  doc.line(mx, y, mx + sigW, y);
+  signatureLine(doc, mx, y, sigW);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(9);
   doc.text("FIRMA", mx, y + 4.5);
@@ -761,14 +767,14 @@ export async function downloadDotacionPdf(opts: {
   const sigW = 72;
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8);
-  doc.line(mx + 8, y, mx + 8 + sigW, y);
+  signatureLine(doc, mx + 8, y, sigW);
   doc.text("QUIEN ENTREGA", mx + 8 + sigW / 2, y + 4.5, { align: "center" });
   const xRec = right - sigW - 8;
   if (opts.firma) {
     const h = 14;
     doc.addImage(opts.firma, "PNG", xRec, y - h - 1, Math.min(sigW, (h * 600) / 220), h);
   }
-  doc.line(xRec, y, xRec + sigW, y);
+  signatureLine(doc, xRec, y, sigW);
   doc.text(["FIRMA DE QUIEN RECIBE EL ELEMENTO Y LEE EL", "COMPROMISO"], xRec, y + 4.5);
   doc.text(`C.C. No ${i.cedula}`, xRec + 24, y + 8.3);
 
@@ -909,7 +915,7 @@ async function downloadCartaPdf(opts: {
     const h = 16;
     doc.addImage(opts.firma, "PNG", mx, y - h - 1, Math.min(sigW, (h * 600) / 220), h);
   }
-  doc.line(mx, y, mx + sigW, y);
+  signatureLine(doc, mx, y, sigW);
   richParagraph(doc, c.pieFirma, mx, y + 5, sigW, lh);
 
   finishPdf(doc, opts.fileName, opts.output);

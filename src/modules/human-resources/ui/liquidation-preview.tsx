@@ -156,7 +156,7 @@ export function LiquidacionPreview({ input: i, calc: c, logo, companyName, firma
         <div className="mt-12 flex items-start justify-between gap-10 text-[11px]">
           <div className="flex items-start gap-3">
             <div className="w-52 pt-16">
-              <div className="relative border-t border-black pt-1 font-bold">
+              <div className="relative border-t-2 border-black pt-1 font-bold">
                 {firma && (
                   <img
                     src={firma}
@@ -174,7 +174,7 @@ export function LiquidacionPreview({ input: i, calc: c, logo, companyName, firma
             </div>
           </div>
           <div className="w-52 pt-16">
-            <div className="border-t border-black pt-1 font-bold">FIRMA DEL EMPLEADOR</div>
+            <div className="border-t-2 border-black pt-1 font-bold">FIRMA DEL EMPLEADOR</div>
           </div>
         </div>
       </div>

@@ -75,7 +75,7 @@ export function contractChangeBody(i: ContractChangeInput): string {
     "",
     "Cordial saludo:",
     "",
-    `Por medio de la presente, nos permitimos informarle que el día ${longDate(i.fechaVencimiento)} vence el contrato de trabajo a término fijo celebrado entre usted y ${empresa} identificad@ con NIT: ${blank(i.empresaNit)}.`,
+    `Por medio de la presente, nos permitimos informarle que el día ${longDate(i.fechaVencimiento)} vence el contrato de trabajo a término fijo celebrado entre usted y ${empresa} identificado/a con NIT: ${blank(i.empresaNit)}.`,
     "",
     "En virtud de lo dispuesto en el artículo 46 del Código Sustantivo del Trabajo y considerando la continuidad, necesidad permanente de su cargo y buen desempeño, la empresa ha decidido modificar la modalidad del contrato actual, pasando de término fijo a término indefinido, con el fin de fortalecer la estabilidad laboral y la permanencia de su vínculo con la organización.",
     "",
@@ -93,12 +93,10 @@ export function contractChangeBody(i: ContractChangeInput): string {
     "",
     ACCEPTANCE_HEADING,
     "",
-    `Yo, ${nombre} identificad@ con cédula de ciudadanía No. ${blank(i.cedula)} manifiesto que sí estoy de acuerdo con la modificación de mi contrato laboral a término indefinido, según lo indicado en la presente comunicación.`,
+    `Yo, ${nombre} identificado/a con cédula de ciudadanía No. ${blank(i.cedula)} manifiesto que sí estoy de acuerdo con la modificación de mi contrato laboral a término indefinido, según lo indicado en la presente comunicación.`,
     "",
     SIGNATURE_MARKER,
-    nombre,
     `C.C. ${blank(i.cedula)}`,
-    "Trabajador",
   ].join("\n");
 }
 

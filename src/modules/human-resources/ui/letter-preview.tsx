@@ -49,7 +49,7 @@ export function CartaPreview({ carta: c, logo, firma }: Props) {
         <p className="mt-8">{c.agradecimiento}</p>
         <p className="mt-6">{c.despedida}</p>
 
-        <div className="relative mt-20 w-64 border-t border-black pt-1">
+        <div className="relative mt-20 w-64 border-t-2 border-black pt-1">
           {firma && (
             <img
               src={firma}

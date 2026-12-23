@@ -14,7 +14,7 @@ export function DocumentText({ text, firma }: { text: string; firma?: string | n
         }
         if (b.type === "signature") {
           return (
-            <div key={idx} className="relative mt-20 w-64 max-w-full border-t border-current pb-1">
+            <div key={idx} className="relative mt-20 w-64 max-w-full border-t-2 border-black pb-1">
               {/* eslint-disable-next-line @next/next/no-img-element -- data URL of the signature */}
               {firma && <img src={firma} alt="Firma del trabajador" className="absolute bottom-full left-0 mb-0.5 h-16 object-contain" />}
             </div>

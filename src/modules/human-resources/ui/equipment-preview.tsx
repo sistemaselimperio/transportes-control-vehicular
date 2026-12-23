@@ -115,8 +115,8 @@ export function DotacionPreview({ input: i, logo, firma }: Props) {
 
         <div className={`${band} mt-2 py-3`}>FIRMAS</div>
         <div className="grid grid-cols-2 gap-8 px-6 pt-14 pb-2">
-          <div className="border-t border-black pt-1 text-center">QUIEN ENTREGA</div>
-          <div className="relative border-t border-black pt-1">
+          <div className="border-t-2 border-black pt-1 text-center">QUIEN ENTREGA</div>
+          <div className="relative border-t-2 border-black pt-1">
             {firma && (
               <img
                 src={firma}

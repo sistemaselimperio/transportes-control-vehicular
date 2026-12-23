@@ -92,7 +92,7 @@ export function NominaPreview({ input: i, calc: c, logo, firma }: Props) {
           </tbody>
         </table>
 
-        <div className="relative mt-24 w-64 border-t border-black pt-1 font-bold">
+        <div className="relative mt-24 w-64 border-t-2 border-black pt-1 font-bold">
           {firma && <img src={firma} alt="Firma del trabajador" className="absolute bottom-full left-0 mb-0.5 h-16 object-contain" />}
           FIRMA
           <div className="mt-1">C.C. {i.cedula}</div>
