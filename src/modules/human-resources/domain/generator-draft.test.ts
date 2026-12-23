@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DRAFT_MAX_AGE_MS, parseDraft, serializeDraft, type GeneratorDraft } from "./generator-draft";
+import { parseDraft, serializeDraft, type GeneratorDraft } from "./generator-draft";
 
 const NOW = new Date("2026-12-17T15:00:00Z");
 const known = { templateIds: new Set(["t1", "t2"]), employeeIds: new Set(["e1"]) };
@@ -34,9 +34,12 @@ describe("generator draft", () => {
     expect(parseDraft(serializeDraft(draft({ employeeId: "gone" })), NOW, known)).toEqual(draft({ employeeId: "", input: undefined }));
   });
 
-  it("drops a draft older than the maximum age", () => {
-    const old = new Date(NOW.getTime() - DRAFT_MAX_AGE_MS - 1).toISOString();
-    expect(parseDraft(serializeDraft(draft({ savedAt: old })), NOW, known)).toBeNull();
+  it("lasts only the day it was saved, by the Bogotá calendar", () => {
+    const at = (savedAt: string, now: string) => parseDraft(serializeDraft(draft({ savedAt })), new Date(now), known);
+    // 00:05 and 23:55 of December 17 in Bogotá: another UTC day, the same day of work.
+    expect(at("2026-12-17T05:05:00.000Z", "2026-12-18T04:55:00Z")).not.toBeNull();
+    // 23:55 of the 17th and 00:05 of the 18th.
+    expect(at("2026-12-18T04:55:00.000Z", "2026-12-18T05:05:00Z")).toBeNull();
   });
 
   it("falls back to the end position when the saved one is not a string", () => {
