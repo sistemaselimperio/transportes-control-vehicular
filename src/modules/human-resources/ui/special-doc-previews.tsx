@@ -8,6 +8,7 @@ import type { DotacionInput } from "../domain/equipment-delivery";
 import { calcLiquidacion, type LiquidacionCalc, type LiquidacionInput } from "../domain/liquidation";
 import { contractChangeBody } from "../domain/contract-change-notice";
 import type { ContractNoticeInput } from "../domain/contract-notice";
+import { driverContractBody, type DriverContractInput } from "../domain/driver-contract";
 import { terminationBody } from "../domain/termination-notice";
 import { calcNomina, type NominaCalc, type NominaInput } from "../domain/payroll-slip";
 import { DotacionPreview } from "./equipment-preview";
@@ -57,6 +58,10 @@ export function PtPreview({ input, logo }: { input: ContractNoticeInput; logo: s
   return <TextSheet text={terminationBody(input)} logo={logo} />;
 }
 
+export function CcPreview({ input, logo }: { input: DriverContractInput; logo: string | null }) {
+  return <TextSheet text={driverContractBody(input)} logo={logo} />;
+}
+
 /* ------------------------------------------- views of the signing links */
 
 interface SharedViewProps<S> {
@@ -95,4 +100,9 @@ export function PmSharedPreview({ data, logo, firma }: SharedViewProps<{ input: 
 
 export function PtSharedPreview({ data, logo, firma, signedOn }: SharedViewProps<{ input: ContractNoticeInput }>) {
   return <TextSheet text={terminationBody(data.input, signedOn)} logo={logo} firma={firma} />;
+}
+
+/** A shared contract shows the clauses it was sent with. */
+export function CcSharedPreview({ data, logo, firma }: SharedViewProps<{ texto: string }>) {
+  return <TextSheet text={data.texto} logo={logo} firma={firma} />;
 }

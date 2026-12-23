@@ -15,8 +15,9 @@ import {
 } from "../domain/liquidation";
 import { ACCEPTANCE_HEADING, contractChangeBody } from "../domain/contract-change-notice";
 import type { ContractNoticeInput } from "../domain/contract-notice";
+import { driverContractBody, driverContractClosing, type DriverContractInput } from "../domain/driver-contract";
 import { RECEIPT_HEADING, terminationBody } from "../domain/termination-notice";
-import { SIGNATURE_MARKER, docBlocks, tableColumnWeights } from "../domain/document-text";
+import { EMPLOYER_SIGNATURE_MARKER, SIGNATURE_MARKER, docBlocks, tableColumnWeights } from "../domain/document-text";
 import {
   fmtIngreso,
   fmtNum,
@@ -191,7 +192,7 @@ export async function downloadDocumentPdf(opts: {
     opts.text
       .slice(opts.text.lastIndexOf(from))
       .split("\n")
-      .reduce((sum, line) => sum + (line === SIGNATURE_MARKER ? signatureH + lineH : (line ? (doc.splitTextToSize(line, maxW) as string[]).length : 1) * lineH), -lineH);
+      .reduce((sum, line) => sum + (line === SIGNATURE_MARKER || line === EMPLOYER_SIGNATURE_MARKER ? signatureH + lineH : (line ? (doc.splitTextToSize(line, maxW) as string[]).length : 1) * lineH), -lineH);
 
   const writeText = (text: string) => {
     for (const para of text.split("\n")) {
@@ -249,7 +250,7 @@ export async function downloadDocumentPdf(opts: {
   };
 
   /* Línea donde firma el trabajador, sin separarla de los datos que van debajo. */
-  const writeSignature = () => {
+  const writeSignature = (firma?: string | null) => {
     const h = signatureH;
     const sigW = 70;
     if (y + h + lineH * 3 > pageH - marginBottom) {
@@ -257,14 +258,15 @@ export async function downloadDocumentPdf(opts: {
       y = marginTop;
     }
     y += h;
-    if (opts.firma) doc.addImage(opts.firma, "PNG", marginX, y - h - 1, Math.min(sigW, (h * 600) / 220), h);
+    if (firma) doc.addImage(firma, "PNG", marginX, y - h - 1, Math.min(sigW, (h * 600) / 220), h);
     signatureLine(doc, marginX, y, sigW);
     y += lineH;
   };
 
   for (const block of docBlocks(opts.text)) {
     if (block.type === "table") writeTable(block.rows);
-    else if (block.type === "signature") writeSignature();
+    else if (block.type === "signature") writeSignature(opts.firma);
+    else if (block.type === "employer-signature") writeSignature();
     else writeText(block.text);
   }
 
@@ -989,6 +991,25 @@ export function downloadTerminationPdf(opts: {
     text: terminationBody(opts.input, opts.signedOn),
     compact: true,
     keepTogetherFrom: RECEIPT_HEADING,
+    logoUrl: opts.logoUrl,
+    firma: opts.firma,
+    output: opts.output,
+  });
+}
+
+/** Contrato de los conductores; `text` son las cláusulas guardadas en el link cuando ya se compartió. */
+export function downloadDriverContractPdf(opts: {
+  input: DriverContractInput;
+  text?: string;
+  logoUrl?: string | null;
+  firma?: string | null;
+  output?: PdfOutput;
+}): Promise<boolean> {
+  return downloadDocumentPdf({
+    title: `Contrato conductor ${opts.input.nombre}`,
+    text: opts.text ?? driverContractBody(opts.input),
+    compact: true,
+    keepTogetherFrom: driverContractClosing(opts.input),
     logoUrl: opts.logoUrl,
     firma: opts.firma,
     output: opts.output,

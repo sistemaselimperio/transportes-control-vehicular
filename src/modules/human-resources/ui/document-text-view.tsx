@@ -12,11 +12,11 @@ export function DocumentText({ text, firma }: { text: string; firma?: string | n
             </pre>
           );
         }
-        if (b.type === "signature") {
+        if (b.type === "signature" || b.type === "employer-signature") {
           return (
             <div key={idx} className="relative mt-20 w-64 max-w-full border-t-2 border-black pb-1">
               {/* eslint-disable-next-line @next/next/no-img-element -- data URL of the signature */}
-              {firma && <img src={firma} alt="Firma del trabajador" className="absolute bottom-full left-0 mb-0.5 h-16 object-contain" />}
+              {firma && b.type === "signature" && <img src={firma} alt="Firma del trabajador" className="absolute bottom-full left-0 mb-0.5 h-16 object-contain" />}
             </div>
           );
         }

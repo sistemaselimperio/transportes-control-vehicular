@@ -65,6 +65,11 @@ export async function loadDocumentEmployees(): Promise<DocumentEmployee[]> {
       municipality: employees.municipality,
       workLocation: employees.workLocation,
       workSchedule: employees.workSchedule,
+      address: employees.address,
+      idIssuePlace: employees.idIssuePlace,
+      bankName: employees.bankName,
+      bankAccountType: employees.bankAccountType,
+      bankAccountNumber: employees.bankAccountNumber,
     })
     .from(employees)
     .orderBy(asc(employees.fullName));

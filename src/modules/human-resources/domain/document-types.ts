@@ -21,6 +21,13 @@ export interface DocumentEmployee {
   municipality: string | null;
   workLocation: string | null;
   workSchedule: string | null;
+  address: string | null;
+  /** Where the ID was issued. */
+  idIssuePlace: string | null;
+  /** The payroll account. */
+  bankName: string | null;
+  bankAccountType: string | null;
+  bankAccountNumber: string | null;
 }
 
 export interface DocumentCompany {

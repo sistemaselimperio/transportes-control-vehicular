@@ -18,7 +18,7 @@ afterEach(() => vi.useRealTimers());
 
 describe("registry", () => {
   it("keeps the order in which the first match wins", () => {
-    expect(SPECIAL_DOCUMENT_SPECS.map((s) => s.key)).toEqual(["liquidacion", "nomina", "dotacion", "descuento_vacaciones", "dias_no_laborados", "preaviso_modificacion", "preaviso_terminacion"]);
+    expect(SPECIAL_DOCUMENT_SPECS.map((s) => s.key)).toEqual(["liquidacion", "nomina", "dotacion", "descuento_vacaciones", "dias_no_laborados", "preaviso_modificacion", "preaviso_terminacion", "contrato_conductor"]);
   });
 
   // The names and categories of the templates the legacy app had.
@@ -28,6 +28,7 @@ describe("registry", () => {
     ["Entrega de dotación", "dotacion", "dotacion"],
     ["Permiso por descuento de vacaciones", "permiso", "descuento_vacaciones"],
     ["Permiso por descuento de dia no laborado", "contrato", "dias_no_laborados"],
+    ["Contrato a término indefinido - conductores", "contrato", "contrato_conductor"],
     ["Preaviso de terminación", "retiro", "preaviso_terminacion"],
     ["Preaviso modificación contrato contractual", "contrato", "preaviso_modificacion"],
   ])("recognizes the template %s (%s) as %s", (name, category, key) => {
@@ -50,7 +51,7 @@ describe("registry", () => {
 
 describe("signable documents", () => {
   it("can share every special document", () => {
-    expect(SIGNABLE_KINDS).toEqual(["liquidacion", "nomina", "dotacion", "descuento_vacaciones", "dias_no_laborados", "preaviso_modificacion", "preaviso_terminacion"]);
+    expect(SIGNABLE_KINDS).toEqual(["liquidacion", "nomina", "dotacion", "descuento_vacaciones", "dias_no_laborados", "preaviso_modificacion", "preaviso_terminacion", "contrato_conductor"]);
   });
   it("finds a signable spec by the stored kind", () => {
     expect(findSignableSpec("dotacion")?.key).toBe("dotacion");

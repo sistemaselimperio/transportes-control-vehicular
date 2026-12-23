@@ -60,6 +60,8 @@ export function renderDocument(category: string, ctx: DocContext): string {
 
 /** Where the worker signs in the text of a document with a form: alone on its line. */
 export const SIGNATURE_MARKER = "{FIRMA_TRABAJADOR}";
+/** Where the employer signs by hand; a signing link never fills it. */
+export const EMPLOYER_SIGNATURE_MARKER = "{FIRMA_EMPLEADOR}";
 
 export interface DocVariable {
   key: string;
@@ -173,7 +175,7 @@ export function draftTemplate(body: string): string {
 
 /* ------------------------------------------------------ tables in the text */
 
-export type DocBlock = { type: "text"; text: string } | { type: "table"; rows: string[][] } | { type: "signature" };
+export type DocBlock = { type: "text"; text: string } | { type: "table"; rows: string[][] } | { type: "signature" } | { type: "employer-signature" };
 
 /** A table line starts with "|", e.g. "| Empleador | {EMPRESA} |". */
 function tableCells(line: string): string[] | null {
@@ -196,9 +198,10 @@ export function docBlocks(text: string): DocBlock[] {
   };
   for (const line of text.split("\n")) {
     const cells = tableCells(line);
-    if (line.trim() === SIGNATURE_MARKER) {
+    const marker = line.trim();
+    if (marker === SIGNATURE_MARKER || marker === EMPLOYER_SIGNATURE_MARKER) {
       flush();
-      blocks.push({ type: "signature" });
+      blocks.push({ type: marker === SIGNATURE_MARKER ? "signature" : "employer-signature" });
       continue;
     }
     if (!cells) {

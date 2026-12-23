@@ -29,6 +29,7 @@ const employee: DocumentEmployee = {
   municipality: "Chiquinquirá",
   workLocation: "Sede principal",
   workSchedule: "6:00am - 4:00pm",
+  address: null, idIssuePlace: null, bankName: null, bankAccountType: null, bankAccountNumber: null,
 };
 const company: DocumentCompany = { id: "c1", name: "Transportes El Imperio SAS", nit: "901838598-8", logoPath: null, legalRepresentative: null, address: null, city: null };
 

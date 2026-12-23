@@ -23,6 +23,11 @@ export const blankEmployee: DocumentEmployee = {
   municipality: null,
   workLocation: null,
   workSchedule: null,
+  address: null,
+  idIssuePlace: null,
+  bankName: null,
+  bankAccountType: null,
+  bankAccountNumber: null,
 };
 
 /** The input a special document starts with for the blank employee, under `company` when the template has one. */

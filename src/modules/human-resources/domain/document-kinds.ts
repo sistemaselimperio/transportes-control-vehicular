@@ -6,6 +6,7 @@
 import type { DocumentCompany, DocumentEmployee, TemplateLike } from "./document-types";
 import { contractChangeText, isContractChange } from "./contract-change-notice";
 import { contractNoticeDefaults, validateContractNotice, type ContractNoticeInput } from "./contract-notice";
+import { driverContractBody, driverContractDefaults, driverContractText, isDriverContract, validateDriverContract, type DriverContractInput } from "./driver-contract";
 import { isTerminationNotice, terminationText } from "./termination-notice";
 import { findSignableDoc, findSpecialDoc } from "./special-document";
 import {
@@ -128,14 +129,26 @@ const preavisoTerminacion: DocumentSpec<ContractNoticeInput> = {
   toText: terminationText,
 };
 
+const contratoConductor: DocumentSpec<DriverContractInput> = {
+  key: "contrato_conductor",
+  label: "contrato de trabajo",
+  matches: isDriverContract,
+  defaults: ({ employee, company }) => driverContractDefaults(employee, company),
+  validate: validateDriverContract,
+  toText: driverContractText,
+  logoPath: (i, { companies }) => dotacionLogoPath(i.empresaId, companies),
+  // The link keeps the clauses it was sent with: a later change of the text must not alter a signed contract.
+  pack: (i) => ({ input: i, texto: driverContractBody(i) }),
+};
+
 // The specs are typed by their own input; the lists below hold them all, so the input is `any` there.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type AnyDocumentSpec = DocumentSpec<any>;
 
 /** The order matters: the first one that matches the template wins. */
-export const SPECIAL_DOCUMENT_SPECS: readonly AnyDocumentSpec[] = [liquidacion, nomina, dotacion, descuentoVacaciones, diasNoLaborados, preavisoModificacion, preavisoTerminacion];
+export const SPECIAL_DOCUMENT_SPECS: readonly AnyDocumentSpec[] = [liquidacion, nomina, dotacion, descuentoVacaciones, diasNoLaborados, preavisoModificacion, preavisoTerminacion, contratoConductor];
 
-export const SIGNABLE_KINDS = ["liquidacion", "nomina", "dotacion", "descuento_vacaciones", "dias_no_laborados", "preaviso_modificacion", "preaviso_terminacion"] as const;
+export const SIGNABLE_KINDS = ["liquidacion", "nomina", "dotacion", "descuento_vacaciones", "dias_no_laborados", "preaviso_modificacion", "preaviso_terminacion", "contrato_conductor"] as const;
 export type SignableKind = (typeof SIGNABLE_KINDS)[number];
 
 export function findSpecialSpec(template: TemplateLike): AnyDocumentSpec | undefined {

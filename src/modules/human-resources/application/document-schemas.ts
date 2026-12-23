@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { DOC_CATEGORIES, LEGACY_CATEGORY_LABELS } from "../domain/document-text";
 import type { ContractNoticeInput } from "../domain/contract-notice";
+import type { DriverContractInput } from "../domain/driver-contract";
 import { SPECIAL_DOCUMENT_SPECS, type SignableKind } from "../domain/document-kinds";
 import type { DescuentoVacacionesInput } from "../domain/vacation-discount";
 import type { DiasNoLaboradosInput } from "../domain/unworked-days";
@@ -155,7 +156,26 @@ const contractNoticeInputSchema = z.object({
   fechaVencimiento: isoOrEmpty,
 });
 
-export type ShareInput = LiquidacionInput | NominaInput | DotacionInput | DescuentoVacacionesInput | DiasNoLaboradosInput | ContractNoticeInput;
+const driverContractInputSchema = z.object({
+  ciudad: text,
+  fechaInicio: isoOrEmpty,
+  empresaId: z.uuid().nullable(),
+  empresaNombre: text,
+  empresaNit: text,
+  nombre: text,
+  cedula: text,
+  cedulaLugar: text,
+  direccion: text,
+  lugarTrabajo: text,
+  municipio: text,
+  cargo: text,
+  salario: text,
+  tipoCuenta: text,
+  cuenta: text,
+  banco: text,
+});
+
+export type ShareInput = LiquidacionInput | NominaInput | DotacionInput | DescuentoVacacionesInput | DiasNoLaboradosInput | ContractNoticeInput | DriverContractInput;
 
 const SHARE_SCHEMAS: Record<SignableKind, z.ZodType<ShareInput>> = {
   liquidacion: liquidationInputSchema as z.ZodType<ShareInput>,
@@ -165,6 +185,7 @@ const SHARE_SCHEMAS: Record<SignableKind, z.ZodType<ShareInput>> = {
   dias_no_laborados: diasNoLaboradosInputSchema as z.ZodType<ShareInput>,
   preaviso_modificacion: contractNoticeInputSchema as z.ZodType<ShareInput>,
   preaviso_terminacion: contractNoticeInputSchema as z.ZodType<ShareInput>,
+  contrato_conductor: driverContractInputSchema as z.ZodType<ShareInput>,
 };
 
 /** The kinds of document that can be shared for signing. */

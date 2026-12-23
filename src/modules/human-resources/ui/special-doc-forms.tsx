@@ -11,6 +11,7 @@ import { DOTACION_SECCIONES, dotacionFilas, type DotacionInput } from "../domain
 import { EMPLOYER_DATA_NOTICE, employerDataMissing } from "../domain/employer-data";
 import { calcLiquidacion, fmtCOP, selectDependencia, type LiquidacionInput } from "../domain/liquidation";
 import type { NominaInput } from "../domain/payroll-slip";
+import { validateDriverContract, type DriverContractInput } from "../domain/driver-contract";
 import { NOTICE_DAYS, shortNoticeDays } from "../domain/termination-notice";
 import { DNL_MESES, quincenaDe, type DiasNoLaboradosInput, type Quincena } from "../domain/unworked-days";
 import type { DescuentoVacacionesInput } from "../domain/vacation-discount";
@@ -427,6 +428,64 @@ export function TerminationForm(props: FormProps<ContractNoticeInput>) {
         </p>
       )}
       <ContractNoticeForm {...props} />
+    </div>
+  );
+}
+
+/* ------------------------------------ contrato de conductores */
+
+export function DriverContractForm({ value, onChange, companies }: FormProps<DriverContractInput>) {
+  const set = <K extends keyof DriverContractInput>(key: K, v: DriverContractInput[K]) => onChange({ ...value, [key]: v });
+  const field = (key: Exclude<keyof DriverContractInput, "empresaId">, label: string, type = "text") => (
+    <TextField id={`cc-${key}`} label={label} type={type} value={value[key]} onChange={(v) => set(key, v)} />
+  );
+  // Another company brings its own name, NIT and city.
+  const setCompany = (empresaId: string | null) => {
+    const company = companies.find((c) => c.id === empresaId);
+    onChange({ ...value, empresaId, ...(company ? { empresaNombre: company.name, empresaNit: company.nit ?? "", ciudad: company.city || value.ciudad } : {}) });
+  };
+  const missing = validateDriverContract(value);
+
+  return (
+    <div className="space-y-3">
+      {missing && (
+        <p role="status" className="rounded-md bg-warn/40 px-2 py-1.5 text-xs text-warn-foreground">
+          Falta un dato: {missing}
+        </p>
+      )}
+      <FormSection>Trabajador</FormSection>
+      {field("nombre", "Nombre")}
+      <div className="grid grid-cols-2 gap-3">
+        {field("cedula", "Cédula")}
+        {field("cedulaLugar", "Expedida en")}
+      </div>
+      {field("direccion", "Dirección")}
+
+      <FormSection>Contrato</FormSection>
+      <div className="grid grid-cols-2 gap-3">
+        {field("fechaInicio", "Fecha de inicio", "date")}
+        {field("cargo", "Cargo")}
+      </div>
+      {field("salario", "Salario mensual")}
+      <div className="grid grid-cols-2 gap-3">
+        {field("lugarTrabajo", "Lugar de trabajo")}
+        {field("municipio", "Municipio")}
+      </div>
+
+      <FormSection>Cuenta donde se paga</FormSection>
+      <div className="grid grid-cols-2 gap-3">
+        {field("banco", "Banco")}
+        {field("tipoCuenta", "Tipo de cuenta")}
+      </div>
+      {field("cuenta", "Número de cuenta")}
+
+      <FormSection>Empresa</FormSection>
+      <CompanyLogoSelect id="cc-empresa" value={value.empresaId} onChange={setCompany} companies={companies} />
+      <div className="grid grid-cols-2 gap-3">
+        {field("empresaNombre", "Empresa")}
+        {field("empresaNit", "NIT")}
+      </div>
+      {field("ciudad", "Ciudad donde se firma")}
     </div>
   );
 }
