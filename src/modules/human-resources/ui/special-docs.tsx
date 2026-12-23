@@ -11,7 +11,7 @@ import { calcLiquidacion } from "../domain/liquidation";
 import { calcNomina } from "../domain/payroll-slip";
 import { downloadDescuentoVacacionesPdf, downloadDiasNoLaboradosPdf, downloadDotacionPdf, downloadLiquidacionPdf, downloadNominaPdf, type PdfOutput } from "./document-pdf";
 import { DescuentoVacacionesForm, DiasNoLaboradosForm, DotacionForm, LiquidacionForm, NominaForm, type FormProps } from "./special-doc-forms";
-import { DnlPreview, DnlSharedPreview, DotPreview, DotSharedPreview, DvPreview, DvSharedPreview, LiqPreview, LiqSharedPreview, NomPreview } from "./special-doc-previews";
+import { DnlPreview, DnlSharedPreview, DotPreview, DotSharedPreview, DvPreview, DvSharedPreview, LiqPreview, LiqSharedPreview, NomPreview, NomSharedPreview } from "./special-doc-previews";
 
 export interface SharedParts<S> {
   Preview: ComponentType<{ data: S; logo: string | null; firma: string | null }>;
@@ -52,6 +52,7 @@ const UI_DOCS: readonly SpecialDocUi[] = [
     Form: NominaForm,
     Preview: NomPreview,
     downloadPdf: (i, logoUrl, output) => downloadNominaPdf({ input: i, calc: calcNomina(i), logoUrl, output }),
+    share: { Preview: NomSharedPreview, downloadPdf: (d, logoUrl, firma) => downloadNominaPdf({ input: d.input, calc: d.calc, logoUrl, firma }) },
   },
   {
     spec: specOf("dotacion"),

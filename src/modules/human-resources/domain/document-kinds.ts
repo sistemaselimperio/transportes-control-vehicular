@@ -70,6 +70,7 @@ const nomina: DocumentSpec<NominaInput> = {
   defaults: ({ employee }) => nominaDefaults(employee),
   validate: validateNomina,
   toText: (i) => nominaText(i, calcNomina(i)),
+  pack: (i) => ({ input: i, calc: calcNomina(i) }),
 };
 
 const dotacion: DocumentSpec<DotacionInput> = {
@@ -112,7 +113,7 @@ export type AnyDocumentSpec = DocumentSpec<any>;
 /** The order matters: the first one that matches the template wins. */
 export const SPECIAL_DOCUMENT_SPECS: readonly AnyDocumentSpec[] = [liquidacion, nomina, dotacion, descuentoVacaciones, diasNoLaborados];
 
-export const SIGNABLE_KINDS = ["liquidacion", "dotacion", "descuento_vacaciones", "dias_no_laborados"] as const;
+export const SIGNABLE_KINDS = ["liquidacion", "nomina", "dotacion", "descuento_vacaciones", "dias_no_laborados"] as const;
 export type SignableKind = (typeof SIGNABLE_KINDS)[number];
 
 export function findSpecialSpec(template: TemplateLike): AnyDocumentSpec | undefined {

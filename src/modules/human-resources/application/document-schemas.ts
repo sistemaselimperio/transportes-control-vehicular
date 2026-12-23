@@ -6,6 +6,7 @@ import type { DescuentoVacacionesInput } from "../domain/vacation-discount";
 import type { DiasNoLaboradosInput } from "../domain/unworked-days";
 import { DOTACION_ITEMS, type DotacionInput } from "../domain/equipment-delivery";
 import type { LiquidacionInput } from "../domain/liquidation";
+import type { NominaInput } from "../domain/payroll-slip";
 
 const trimmed = z
   .string()
@@ -82,6 +83,21 @@ const liquidationInputSchema = z.object({
   observaciones: z.string().max(4000).optional(),
 });
 
+const nominaInputSchema = z.object({
+  nombre: text,
+  cedula: text,
+  expedicion: text,
+  fechaIngreso: isoOrEmpty,
+  mes: z.number().int().min(0).max(11),
+  anio: z.number().int(),
+  salario: amount,
+  auxilio: amount,
+  dias: amount,
+  tasaSalud: amount,
+  tasaPension: amount,
+  otrasDeducciones: amount,
+});
+
 const ITEM_KEYS = new Set(DOTACION_ITEMS.map((i) => i.key));
 
 const dotacionInputSchema = z.object({
@@ -127,10 +143,11 @@ const diasNoLaboradosInputSchema = z.object({
   quincenaMes: z.string().regex(/^(\d{1,2})?$/),
 });
 
-export type ShareInput = LiquidacionInput | DotacionInput | DescuentoVacacionesInput | DiasNoLaboradosInput;
+export type ShareInput = LiquidacionInput | NominaInput | DotacionInput | DescuentoVacacionesInput | DiasNoLaboradosInput;
 
 const SHARE_SCHEMAS: Record<SignableKind, z.ZodType<ShareInput>> = {
   liquidacion: liquidationInputSchema as z.ZodType<ShareInput>,
+  nomina: nominaInputSchema as z.ZodType<ShareInput>,
   dotacion: dotacionInputSchema as z.ZodType<ShareInput>,
   descuento_vacaciones: descuentoVacacionesInputSchema as z.ZodType<ShareInput>,
   dias_no_laborados: diasNoLaboradosInputSchema as z.ZodType<ShareInput>,

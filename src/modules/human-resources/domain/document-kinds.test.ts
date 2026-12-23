@@ -47,12 +47,12 @@ describe("registry", () => {
 });
 
 describe("signable documents", () => {
-  it("can share everything but the payroll receipt", () => {
-    expect(SIGNABLE_KINDS).toEqual(["liquidacion", "dotacion", "descuento_vacaciones", "dias_no_laborados"]);
+  it("can share every special document", () => {
+    expect(SIGNABLE_KINDS).toEqual(["liquidacion", "nomina", "dotacion", "descuento_vacaciones", "dias_no_laborados"]);
   });
   it("finds a signable spec by the stored kind", () => {
     expect(findSignableSpec("dotacion")?.key).toBe("dotacion");
-    expect(findSignableSpec("nomina")).toBeUndefined();
+    expect(findSignableSpec("nomina")?.key).toBe("nomina");
     expect(findSignableSpec("contrato")).toBeUndefined();
   });
 });
@@ -78,13 +78,20 @@ describe("shareData", () => {
     expect(Object.keys(data)).toEqual(["input", "calc"]);
     expect((data.calc as { cesantias: number }).cesantias).toBe(Math.round((1_000_000 * 32) / 360));
   });
+  it("keeps the calculation sent with a payroll receipt", () => {
+    const spec = findSignableSpec("nomina")!;
+    const input = { ...spec.defaults({ employee, company: companies[1], companies }), salario: 1_500_000, dias: 15 };
+    const data = shareData("nomina", input);
+    expect(Object.keys(data)).toEqual(["input", "calc"]);
+    expect(data.calc).toMatchObject({ devengado: 750_000, auxTransporte: 100_000, neto: 790_000 });
+  });
   it("wraps the input of the other documents", () => {
     const spec = findSignableSpec("dotacion")!;
     const input = spec.defaults({ employee, company: companies[1], companies });
     expect(shareData("dotacion", input)).toEqual({ input });
   });
   it("refuses a document that cannot be shared", () => {
-    expect(() => shareData("nomina", {})).toThrow();
+    expect(() => shareData("contrato", {})).toThrow();
   });
 });
 

@@ -17,6 +17,17 @@ export interface LogoContext {
   isleroLogoUrl: string | null;
 }
 
+/** Service-station attendants get the islero logo; they are told apart by their position or workplace. */
+export function isIsleroStaff(employee: { position?: string | null; workLocation?: string | null } | null | undefined): boolean {
+  return `${employee?.position ?? ""} ${employee?.workLocation ?? ""}`.toLowerCase().includes("isler");
+}
+
+/** The logo a stored reference stands for: "islero", a company id, or null for none. */
+export function logoPathOfRef(ref: string | null, companies: readonly DocumentCompany[], isleroLogo: string | null): string | null {
+  if (ref === "islero") return isleroLogo;
+  return companies.find((c) => c.id === ref)?.logoPath ?? null;
+}
+
 /** Which logo the generator draws by default: the islero logo for islero staff, else the company of the employee. */
 export function defaultLogoRef({ isIslero, companyId }: { isIslero: boolean; companyId: string | null }): string | null {
   return isIslero ? "islero" : companyId;
@@ -47,9 +58,8 @@ export function planHistoryDownload(row: { kind: string | null; data: unknown; c
   const snapshot = parseSnapshot(row.data);
   const byName = ctx.companies.find((c) => c.name === row.companyName)?.logoPath ?? null;
   const fromRef = (ref: string | null): string | null => {
-    if (ref === "islero") return ctx.isleroLogoUrl ?? byName;
-    if (ref) return ctx.companies.find((c) => c.id === ref)?.logoPath ?? null;
-    return null;
+    const logo = logoPathOfRef(ref, ctx.companies, ctx.isleroLogoUrl);
+    return ref === "islero" ? (logo ?? byName) : logo;
   };
   const defaultLogo = snapshot?.logoRef ? fromRef(snapshot.logoRef) : byName;
 

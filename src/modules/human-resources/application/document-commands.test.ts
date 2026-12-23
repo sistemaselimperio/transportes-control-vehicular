@@ -4,7 +4,8 @@ import { HumanResourcesError } from "../domain/employee";
 import type { DocumentCompany } from "../domain/document-types";
 import type { DotacionInput } from "../domain/equipment-delivery";
 import type { LiquidacionInput } from "../domain/liquidation";
-import { createDocumentCommands, type DocumentPorts, type GeneratedDocumentRecord, type GeneratedDocumentValues, type SharedDocumentRow, type TemplateRecord } from "./document-commands";
+import type { NominaInput } from "../domain/payroll-slip";
+import { createDocumentCommands, type DocumentPorts, type EmployeeSummary, type GeneratedDocumentRecord, type GeneratedDocumentValues, type SharedDocumentRow, type TemplateRecord } from "./document-commands";
 
 const COMPANIES: DocumentCompany[] = [
   { id: "7d6b28d9-5e3b-4640-ba37-8da21a421604", name: "Transportes El Imperio SAS", nit: null, logoPath: "logos/tra.png", legalRepresentative: null, address: null, city: null },
@@ -13,7 +14,7 @@ const COMPANIES: DocumentCompany[] = [
 
 interface World {
   templates: Map<string, TemplateRecord>;
-  employees: Map<string, { id: string; fullName: string; companyName: string | null }>;
+  employees: Map<string, EmployeeSummary>;
   generated: GeneratedDocumentValues[];
   /** The rows of the history by id, for the edit. */
   history: Map<string, GeneratedDocumentRecord>;
@@ -31,7 +32,7 @@ function setup() {
       ["t-plain", { id: "t-plain", name: "Contrato de trabajo", category: "contrato" }],
       ["t-liq", { id: "t-liq", name: "Liquidación", category: "retiro" }],
     ]),
-    employees: new Map([["e1", { id: "e1", fullName: "LUIS PINEDA", companyName: "Transportes El Imperio SAS" }]]),
+    employees: new Map([["e1", { id: "e1", fullName: "LUIS PINEDA", companyId: COMPANIES[0]!.id, companyName: "Transportes El Imperio SAS", position: "Conductor", workLocation: null }]]),
     generated: [],
     history: new Map(),
     shared: new Map(),
@@ -96,6 +97,8 @@ const liquidation = (patch: Partial<LiquidacionInput> = {}): LiquidacionInput =>
   diasServicio: 60, salario: 1_000_000, auxilio: 200_000, diasCesantias: 60, diasIntereses: 60, diasPrima: 60, diasVacaciones: 60,
   divCesantias: 360, divIntereses: 360, divPrima: 360, divVacaciones: 720, tasaIntereses: 0.12, valorCesantias: null, observaciones: "", ...patch,
 });
+
+const PAYROLL: NominaInput = { nombre: "Luis Pineda", cedula: "1", expedicion: "Tunja", fechaIngreso: "2026-01-01", mes: 11, anio: 2026, salario: 1_500_000, auxilio: 200_000, dias: 30, tasaSalud: 0.04, tasaPension: 0.04, otrasDeducciones: 0 };
 
 const TEMPLATE = { name: "Nuevo", category: "contrato", companyId: null, body: "Texto" };
 
@@ -227,6 +230,20 @@ describe("shareDocument", () => {
     const input: DotacionInput = { fecha: "2026-04-30", nombre: "A", cedula: "1", cargo: "X", proceso: "", empresaId: "7d6b28d9-5e3b-4640-ba37-8da21a421604", entregados: ["dotacion:overol"] };
     const { id } = await commands.shareDocument("u", { employeeId: "e1", kind: "dotacion", input });
     expect(world.shared.get(id)).toMatchObject({ kind: "dotacion", logoPath: "logos/tra.png", data: { input } });
+  });
+  it("stores a payroll receipt with the logo of the employee's company", async () => {
+    const { commands, world } = setup();
+    const { id } = await commands.shareDocument("u", { employeeId: "e1", kind: "nomina", input: PAYROLL });
+    expect(world.shared.get(id)).toMatchObject({ kind: "nomina", logoPath: "logos/tra.png", data: { input: PAYROLL, calc: { neto: 1_580_000 }, logoRef: COMPANIES[0]!.id } });
+  });
+  it("uses the islero logo for the payroll receipt of an islero, or the company's when there is none", async () => {
+    const { commands, world } = setup();
+    world.employees.set("e1", { ...world.employees.get("e1")!, position: "Islero" });
+    const own = await commands.shareDocument("u", { employeeId: "e1", kind: "nomina", input: PAYROLL });
+    expect(world.shared.get(own.id)).toMatchObject({ logoPath: "logos/islero.png", data: { logoRef: "islero" } });
+    world.isleroLogoPath = null;
+    const fallback = await commands.shareDocument("u", { employeeId: "e1", kind: "nomina", input: PAYROLL });
+    expect(world.shared.get(fallback.id)).toMatchObject({ logoPath: "logos/tra.png", data: { logoRef: COMPANIES[0]!.id } });
   });
   it("refuses an invalid document with the message of its form", async () => {
     const { commands } = setup();

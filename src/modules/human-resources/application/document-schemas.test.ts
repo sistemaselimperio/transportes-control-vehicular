@@ -120,6 +120,13 @@ describe("parseShareInput", () => {
     expect(() => parseShareInput("dotacion", { fecha: "", nombre: "A", cedula: "1", cargo: "", proceso: "", empresaId: null, entregados: ["inventado"] })).toThrow();
   });
   it("rejects a kind that cannot be shared", () => {
+    expect(() => parseShareInput("contrato", {})).toThrow();
+  });
+  it("accepts a payroll receipt and rejects a wrong shape", () => {
+    const nomina = { nombre: "Ana", cedula: "1", expedicion: "Tunja", fechaIngreso: "2026-01-01", mes: 11, anio: 2026, salario: 1_500_000, auxilio: 200_000, dias: 30, tasaSalud: 0.04, tasaPension: 0.04, otrasDeducciones: 0 };
+    expect(parseShareInput("nomina", { ...nomina, extra: "x" })).toEqual(nomina);
+    expect(() => parseShareInput("nomina", { ...nomina, mes: 12 })).toThrow();
+    expect(() => parseShareInput("nomina", { ...nomina, salario: "mucho" })).toThrow();
     expect(() => parseShareInput("nomina", {})).toThrow();
   });
 });

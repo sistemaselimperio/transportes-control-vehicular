@@ -6,7 +6,7 @@
 import { HumanResourcesError } from "../domain/employee";
 import type { DocumentCompany } from "../domain/document-types";
 import { findSignableSpec, findSpecialSpec, shareData, specLogoPath } from "../domain/document-kinds";
-import { isEditableHistory } from "../domain/history-snapshot";
+import { defaultLogoRef, isEditableHistory, isIsleroStaff, logoPathOfRef } from "../domain/history-snapshot";
 import { isEditableShared } from "../domain/shared-document";
 import { canRenewSigningLink } from "../domain/signing";
 import { parseShareInput, type TemplateValues } from "./document-schemas";
@@ -15,6 +15,15 @@ export interface TemplateRecord {
   id: string;
   name: string;
   category: string;
+}
+
+export interface EmployeeSummary {
+  id: string;
+  fullName: string;
+  companyId: string | null;
+  companyName: string | null;
+  position: string | null;
+  workLocation: string | null;
 }
 
 export interface SharedDocumentRow {
@@ -59,7 +68,7 @@ export interface DocumentPorts {
   /** False when the template does not exist. */
   updateTemplate(id: string, values: TemplateValues): Promise<boolean>;
   deleteTemplate(id: string): Promise<boolean>;
-  findEmployeeSummary(id: string): Promise<{ id: string; fullName: string; companyName: string | null } | null>;
+  findEmployeeSummary(id: string): Promise<EmployeeSummary | null>;
   insertGeneratedDocument(values: GeneratedDocumentValues): Promise<{ id: string }>;
   deleteGeneratedDocument(id: string): Promise<boolean>;
   findGeneratedDocument(id: string): Promise<GeneratedDocumentRecord | null>;
@@ -159,12 +168,16 @@ export function createDocumentCommands(deps: { ports: DocumentPorts; now?: () =>
       const employee = await ports.findEmployeeSummary(input.employeeId);
       if (!employee) throw new HumanResourcesError(GONE_EMPLOYEE);
       const logos = await ports.loadLogoSources();
+      const ownLogo = specLogoPath(input.kind, document, logos);
+      // A document without its own logo takes the employee's one; the reference is kept so the signed PDF draws the same.
+      const logoRef = ownLogo === undefined ? defaultLogoRef({ isIslero: isIsleroStaff(employee) && logos.isleroLogoPath !== null, companyId: employee.companyId }) : null;
+      const data = shareData(input.kind, document);
       return ports.insertShared({
         employeeId: employee.id,
         employeeName: employee.fullName,
         kind: input.kind,
-        data: shareData(input.kind, document),
-        logoPath: specLogoPath(input.kind, document, logos) ?? null,
+        data: ownLogo === undefined ? { ...data, logoRef } : data,
+        logoPath: ownLogo === undefined ? logoPathOfRef(logoRef, logos.companies, logos.isleroLogoPath) : ownLogo,
         createdBy: actorId,
       });
     },

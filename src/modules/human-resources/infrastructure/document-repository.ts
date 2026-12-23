@@ -156,7 +156,7 @@ export const documentRepository: DocumentPorts = {
   },
   async findEmployeeSummary(id) {
     const [row] = await db
-      .select({ id: employees.id, fullName: employees.fullName, companyName: companies.name })
+      .select({ id: employees.id, fullName: employees.fullName, companyId: employees.companyId, companyName: companies.name, position: employees.position, workLocation: employees.workLocation })
       .from(employees)
       .leftJoin(companies, eq(companies.id, employees.companyId))
       .where(eq(employees.id, id))

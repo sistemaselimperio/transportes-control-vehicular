@@ -9,13 +9,15 @@ interface Props {
   input: NominaInput;
   calc: NominaCalc;
   logo: string | null;
+  /** Firma del trabajador (PNG data URL). */
+  firma?: string | null;
 }
 
 const cell = "border border-black px-1.5 py-1 text-center";
 const head = `${cell} font-bold`;
 
 /** The payroll receipt as the PDF lays it out. */
-export function NominaPreview({ input: i, calc: c, logo }: Props) {
+export function NominaPreview({ input: i, calc: c, logo, firma }: Props) {
   const mes = mesNombre(i.mes);
   return (
     <div className="overflow-x-auto">
@@ -90,7 +92,8 @@ export function NominaPreview({ input: i, calc: c, logo }: Props) {
           </tbody>
         </table>
 
-        <div className="mt-16 w-64 border-t border-black pt-1 font-bold">
+        <div className="relative mt-24 w-64 border-t border-black pt-1 font-bold">
+          {firma && <img src={firma} alt="Firma del trabajador" className="absolute bottom-full left-0 mb-0.5 h-16 object-contain" />}
           FIRMA
           <div className="mt-1">C.C. {i.cedula}</div>
         </div>

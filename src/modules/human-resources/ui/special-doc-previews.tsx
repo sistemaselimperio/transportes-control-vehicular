@@ -6,7 +6,7 @@ import { dvCarta, type DescuentoVacacionesInput } from "../domain/vacation-disco
 import { diasNoLaboradosCarta, type DiasNoLaboradosInput } from "../domain/unworked-days";
 import type { DotacionInput } from "../domain/equipment-delivery";
 import { calcLiquidacion, type LiquidacionCalc, type LiquidacionInput } from "../domain/liquidation";
-import { calcNomina, type NominaInput } from "../domain/payroll-slip";
+import { calcNomina, type NominaCalc, type NominaInput } from "../domain/payroll-slip";
 import { DotacionPreview } from "./equipment-preview";
 import { CartaPreview } from "./letter-preview";
 import { LiquidacionPreview } from "./liquidation-preview";
@@ -45,6 +45,11 @@ interface SharedViewProps<S> {
 /** A shared liquidation keeps the calculation it was sent with. */
 export function LiqSharedPreview({ data, logo, firma }: SharedViewProps<{ input: LiquidacionInput; calc: LiquidacionCalc }>) {
   return <LiquidacionPreview input={data.input} calc={data.calc} logo={logo} companyName={data.input.dependencia || undefined} firma={firma} />;
+}
+
+/** A shared payroll receipt keeps the calculation it was sent with. */
+export function NomSharedPreview({ data, logo, firma }: SharedViewProps<{ input: NominaInput; calc: NominaCalc }>) {
+  return <NominaPreview input={data.input} calc={data.calc} logo={logo} firma={firma} />;
 }
 
 export function DotSharedPreview({ data, logo, firma }: SharedViewProps<{ input: DotacionInput }>) {

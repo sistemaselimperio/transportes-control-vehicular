@@ -66,10 +66,17 @@ export interface SigningView {
   logoUrl: string | null;
 }
 
+/** The logo reference (a company id) only serves the HR screen. */
+function withoutLogoRef(data: Record<string, unknown>): Record<string, unknown> {
+  const { logoRef: _logoRef, ...rest } = data;
+  void _logoRef;
+  return rest;
+}
+
 /** The view of a link, or null when its kind cannot be signed. */
 export function buildSigningView(row: SigningRow, logoUrl: string | null): SigningView | null {
   if (!(SIGNABLE_KINDS as readonly string[]).includes(row.kind)) return null;
   // Links shared before some liquidation fields existed get their defaults, as the editor does.
-  const data = row.kind === "liquidacion" ? { input: liquidationInputFromShared(row.data), calc: row.data.calc } : row.data;
+  const data = row.kind === "liquidacion" ? { input: liquidationInputFromShared(row.data), calc: row.data.calc } : withoutLogoRef(row.data);
   return { kind: row.kind, employeeName: row.employeeName, data, firma: row.firma, signed: row.signedAt !== null, signedAt: row.signedAt === null ? null : new Date(row.signedAt).toISOString(), logoUrl };
 }

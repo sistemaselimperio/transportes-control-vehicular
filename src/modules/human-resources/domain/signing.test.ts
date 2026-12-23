@@ -44,7 +44,7 @@ describe("buildSigningView", () => {
   const base = { employeeName: "Luis Pineda", signedAt: null, firma: null, createdAt: new Date("2026-01-01T10:00:00Z") };
 
   it("returns null for a kind that cannot be signed", () => {
-    expect(buildSigningView({ ...base, kind: "nomina", data: { input: {} } }, null)).toBeNull();
+    expect(buildSigningView({ ...base, kind: "contrato", data: { input: {} } }, null)).toBeNull();
     expect(buildSigningView({ ...base, kind: "desconocido", data: {} }, null)).toBeNull();
   });
 
@@ -59,6 +59,11 @@ describe("buildSigningView", () => {
       signedAt: null,
       logoUrl: "data:image/png;base64,AAAA",
     });
+  });
+
+  it("shows a payroll receipt without its internal logo reference", () => {
+    const view = buildSigningView({ ...base, kind: "nomina", data: { input: { a: 1 }, calc: { neto: 2 }, logoRef: "company-id" } }, null);
+    expect(view?.data).toEqual({ input: { a: 1 }, calc: { neto: 2 } });
   });
 
   it("marks a signed document and keeps its signature", () => {

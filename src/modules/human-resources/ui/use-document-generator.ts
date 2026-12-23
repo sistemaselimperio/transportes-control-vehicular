@@ -7,7 +7,7 @@ import { pickableEmployees, pickableTemplates } from "../domain/document-lists";
 import { draftTemplate, fillTemplate, renderDocument } from "../domain/document-text";
 import { DRAFT_STORAGE_KEY, parseDraft, serializeDraft } from "../domain/generator-draft";
 import type { DocumentCompany, DocumentEmployee } from "../domain/document-types";
-import { defaultLogoRef } from "../domain/history-snapshot";
+import { defaultLogoRef, isIsleroStaff } from "../domain/history-snapshot";
 import { AUTENTIC_URL, signingPath } from "../domain/shared-document";
 import { downloadDocumentPdf, type PdfOutput } from "./document-pdf";
 import { specialDocFor } from "./special-docs";
@@ -112,7 +112,7 @@ export function useDocumentGenerator({ employees, companies, isleroLogoUrl, temp
     writeDraft(serializeDraft({ templateId, employeeId, extra, extraPos, input: draftInput, savedAt: new Date().toISOString() }));
   }, [hydrated, templateId, employeeId, extra, extraPos, draftInput]);
 
-  const isIslero = `${employee?.position ?? ""} ${employee?.workLocation ?? ""}`.toLowerCase().includes("isler");
+  const isIslero = isIsleroStaff(employee);
   const defaultLogo = isIslero ? (isleroLogoUrl ?? company?.logoPath ?? null) : (company?.logoPath ?? null);
   const logo = active?.spec.logoPath ? active.spec.logoPath(input, { companies, isleroLogoPath: isleroLogoUrl }) : defaultLogo;
 

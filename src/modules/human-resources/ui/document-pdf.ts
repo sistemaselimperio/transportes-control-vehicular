@@ -452,6 +452,8 @@ export async function downloadNominaPdf(opts: {
   input: NominaInput;
   calc: NominaCalc;
   logoUrl?: string | null;
+  /** Firma del trabajador (PNG data URL). */
+  firma?: string | null;
   fileName?: string;
   output?: PdfOutput;
 }): Promise<boolean> {
@@ -560,6 +562,10 @@ export async function downloadNominaPdf(opts: {
   /* Firma del trabajador debajo de la tabla. */
   y += 28;
   const sigW = 70;
+  if (opts.firma) {
+    const h = 18;
+    doc.addImage(opts.firma, "PNG", mx, y - h - 1, Math.min(sigW, (h * 600) / 220), h);
+  }
   doc.setLineWidth(0.2);
   doc.line(mx, y, mx + sigW, y);
   doc.setFont("helvetica", "bold");

@@ -11,6 +11,7 @@ import { deleteSharedDocumentAction, getSharedSignatureAction, renewSharedDocume
 import type { SharedDocumentView } from "../application/document-queries";
 import { filterShared, sharedPrimaryAction, sharedState, type SharedFilter, type SharedState } from "../domain/document-lists";
 import { specLogoPath } from "../domain/document-kinds";
+import { logoPathOfRef, parseSnapshot } from "../domain/history-snapshot";
 import type { DocumentCompany } from "../domain/document-types";
 import type { LiquidacionCalc } from "../domain/liquidation";
 import { isEditableShared, liquidationInputFromShared, signingPath } from "../domain/shared-document";
@@ -68,7 +69,8 @@ export function DocumentSharedTab({
       if (!ui?.share) throw new Error(`Tipo de documento desconocido: ${s.kind}`);
       // Links shared before some fields existed get their defaults, as the editor does.
       const data = s.kind === "liquidacion" ? { input: liquidationInputFromShared(s.data), calc: s.data.calc as LiquidacionCalc } : s.data;
-      const logo = specLogoPath(s.kind, (data as { input: unknown }).input, { companies, isleroLogoPath: isleroLogoUrl }) ?? null;
+      const own = specLogoPath(s.kind, (data as { input: unknown }).input, { companies, isleroLogoPath: isleroLogoUrl });
+      const logo = own === undefined ? logoPathOfRef(parseSnapshot(s.data)?.logoRef ?? null, companies, isleroLogoUrl) : own;
       let firma: string | null = null;
       if (s.signedAt) {
         const result = await getSharedSignatureAction(s.id);
