@@ -2,7 +2,10 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 import { ForbiddenError } from "@/lib/permissions";
-import { allowedTools, DEFAULT_LIMIT, DEFAULT_SUGGESTIONS, MAX_LIMIT, MAX_QUERY_DAYS, McpQueryError, type McpUser, type TurnMcpQueries } from "./turn-mcp-queries";
+import { RECENT_BOXES, type CashMcpQueries } from "./cash-mcp-queries";
+import type { LogbookMcpQueries } from "./logbook-mcp-queries";
+import { allowedTools, DEFAULT_LIMIT, MAX_LIMIT, McpQueryError, type McpUser } from "./mcp-access";
+import { DEFAULT_SUGGESTIONS, MAX_QUERY_DAYS, type TurnMcpQueries } from "./turn-mcp-queries";
 
 const date = z.string().describe("Fecha AAAA-MM-DD");
 const limite = z.number().int().min(1).max(MAX_LIMIT).optional().describe(`Máximo de resultados (por defecto ${DEFAULT_LIMIT})`);
@@ -22,9 +25,15 @@ async function answer(read: () => Promise<unknown>) {
   }
 }
 
-export function createTurnMcpServer(user: McpUser, queries: TurnMcpQueries): McpServer {
+export interface McpQueries {
+  turns: TurnMcpQueries;
+  cash: CashMcpQueries;
+  logbook: LogbookMcpQueries;
+}
+
+export function createMcpServer(user: McpUser, { turns, cash, logbook }: McpQueries): McpServer {
   // The capability is declared up front so that a user without tools gets an empty list, not an error.
-  const server = new McpServer({ name: "transportes-enturnamientos", version: "1.0.0" }, { capabilities: { tools: {} } });
+  const server = new McpServer({ name: "transportes", version: "1.0.0" }, { capabilities: { tools: {} } });
   const allowed = new Set(allowedTools(user));
 
   if (allowed.has("turnos_por_fecha")) {
@@ -35,7 +44,7 @@ export function createTurnMcpServer(user: McpUser, queries: TurnMcpQueries): Mcp
         inputSchema: z.object({ desde: date, hasta: date.optional(), lugar: z.string().max(100).optional().describe("Ciudad o parte de la dirección"), limite, offset }),
         annotations,
       },
-      (input) => answer(() => queries.turnsByDate(user, input)),
+      (input) => answer(() => turns.turnsByDate(user, input)),
     );
   }
   if (allowed.has("solicitudes_pendientes")) {
@@ -46,14 +55,14 @@ export function createTurnMcpServer(user: McpUser, queries: TurnMcpQueries): Mcp
         inputSchema: z.object({ fecha: date.optional(), limite, offset }),
         annotations,
       },
-      (input) => answer(() => queries.pendingRequests(user, input)),
+      (input) => answer(() => turns.pendingRequests(user, input)),
     );
   }
   if (allowed.has("alertas_clientes")) {
     server.registerTool(
       "alertas_clientes",
       { description: "Clientes sin llegadas recientes, del más atrasado al menos.", inputSchema: z.object({ limite, offset }), annotations },
-      (input) => answer(() => queries.clientAlerts(user, input)),
+      (input) => answer(() => turns.clientAlerts(user, input)),
     );
   }
   if (allowed.has("sugerir_vehiculo")) {
@@ -67,7 +76,76 @@ export function createTurnMcpServer(user: McpUser, queries: TurnMcpQueries): Mcp
         }),
         annotations,
       },
-      (input) => answer(() => queries.suggestVehicles(user, input)),
+      (input) => answer(() => turns.suggestVehicles(user, input)),
+    );
+  }
+  if (allowed.has("resumen_caja_menor")) {
+    server.registerTool(
+      "resumen_caja_menor",
+      { description: "Saldo actual, gasto de la última planilla y gastos por revisar de tu caja menor.", inputSchema: z.object({}), annotations },
+      () => answer(() => cash.pettyCashSummary(user)),
+    );
+  }
+  if (allowed.has("gastos_caja_menor")) {
+    server.registerTool(
+      "gastos_caja_menor",
+      {
+        description: `Gastos de una planilla de tu caja menor (por defecto la última), ${DEFAULT_LIMIT} por página.`,
+        inputSchema: z.object({
+          numero_libro: z.number().int().positive().optional().describe("Número de la planilla"),
+          pagina: z.number().int().min(1).optional().describe("Página, desde 1 (usa siguiente_pagina)"),
+        }),
+        annotations,
+      },
+      (input) => answer(() => cash.pettyCashExpenses(user, input)),
+    );
+  }
+  if (allowed.has("efk_pendientes")) {
+    server.registerTool(
+      "efk_pendientes",
+      {
+        description: "EFK recientes de SysCafé sin gasto (de toda la empresa) y tus gastos recientes de caja menor sin EFK.",
+        inputSchema: z.object({ limite, offset }),
+        annotations,
+      },
+      (input) => answer(() => cash.pendingEfks(user, input)),
+    );
+  }
+  if (allowed.has("caja_diaria")) {
+    server.registerTool(
+      "caja_diaria",
+      {
+        description: `Caja diaria por fecha o id, con movimientos, arqueo y saldos. Sin fecha ni id lista las cajas recientes (${RECENT_BOXES} por defecto).`,
+        inputSchema: z.object({ fecha: date.optional(), caja_id: z.number().int().positive().optional().describe("Id de la caja"), limite, offset }),
+        annotations,
+      },
+      (input) => answer(() => cash.dailyCash(user, input)),
+    );
+  }
+  if (allowed.has("bitacora_vehiculo")) {
+    server.registerTool(
+      "bitacora_vehiculo",
+      {
+        description: "Mantenimientos preventivos y correctivos de un vehículo, del más reciente al más antiguo.",
+        inputSchema: z.object({
+          placa: z.string().min(1).max(20).describe("Placa del vehículo"),
+          buscar: z.string().max(100).optional().describe("Texto en la descripción, proveedor, notas o tipo"),
+          limite,
+        }),
+        annotations,
+      },
+      (input) => answer(() => logbook.vehicleServices(user, input)),
+    );
+  }
+  if (allowed.has("resumen_bitacora")) {
+    server.registerTool(
+      "resumen_bitacora",
+      {
+        description: "Totales de mantenimiento preventivo y correctivo, de toda la flota o de un vehículo, opcionalmente entre dos fechas.",
+        inputSchema: z.object({ desde: date.optional(), hasta: date.optional(), placa: z.string().min(1).max(20).optional().describe("Placa del vehículo") }),
+        annotations,
+      },
+      (input) => answer(() => logbook.logbookSummary(user, input)),
     );
   }
   return server;

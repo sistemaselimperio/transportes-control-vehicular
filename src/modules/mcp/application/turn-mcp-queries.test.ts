@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { day, fakeRepository, mcpUser, stop, turn } from "./fake-repository";
-import { allowedTools, createTurnMcpQueries } from "./turn-mcp-queries";
+import { allowedTools } from "./mcp-access";
+import { createTurnMcpQueries } from "./turn-mcp-queries";
 
 // 2026-12-23 20:00 in Bogotá is already the 24th in UTC.
 const now = () => new Date("2026-12-24T01:00:00Z");

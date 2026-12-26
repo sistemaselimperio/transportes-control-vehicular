@@ -7,18 +7,24 @@ import { requireMcpAuth } from "@better-auth/mcp";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { auth } from "@/lib/auth";
 import { MCP_READ_SCOPE, resolveMcpResource } from "@/lib/mcp-config";
-import { createTurnMcpServer } from "@/modules/mcp/application/mcp-server";
+import { createCashMcpQueries } from "@/modules/mcp/application/cash-mcp-queries";
+import { createLogbookMcpQueries } from "@/modules/mcp/application/logbook-mcp-queries";
+import { createMcpServer } from "@/modules/mcp/application/mcp-server";
 import { createTurnMcpQueries } from "@/modules/mcp/application/turn-mcp-queries";
 import { loadMcpUser, mcpRepository } from "@/modules/mcp/infrastructure/mcp-repository";
 
-const queries = createTurnMcpQueries(mcpRepository, () => new Date());
+const queries = {
+  turns: createTurnMcpQueries(mcpRepository, () => new Date()),
+  cash: createCashMcpQueries(mcpRepository),
+  logbook: createLogbookMcpQueries(mcpRepository),
+};
 
 export const POST = requireMcpAuth(
   auth,
   async (request, claims) => {
     const user = typeof claims.sub === "string" ? await loadMcpUser(claims.sub) : null;
     if (!user) return Response.json({ error: "Sin acceso" }, { status: 403 });
-    return createMcpHandler(() => createTurnMcpServer(user, queries)).fetch(request);
+    return createMcpHandler(() => createMcpServer(user, queries)).fetch(request);
   },
   { resource: resolveMcpResource(process.env), requiredScopes: [MCP_READ_SCOPE] },
 );

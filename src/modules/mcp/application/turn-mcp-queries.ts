@@ -3,21 +3,15 @@
  * tomorrow's jornada) and take the user instead of reading a cookie session. Every query checks the
  * permission itself, whatever tools were listed.
  */
-import { canSeeClientAlerts, ForbiddenError, type Role } from "@/lib/permissions";
 import { daysBetween, todayInBogota, type IsoDate } from "@/modules/shared/domain/dates";
 import { rankVehicles, type SuggestionVehicle } from "@/modules/turns/domain/assignment-suggestions";
 import { computeClientAlerts, type ClientLastArrival } from "@/modules/turns/domain/client-alerts";
 import { normalizeAddress } from "@/modules/turns/domain/remission";
 import type { TurnDayRow, TurnRow } from "@/modules/turns/domain/turn-board";
-import type { TurnActor } from "@/modules/turns/domain/turn-rules";
 import { activeStops, stopPlaceText } from "@/modules/turns/domain/turn-stops";
 import { formatBogotaTime } from "@/modules/turns/domain/turn-window";
 import { filterByPlace, placeGroups } from "@/modules/turns/ui/turn-view-model";
-
-export interface McpUser {
-  actor: TurnActor;
-  role: Role;
-}
+import { assertAllowed, assertDate, clampLimit, McpQueryError, paginate, type McpUser } from "./mcp-access";
 
 export interface McpRepository {
   loadDayByDate(date: IsoDate): Promise<TurnDayRow | null>;
@@ -29,55 +23,12 @@ export interface McpRepository {
   loadClientsLastArrival(): Promise<ClientLastArrival[]>;
 }
 
-export const TOOL_NAMES = ["turnos_por_fecha", "solicitudes_pendientes", "alertas_clientes", "sugerir_vehiculo"] as const;
-export type ToolName = (typeof TOOL_NAMES)[number];
-
 /** Longest range of `turnos_por_fecha`, counting both ends. */
 export const MAX_QUERY_DAYS = 31;
-export const DEFAULT_LIMIT = 50;
-export const MAX_LIMIT = 200;
 export const DEFAULT_SUGGESTIONS = 10;
-
-/** A message meant for the user: a bad argument or a request that cannot be answered. */
-export class McpQueryError extends Error {}
-
-const usesTurns = (user: McpUser) => user.actor.canAdmin || user.actor.canEnturn;
-
-/** Without a turn flag there is nothing: the alerts live inside the enturnamientos too. */
-const RULES: Record<ToolName, (user: McpUser) => boolean> = {
-  turnos_por_fecha: usesTurns,
-  solicitudes_pendientes: usesTurns,
-  alertas_clientes: (user) => usesTurns(user) && canSeeClientAlerts(user.role),
-  sugerir_vehiculo: (user) => user.actor.canAdmin,
-};
-
-export function allowedTools(user: McpUser): ToolName[] {
-  return TOOL_NAMES.filter((name) => RULES[name](user));
-}
-
-function assertAllowed(user: McpUser, tool: ToolName): void {
-  if (!RULES[tool](user)) throw new ForbiddenError();
-}
-
-function assertDate(value: string): IsoDate {
-  const time = /^\d{4}-\d{2}-\d{2}$/.test(value) ? Date.parse(`${value}T00:00:00Z`) : Number.NaN;
-  // Round-trip so "2026-02-31" is not silently read as March.
-  if (Number.isNaN(time) || new Date(time).toISOString().slice(0, 10) !== value) {
-    throw new McpQueryError(`Fecha inválida: "${value}". Usa el formato AAAA-MM-DD.`);
-  }
-  return value;
-}
 
 /** "2026-12-23 08:30" in Bogotá. */
 const localDateTime = (instant: Date | null | undefined) => (instant ? `${todayInBogota(instant)} ${formatBogotaTime(instant)}` : null);
-
-function paginate<T>(items: readonly T[], input: { limite?: number; offset?: number }) {
-  const offset = Math.max(0, input.offset ?? 0);
-  const limit = Math.min(MAX_LIMIT, Math.max(1, input.limite ?? DEFAULT_LIMIT));
-  const page = items.slice(offset, offset + limit);
-  const next = offset + page.length;
-  return { page, total: items.length, offset, siguiente_offset: next < items.length ? next : null };
-}
 
 /** The requests with a stop in a city or at a place whose name contains `query` (case and accents ignored). */
 function matchingPlace(turns: readonly TurnRow[], query: string): TurnRow[] {
@@ -160,7 +111,7 @@ export function createTurnMcpQueries(repository: McpRepository, now: () => Date)
         solicitud_id: request.id,
         toneladas: request.weightTons,
         total: ranked.length,
-        vehiculos: ranked.slice(0, Math.min(MAX_LIMIT, Math.max(1, input.limite ?? DEFAULT_SUGGESTIONS))).map((v) => ({
+        vehiculos: ranked.slice(0, clampLimit(input.limite, DEFAULT_SUGGESTIONS)).map((v) => ({
           placa: v.plate,
           estado: v.state,
           capacidad: v.capacity,

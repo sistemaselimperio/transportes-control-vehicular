@@ -1,14 +1,26 @@
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { describe, expect, it } from "vitest";
+import { createCashMcpQueries } from "./cash-mcp-queries";
 import { day, fakeRepository, mcpUser, turn } from "./fake-repository";
-import { createTurnMcpServer } from "./mcp-server";
-import { createTurnMcpQueries, type McpUser } from "./turn-mcp-queries";
+import { createLogbookMcpQueries } from "./logbook-mcp-queries";
+import type { McpUser } from "./mcp-access";
+import { createMcpServer } from "./mcp-server";
+import { createTurnMcpQueries } from "./turn-mcp-queries";
 
-const queries = createTurnMcpQueries(fakeRepository({ days: [day(1, "2026-12-23")], turns: { 1: [turn(10)] } }), () => new Date("2026-12-23T15:00:00Z"));
+const repository = fakeRepository({
+  days: [day(1, "2026-12-23")],
+  turns: { 1: [turn(10)] },
+  pettyCash: { u1: { initialBalance: 700, ledgers: [] } },
+});
+const queries = {
+  turns: createTurnMcpQueries(repository, () => new Date("2026-12-23T15:00:00Z")),
+  cash: createCashMcpQueries(repository),
+  logbook: createLogbookMcpQueries(repository),
+};
 
 /** One 2025-era JSON-RPC request through the same stateless handler the route mounts. */
 async function rpc(user: McpUser, method: string, params: Record<string, unknown> = {}) {
-  const handler = createMcpHandler(() => createTurnMcpServer(user, queries));
+  const handler = createMcpHandler(() => createMcpServer(user, queries));
   const response = await handler.fetch(
     new Request("http://localhost/api/mcp", {
       method: "POST",
@@ -23,11 +35,27 @@ async function rpc(user: McpUser, method: string, params: Record<string, unknown
 
 const toolNames = async (user: McpUser) => ((await rpc(user, "tools/list")).result.tools as Array<{ name: string }>).map((t) => t.name);
 
-describe("turn MCP server", () => {
+describe("MCP server", () => {
   it("lists only the tools the user may use", async () => {
     expect(await toolNames(mcpUser({ enturn: true }))).toEqual(["turnos_por_fecha", "solicitudes_pendientes"]);
     expect(await toolNames(mcpUser({ admin: true, role: "dispatcher" }))).toEqual(["turnos_por_fecha", "solicitudes_pendientes", "alertas_clientes", "sugerir_vehiculo"]);
     expect(await toolNames(mcpUser())).toEqual([]);
+  });
+
+  it("lists the cash and logbook tools by flag and role", async () => {
+    expect(await toolNames(mcpUser({ pettyCash: true, dailyCash: true, role: "admin" }))).toEqual([
+      "resumen_caja_menor",
+      "gastos_caja_menor",
+      "efk_pendientes",
+      "caja_diaria",
+      "bitacora_vehiculo",
+      "resumen_bitacora",
+    ]);
+  });
+
+  it("ignores a user id sent as an argument", async () => {
+    const { result } = await rpc(mcpUser({ pettyCash: true, userId: "u2" }), "tools/call", { name: "resumen_caja_menor", arguments: { userId: "u1" } });
+    expect(JSON.parse(result.content[0].text)).toMatchObject({ saldo_actual: 0 });
   });
 
   it("answers a call with compact JSON", async () => {

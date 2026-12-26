@@ -1,12 +1,20 @@
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { parseRole } from "@/lib/permissions";
+import { loadBoxAuthors, loadBoxContents, loadBoxInputs } from "@/modules/daily-cash/infrastructure/daily-cash-repository";
+import { findVehicleIdByPlate, loadServiceRows, summarizeServices } from "@/modules/logbook/infrastructure/logbook-repository";
+import { loadExpensesWithoutEfk, loadPendingEfks } from "@/modules/petty-cash/infrastructure/efk-repository";
+import { loadLedgerFigures, loadLedgerSheet, loadReviewCounts, loadVehicleOptions } from "@/modules/petty-cash/infrastructure/petty-cash-repository";
 import { turnActorOf } from "@/modules/turns/application/turn-actor";
 import { loadClientsLastArrival } from "@/modules/turns/infrastructure/client-arrival-repository";
 import { loadAssignableVehicles, loadDayByDate, loadDaysBetween, loadTurnRowsByDay, turnRepository } from "@/modules/turns/infrastructure/turn-repository";
-import type { McpRepository, McpUser } from "../application/turn-mcp-queries";
+import type { CashMcpRepository } from "../application/cash-mcp-queries";
+import type { LogbookMcpRepository } from "../application/logbook-mcp-queries";
+import type { McpUser } from "../application/mcp-access";
+import type { McpRepository } from "../application/turn-mcp-queries";
 
-export const mcpRepository: McpRepository = {
+/** Only reads: none of the functions wired here writes. */
+export const mcpRepository: McpRepository & CashMcpRepository & LogbookMcpRepository = {
   loadDayByDate,
   loadDaysBetween,
   loadTurnRowsByDay,
@@ -15,6 +23,29 @@ export const mcpRepository: McpRepository = {
   },
   loadAssignableVehicles,
   loadClientsLastArrival,
+  loadLedgerFigures,
+  loadReviewCounts,
+  loadLedgerSheet,
+  async loadExpenseDates(expenseIds) {
+    if (expenseIds.length === 0) return new Map();
+    const { pettyCashExpenses: expenses } = schema;
+    const rows = await db
+      .select({ id: expenses.id, createdAt: expenses.createdAt })
+      .from(expenses)
+      .where(inArray(expenses.id, [...expenseIds]));
+    return new Map(rows.map((r) => [r.id, r.createdAt]));
+  },
+  loadPendingEfks,
+  loadExpensesWithoutEfk,
+  loadBoxInputs,
+  loadBoxContents,
+  loadBoxAuthors,
+  async loadPlates() {
+    return (await loadVehicleOptions()).map((v) => v.plate);
+  },
+  findVehicleIdByPlate,
+  loadServiceRows,
+  summarizeServices,
 };
 
 /** The user a token belongs to, with today's role and flags: a token never carries permissions. */
@@ -28,8 +59,18 @@ export async function loadMcpUser(userId: string): Promise<McpUser | null> {
       canEnturn: user.canEnturn,
       requiresClientLocation: user.requiresClientLocation,
       requiresCompanyPoint: user.requiresCompanyPoint,
+      hasPettyCash: user.hasPettyCash,
+      hasDailyCash: user.hasDailyCash,
+      dailyCashMemberOf: user.dailyCashMemberOf,
     })
     .from(user)
     .where(eq(user.id, userId));
-  return row ? { actor: turnActorOf({ user: row }), role: parseRole(row.role) } : null;
+  if (!row) return null;
+  return {
+    actor: turnActorOf({ user: row }),
+    role: parseRole(row.role),
+    hasPettyCash: row.hasPettyCash,
+    hasDailyCash: row.hasDailyCash,
+    dailyCashMemberOf: row.dailyCashMemberOf,
+  };
 }
