@@ -5,7 +5,7 @@ import { memoryAdapter } from "better-auth/adapters/memory";
 import { username } from "better-auth/plugins";
 import { createHash, randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { MCP_READ_SCOPE } from "./mcp-config";
+import { grantsTurnWrite, MCP_READ_SCOPE, MCP_WRITE_SCOPE } from "./mcp-config";
 import { mcpOAuthPlugins } from "./mcp-oauth";
 
 const ORIGIN = "http://localhost:3000";
@@ -94,6 +94,34 @@ describe("MCP OAuth flow", () => {
     expect(await response.json()).toEqual({ sub: db.user[0].id });
   });
 
+  it("grants the write scope only when the app asks for it and the user consents", async () => {
+    jar.clear();
+    const redirectUri = "https://claude.ai/api/mcp/auth_callback";
+    const { client_id: clientId } = await (await call("/api/auth/oauth2/register", post({ client_name: "Writer", redirect_uris: [redirectUri], token_endpoint_auth_method: "none" }))).json();
+    const verifier = randomBytes(32).toString("base64url");
+    const query = new URLSearchParams({
+      response_type: "code",
+      client_id: clientId,
+      redirect_uri: redirectUri,
+      scope: `${MCP_READ_SCOPE} ${MCP_WRITE_SCOPE} offline_access`,
+      state: "s2",
+      resource: RESOURCE,
+      code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+      code_challenge_method: "S256",
+    });
+    const login = new URL((await call(`/api/auth/oauth2/authorize?${query}`)).headers.get("location")!, ORIGIN);
+    const signIn = await (await call("/api/auth/sign-in/username", post({ username: "ana", password: "password123", oauth_query: login.search.slice(1) }))).json();
+    const consentPage = new URL(signIn.url, ORIGIN);
+    expect(consentPage.searchParams.get("scope")?.split(" ")).toContain(MCP_WRITE_SCOPE);
+    const consent = await (await call("/api/auth/oauth2/consent", post({ accept: true, oauth_query: consentPage.search.slice(1) }))).json();
+    const form = new URLSearchParams({ grant_type: "authorization_code", code: new URL(consent.url).searchParams.get("code")!, redirect_uri: redirectUri, client_id: clientId, code_verifier: verifier, resource: RESOURCE });
+    const token = await (await call("/api/auth/oauth2/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: form.toString() })).json();
+
+    const guarded = requireMcpAuth(auth, (_request, claims) => Response.json({ write: grantsTurnWrite(claims.scope) }), { resource: RESOURCE, requiredScopes: [MCP_READ_SCOPE] });
+    const response = await guarded(new Request(RESOURCE, { method: "POST", headers: { authorization: `Bearer ${token.access_token}` } }));
+    expect(await response.json()).toEqual({ write: true });
+  });
+
   it("challenges a request without a token with the metadata address", async () => {
     const guarded = requireMcpAuth(auth, () => Response.json({}), { resource: RESOURCE, requiredScopes: [MCP_READ_SCOPE] });
     const response = await guarded(new Request(RESOURCE, { method: "POST" }));
@@ -103,7 +131,7 @@ describe("MCP OAuth flow", () => {
 
   it("serves the discovery documents from the paths the app routes forward", async () => {
     const resource = await (await auth.handler(new Request(`${ORIGIN}/.well-known/oauth-protected-resource/api/mcp`))).json();
-    expect(resource).toMatchObject({ resource: RESOURCE, authorization_servers: [`${ORIGIN}/api/auth`], scopes_supported: [MCP_READ_SCOPE] });
+    expect(resource).toMatchObject({ resource: RESOURCE, authorization_servers: [`${ORIGIN}/api/auth`], scopes_supported: [MCP_READ_SCOPE, MCP_WRITE_SCOPE] });
     const server = await auth.api.getOAuthServerConfig();
     expect(server).toMatchObject({ registration_endpoint: `${ORIGIN}/api/auth/oauth2/register` });
   });

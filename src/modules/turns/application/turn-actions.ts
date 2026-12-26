@@ -19,6 +19,7 @@ import { isFileReferenced, turnRepository } from "../infrastructure/turn-reposit
 import { turnActorOf } from "./turn-actor";
 import { successResult, type TurnActionResult } from "./turn-action-result";
 import { createTurnCommands } from "./turn-commands";
+import { turnFailure } from "./turn-failure";
 import {
   assignSchema,
   enturnSchema,
@@ -31,13 +32,6 @@ import {
 } from "./turn-schemas";
 
 const commands = createTurnCommands(turnRepository);
-
-const UNIQUE = {
-  turn_days_date_uq: "Ya hay un horario de pedidos para esa fecha.",
-  turns_remission_active_uq: "Esa remisión ya tiene una solicitud activa.",
-  turn_stops_remission_active_uq: "Esa remisión ya tiene una solicitud activa.",
-  turn_stops_turn_position_uq: "La solicitud cambió mientras la editabas. Recarga la página.",
-};
 
 const formValues = (fd: FormData) => Object.fromEntries(fd.entries());
 
@@ -53,7 +47,7 @@ async function run(fn: (actor: ReturnType<typeof turnActorOf>) => Promise<Outcom
     expireAfterAction({ kind: "turn" });
     return typeof outcome === "string" ? successResult(outcome) : successResult(outcome.message, outcome.warnings);
   } catch (e) {
-    return actionFailure(e, { label: "turns", expected: [TurnError], unique: UNIQUE });
+    return turnFailure(e, "turns");
   }
 }
 

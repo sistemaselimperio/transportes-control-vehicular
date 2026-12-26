@@ -1,10 +1,10 @@
 /** The better-auth plugins that make this app the OAuth authorization server of its MCP endpoint. */
 import { mcp } from "@better-auth/mcp";
 import { jwt } from "better-auth/plugins";
-import { MCP_READ_SCOPE } from "@/lib/mcp-config";
+import { MCP_READ_SCOPE, MCP_WRITE_SCOPE } from "@/lib/mcp-config";
 
 /** `offline_access` gives MCP clients a refresh token, so users do not authorize again every hour. */
-const MCP_SCOPES = [MCP_READ_SCOPE, "offline_access"];
+const MCP_SCOPES = [MCP_READ_SCOPE, MCP_WRITE_SCOPE, "offline_access"];
 
 export function mcpOAuthPlugins(resource: string) {
   return [

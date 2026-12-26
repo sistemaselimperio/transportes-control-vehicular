@@ -1,5 +1,5 @@
 /**
- * Read-only queries behind the MCP tools. They never write (unlike the page's `getTurnPage`, which creates
+ * Read-only queries behind the MCP tools (the writes are in `turn-mcp-writes`). They never write (unlike the page's `getTurnPage`, which creates
  * tomorrow's jornada) and take the user instead of reading a cookie session. Every query checks the
  * permission itself, whatever tools were listed.
  */
@@ -28,7 +28,7 @@ export const MAX_QUERY_DAYS = 31;
 export const DEFAULT_SUGGESTIONS = 10;
 
 /** "2026-12-23 08:30" in Bogotá. */
-const localDateTime = (instant: Date | null | undefined) => (instant ? `${todayInBogota(instant)} ${formatBogotaTime(instant)}` : null);
+export const localDateTime = (instant: Date | null | undefined) => (instant ? `${todayInBogota(instant)} ${formatBogotaTime(instant)}` : null);
 
 /** The requests with a stop in a city or at a place whose name contains `query` (case and accents ignored). */
 function matchingPlace(turns: readonly TurnRow[], query: string): TurnRow[] {
@@ -40,8 +40,8 @@ function matchingPlace(turns: readonly TurnRow[], query: string): TurnRow[] {
   return turns.filter((t) => kept.has(t.id));
 }
 
-function describeTurn(turn: TurnRow) {
-  const stops = activeStops(turn.stops).map((stop) => ({ lugar: stopPlaceText(stop), remision: stop.remissionNumber, toneladas: stop.weightTons }));
+export function describeTurn(turn: TurnRow) {
+  const stops = activeStops(turn.stops).map((stop) => ({ parada_id: stop.id, lugar: stopPlaceText(stop), remision: stop.remissionNumber, toneladas: stop.weightTons }));
   return {
     id: turn.id,
     estado: turn.status,
@@ -52,7 +52,7 @@ function describeTurn(turn: TurnRow) {
     salida: localDateTime(turn.departedAt),
     llegada: localDateTime(turn.arrivedAt),
     // Old requests have no stops: their own place, remission and weight stand for the only one.
-    paradas: turn.stops.length > 0 ? stops : [{ lugar: turn.destination, remision: turn.remissionNumber, toneladas: turn.weightTons }],
+    paradas: turn.stops.length > 0 ? stops : [{ parada_id: null, lugar: turn.destination, remision: turn.remissionNumber, toneladas: turn.weightTons }],
   };
 }
 

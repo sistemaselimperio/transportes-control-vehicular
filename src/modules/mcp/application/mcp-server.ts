@@ -3,13 +3,18 @@ import { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 import { ForbiddenError } from "@/lib/permissions";
 import { LOAD_SUPPLIERS } from "@/modules/loads/domain/load-rules";
+import { turnFailure } from "@/modules/turns/application/turn-failure";
+import { MAX_DURATION_MINUTES } from "@/modules/turns/domain/duration-estimate";
+import { NOT_FULFILLED_REASON_MAX } from "@/modules/turns/domain/turn-status";
+import { MIN_DURATION_MINUTES } from "@/modules/turns/application/turn-schemas";
 import { RECENT_BOXES, type CashMcpQueries } from "./cash-mcp-queries";
 import { DEFAULT_EXPIRATION_DAYS, MAX_EXPIRATION_DAYS, VEHICLE_STATUS_FILTERS, type FleetMcpQueries } from "./fleet-mcp-queries";
 import { ABSENCE_CATEGORIES, MAX_ABSENCE_DAYS, type HrMcpQueries } from "./hr-mcp-queries";
 import type { LogbookMcpQueries } from "./logbook-mcp-queries";
-import { allowedTools, DEFAULT_LIMIT, MAX_LIMIT, McpQueryError, type McpUser } from "./mcp-access";
+import { allowedTools, DEFAULT_LIMIT, MAX_LIMIT, McpQueryError, type McpUser, type ToolName } from "./mcp-access";
 import { MAX_RANGE_DAYS, ORDER_STATUS_FILTERS, type OrdersLoadsMcpQueries } from "./orders-loads-mcp-queries";
 import { DEFAULT_SUGGESTIONS, MAX_QUERY_DAYS, type TurnMcpQueries } from "./turn-mcp-queries";
+import type { TurnMcpWrites } from "./turn-mcp-writes";
 
 const date = z.string().describe("Fecha AAAA-MM-DD");
 const limite = z.number().int().min(1).max(MAX_LIMIT).optional().describe(`Máximo de resultados (por defecto ${DEFAULT_LIMIT})`);
@@ -17,7 +22,7 @@ const offset = z.number().int().min(0).optional().describe("Resultados a saltar 
 
 const pagina = z.number().int().min(1).optional().describe("Página, desde 1 (usa siguiente_pagina)");
 
-/** Every tool only reads this app's data. */
+/** The annotations of the tools that only read this app's data. */
 const annotations = { readOnlyHint: true, openWorldHint: false };
 
 async function answer(read: () => Promise<unknown>) {
@@ -31,8 +36,20 @@ async function answer(read: () => Promise<unknown>) {
   }
 }
 
+/** The annotations of a change: repeating it has no further effect; only the cancellations destroy something. */
+const writes = (destructiveHint = false) => ({ readOnlyHint: false, destructiveHint, idempotentHint: true, openWorldHint: false });
+
+async function perform(write: () => Promise<unknown>) {
+  try {
+    return { content: [{ type: "text" as const, text: JSON.stringify(await write()) }] };
+  } catch (e) {
+    return { isError: true, content: [{ type: "text" as const, text: turnFailure(e, "mcp turns", [McpQueryError]).error }] };
+  }
+}
+
 export interface McpQueries {
   turns: TurnMcpQueries;
+  turnWrites: TurnMcpWrites;
   cash: CashMcpQueries;
   logbook: LogbookMcpQueries;
   commercial: OrdersLoadsMcpQueries;
@@ -40,7 +57,7 @@ export interface McpQueries {
   fleet: FleetMcpQueries;
 }
 
-export function createMcpServer(user: McpUser, { turns, cash, logbook, commercial, hr, fleet }: McpQueries): McpServer {
+export function createMcpServer(user: McpUser, { turns, turnWrites, cash, logbook, commercial, hr, fleet }: McpQueries): McpServer {
   // The capability is declared up front so that a user without tools gets an empty list, not an error.
   const server = new McpServer({ name: "transportes", version: "1.0.0" }, { capabilities: { tools: {} } });
   const allowed = new Set(allowedTools(user));
@@ -364,5 +381,96 @@ export function createMcpServer(user: McpUser, { turns, cash, logbook, commercia
       (input) => answer(() => fleet.drivers(user, input)),
     );
   }
+  registerTurnWrites(server, allowed, user, turnWrites);
   return server;
+}
+
+function registerTurnWrites(server: McpServer, allowed: ReadonlySet<ToolName>, user: McpUser, turns: TurnMcpWrites) {
+  const id = z.number().int().positive().describe("Id de la solicitud");
+  const request = z.object({ solicitud_id: id });
+  const hour = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Usa la hora HH:mm").describe("Hora HH:mm de Bogotá");
+  const hours = { desde: hour, hasta: hour };
+
+  if (allowed.has("asignar_vehiculo")) {
+    server.registerTool(
+      "asignar_vehiculo",
+      {
+        description: "CAMBIA la solicitud: le asigna o cambia el vehículo (queda asignada), o con placa null le quita el vehículo (vuelve a pendiente).",
+        inputSchema: z.object({
+          solicitud_id: id,
+          placa: z.string().min(1).max(20).nullable().describe("Placa del vehículo, o null para quitarlo"),
+          duracion_minutos: z.number().int().min(MIN_DURATION_MINUTES).max(MAX_DURATION_MINUTES).optional().describe("Duración esperada del viaje; sin ella se estima"),
+        }),
+        annotations: writes(),
+      },
+      (input) => perform(() => turns.assignVehicle(user, input)),
+    );
+  }
+  const steps = [
+    ["marcar_salida", "CAMBIA la solicitud: registra que el vehículo salió ahora (asignada a en camino).", "depart"],
+    ["marcar_llegada", "CAMBIA la solicitud: registra que llegó ahora y queda cumplida.", "arrive"],
+    ["deshacer_salida", "CAMBIA la solicitud: borra la salida (en camino a asignada).", "undoDepart"],
+    ["deshacer_llegada", "CAMBIA la solicitud: borra la llegada (cumplida a en camino, o asignada si nunca salió).", "undoArrive"],
+  ] as const;
+  for (const [name, description, step] of steps) {
+    if (!allowed.has(name)) continue;
+    server.registerTool(name, { description, inputSchema: request, annotations: writes() }, (input) => perform(() => turns[step](user, input)));
+  }
+  if (allowed.has("marcar_no_cumplido")) {
+    server.registerTool(
+      "marcar_no_cumplido",
+      // It cannot be undone: clients must ask before running it.
+      {
+        description: "CAMBIA la solicitud: la cierra como no cumplida con un motivo y libera el vehículo. No se puede deshacer.",
+        inputSchema: z.object({ solicitud_id: id, motivo: z.string().min(1).max(NOT_FULFILLED_REASON_MAX).describe("Por qué no se cumplió") }),
+        annotations: writes(true),
+      },
+      (input) => perform(() => turns.notFulfilled(user, input)),
+    );
+  }
+  if (allowed.has("cancelar_solicitud")) {
+    server.registerTool(
+      "cancelar_solicitud",
+      { description: "CANCELA la solicitud completa con todas sus paradas. No se puede deshacer.", inputSchema: request, annotations: writes(true) },
+      (input) => perform(() => turns.cancel(user, input)),
+    );
+  }
+  if (allowed.has("cancelar_parada")) {
+    server.registerTool(
+      "cancelar_parada",
+      {
+        description: "CANCELA una parada de la solicitud; si es la última, cancela la solicitud completa. No se puede deshacer.",
+        inputSchema: z.object({ solicitud_id: id, parada_id: z.number().int().positive().describe("parada_id de turnos_por_fecha o solicitudes_pendientes") }),
+        annotations: writes(true),
+      },
+      (input) => perform(() => turns.cancelStop(user, input)),
+    );
+  }
+  if (allowed.has("cambiar_fecha")) {
+    server.registerTool(
+      "cambiar_fecha",
+      {
+        description: "CAMBIA la fecha de la solicitud (hoy hasta 30 días, sin domingos). Conserva paradas, remisiones, hora, observación y vehículo.",
+        inputSchema: z.object({ solicitud_id: id, fecha: date }),
+        annotations: writes(),
+      },
+      (input) => perform(() => turns.changeDate(user, input)),
+    );
+  }
+  if (allowed.has("ventana_recepcion")) {
+    server.registerTool(
+      "ventana_recepcion",
+      {
+        description:
+          "CAMBIA el horario en que se reciben pedidos HOY. abrir: fija las horas de `hoy` (pedidos para hoy; activa=false la apaga) y/o de `dia_siguiente` (pedidos para el siguiente día hábil). cerrar: deja de recibir pedidos ahora.",
+        inputSchema: z.object({
+          accion: z.enum(["abrir", "cerrar"]),
+          hoy: z.object({ ...hours, activa: z.boolean().optional() }).optional(),
+          dia_siguiente: z.object(hours).optional(),
+        }),
+        annotations: writes(),
+      },
+      (input) => perform(() => turns.reception(user, input)),
+    );
+  }
 }

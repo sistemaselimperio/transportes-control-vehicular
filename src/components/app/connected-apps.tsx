@@ -74,7 +74,7 @@ export function ConnectedApps({ className }: { className?: string }) {
         open={open}
         onOpenChange={(next) => !pending && setOpen(next)}
         title="Aplicaciones conectadas"
-        description="Aplicaciones que pueden consultar datos con tu usuario."
+        description="Aplicaciones que pueden consultar datos con tu usuario y, si lo permitiste, cambiar enturnamientos."
       >
         <div className="space-y-4">
           {done ? (

@@ -71,7 +71,7 @@ describe("turnsByDate", () => {
       hora_requerida: "2026-12-23 08:30",
       salida: "2026-12-23 09:00",
       llegada: null,
-      paradas: [{ lugar: "Calle 1\nTunja - Boyacá", remision: "CEM-320", toneladas: 12 }],
+      paradas: [{ parada_id: 1, lugar: "Calle 1\nTunja - Boyacá", remision: "CEM-320", toneladas: 12 }],
     });
   });
 

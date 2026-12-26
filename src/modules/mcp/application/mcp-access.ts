@@ -1,6 +1,6 @@
 /**
- * The permission model of the MCP server and what every module of read-only queries shares. Listing a
- * tool and running its query both go through `RULES`, so a query never trusts what was listed.
+ * The permission model of the MCP server and what every module of queries and writes shares. Listing a
+ * tool and running it both go through `RULES`, so neither trusts what was listed.
  */
 import { canSeeClientAlerts, canUseDailyCash, canUseHumanResources, canUsePettyCash, canViewSection, dailyCashAccess, ForbiddenError, type Role } from "@/lib/permissions";
 import type { IsoDate } from "@/modules/shared/domain/dates";
@@ -14,6 +14,8 @@ export interface McpUser {
   hasHumanResources: boolean;
   /** The owner of the daily-cash chain the user is a member of; null when she is a member of none. */
   dailyCashMemberOf: string | null;
+  /** The token carries `turns:write`: it comes from the token, never from the stored user. */
+  canWriteTurns: boolean;
 }
 
 export const TOOL_NAMES = [
@@ -45,6 +47,16 @@ export const TOOL_NAMES = [
   "preoperacionales",
   "partes_diarios",
   "conductores",
+  "asignar_vehiculo",
+  "marcar_salida",
+  "marcar_llegada",
+  "deshacer_salida",
+  "deshacer_llegada",
+  "marcar_no_cumplido",
+  "cancelar_solicitud",
+  "cancelar_parada",
+  "cambiar_fecha",
+  "ventana_recepcion",
 ] as const;
 export type ToolName = (typeof TOOL_NAMES)[number];
 
@@ -69,6 +81,11 @@ const usesFleet = (user: McpUser) => canViewSection(user.role, "fleet");
 const usesInspections = (user: McpUser) => canViewSection(user.role, "inspections");
 /** A flag, not a role: not even an admin has it implicitly. */
 const usesHumanResources = (user: McpUser) => canUseHumanResources(user.hasHumanResources);
+
+/** Changes need the write scope on top of the permission. */
+const administersTurns = (user: McpUser) => user.canWriteTurns && user.actor.canAdmin;
+/** An enturnadora may cancel too: the command decides whether the request is hers and still open. */
+const cancelsTurns = (user: McpUser) => user.canWriteTurns && usesTurns(user);
 
 /** Without a turn flag there are no turn tools: the alerts live inside the enturnamientos too. */
 const RULES: Record<ToolName, (user: McpUser) => boolean> = {
@@ -100,6 +117,16 @@ const RULES: Record<ToolName, (user: McpUser) => boolean> = {
   preoperacionales: usesInspections,
   partes_diarios: usesInspections,
   conductores: (user) => canViewSection(user.role, "drivers"),
+  asignar_vehiculo: administersTurns,
+  marcar_salida: administersTurns,
+  marcar_llegada: administersTurns,
+  deshacer_salida: administersTurns,
+  deshacer_llegada: administersTurns,
+  marcar_no_cumplido: administersTurns,
+  cancelar_solicitud: cancelsTurns,
+  cancelar_parada: cancelsTurns,
+  cambiar_fecha: administersTurns,
+  ventana_recepcion: administersTurns,
 };
 
 export function allowedTools(user: McpUser): ToolName[] {

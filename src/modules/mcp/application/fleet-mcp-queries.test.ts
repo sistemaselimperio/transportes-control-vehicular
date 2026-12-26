@@ -2,7 +2,7 @@ import { createMcpHandler } from "@modelcontextprotocol/server";
 import { describe, expect, it } from "vitest";
 import { ForbiddenError } from "@/lib/permissions";
 import { createCashMcpQueries } from "./cash-mcp-queries";
-import { fakeRepository, fleetDriver, fleetInspection, fleetReport, fleetVehicle, mcpUser } from "./fake-repository";
+import { fakeRepository, fakeTurnStore, fleetDriver, fleetInspection, fleetReport, fleetVehicle, mcpUser } from "./fake-repository";
 import { createFleetMcpQueries } from "./fleet-mcp-queries";
 import { createHrMcpQueries } from "./hr-mcp-queries";
 import { createLogbookMcpQueries } from "./logbook-mcp-queries";
@@ -10,6 +10,7 @@ import { allowedTools, McpQueryError } from "./mcp-access";
 import { createMcpServer, type McpQueries } from "./mcp-server";
 import { createOrdersLoadsMcpQueries } from "./orders-loads-mcp-queries";
 import { createTurnMcpQueries } from "./turn-mcp-queries";
+import { createTurnMcpWrites } from "./turn-mcp-writes";
 
 const FLEET = ["vehiculos", "vehiculo", "vencimientos_flota"];
 const INSPECTIONS = ["preoperacionales", "partes_diarios"];
@@ -125,6 +126,7 @@ const CALLS: Array<[string, Record<string, unknown>]> = [
 
 const queries: McpQueries = {
   turns: createTurnMcpQueries(repository, now),
+  turnWrites: createTurnMcpWrites({ ...fakeTurnStore(), invalidate: () => {}, clock: now }),
   cash: createCashMcpQueries(repository),
   logbook: createLogbookMcpQueries(repository),
   commercial: createOrdersLoadsMcpQueries(repository),

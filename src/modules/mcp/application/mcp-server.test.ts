@@ -3,12 +3,13 @@ import { describe, expect, it } from "vitest";
 import { createCashMcpQueries } from "./cash-mcp-queries";
 import { createFleetMcpQueries } from "./fleet-mcp-queries";
 import { createHrMcpQueries } from "./hr-mcp-queries";
-import { day, fakeRepository, mcpUser, orderRow, turn } from "./fake-repository";
+import { day, fakeRepository, fakeTurnStore, mcpUser, orderRow, turn, turnRecord } from "./fake-repository";
 import { createLogbookMcpQueries } from "./logbook-mcp-queries";
 import { createOrdersLoadsMcpQueries } from "./orders-loads-mcp-queries";
 import type { McpUser } from "./mcp-access";
 import { createMcpServer } from "./mcp-server";
 import { createTurnMcpQueries } from "./turn-mcp-queries";
+import { createTurnMcpWrites } from "./turn-mcp-writes";
 
 const repository = fakeRepository({
   days: [day(1, "2026-12-23")],
@@ -16,7 +17,12 @@ const repository = fakeRepository({
   pettyCash: { u1: { initialBalance: 700, ledgers: [] } },
   orders: [orderRow(5)],
 });
+const store = () => fakeTurnStore({ turns: [turnRecord(10, { status: "asignado", vehicleId: 5 })] });
+const writesOf = ({ ports, repository }: ReturnType<typeof store>) =>
+  createTurnMcpWrites({ ports, repository, invalidate: () => {}, clock: () => new Date("2026-11-27T15:00:00Z") });
+
 const queries = {
+  turnWrites: writesOf(store()),
   turns: createTurnMcpQueries(repository, () => new Date("2026-12-23T15:00:00Z")),
   cash: createCashMcpQueries(repository),
   logbook: createLogbookMcpQueries(repository),
@@ -26,8 +32,8 @@ const queries = {
 };
 
 /** One 2025-era JSON-RPC request through the same stateless handler the route mounts. */
-async function rpc(user: McpUser, method: string, params: Record<string, unknown> = {}) {
-  const handler = createMcpHandler(() => createMcpServer(user, queries));
+async function rpc(user: McpUser, method: string, params: Record<string, unknown> = {}, turnWrites = queries.turnWrites) {
+  const handler = createMcpHandler(() => createMcpServer(user, { ...queries, turnWrites }));
   const response = await handler.fetch(
     new Request("http://localhost/api/mcp", {
       method: "POST",
@@ -110,5 +116,42 @@ describe("MCP server", () => {
   it("cannot call a tool that is not listed", async () => {
     const response = await rpc(mcpUser({ enturn: true }), "tools/call", { name: "sugerir_vehiculo", arguments: { solicitud_id: 10 } });
     expect(response.error ?? response.result?.isError).toBeTruthy();
+  });
+
+  const writeTools = ["asignar_vehiculo", "marcar_salida", "marcar_llegada", "deshacer_salida", "deshacer_llegada", "marcar_no_cumplido", "cancelar_solicitud", "cancelar_parada", "cambiar_fecha", "ventana_recepcion"];
+  const writes = async (user: McpUser) => (await toolNames(user)).filter((name) => writeTools.includes(name));
+
+  it("lists the write tools only with the write scope and the permission", async () => {
+    expect(await writes(mcpUser({ admin: true, write: true }))).toEqual(writeTools);
+    expect(await writes(mcpUser({ enturn: true, write: true }))).toEqual(["cancelar_solicitud", "cancelar_parada"]);
+    expect(await writes(mcpUser({ admin: true }))).toEqual([]);
+    expect(await writes(mcpUser({ enturn: true }))).toEqual([]);
+    expect(await writes(mcpUser({ role: "superadmin", write: true }))).toEqual([]);
+  });
+
+  it("annotates the write tools as writes, and the ones that cannot be undone as destructive", async () => {
+    const { result } = await rpc(mcpUser({ admin: true, write: true }), "tools/list");
+    const tools = (result.tools as Array<{ name: string; annotations: Record<string, boolean> }>).filter((t) => writeTools.includes(t.name));
+    expect(tools.every((t) => t.annotations.readOnlyHint === false && t.annotations.idempotentHint === true)).toBe(true);
+    expect(tools.filter((t) => t.annotations.destructiveHint).map((t) => t.name)).toEqual(["marcar_no_cumplido", "cancelar_solicitud", "cancelar_parada"]);
+  });
+
+  it("cannot call a write tool without the write scope", async () => {
+    const data = store();
+    const response = await rpc(mcpUser({ admin: true }), "tools/call", { name: "marcar_salida", arguments: { solicitud_id: 10 } }, writesOf(data));
+    expect(response.error ?? response.result?.isError).toBeTruthy();
+    expect(data.calls.transitions).toEqual([]);
+  });
+
+  it("performs a write and answers the updated request", async () => {
+    const data = store();
+    const { result } = await rpc(mcpUser({ admin: true, write: true }), "tools/call", { name: "marcar_salida", arguments: { solicitud_id: 10 } }, writesOf(data));
+    expect(JSON.parse(result.content[0].text)).toMatchObject({ id: 10, fecha: "2026-11-27", estado: "en_camino" });
+  });
+
+  it("passes a turn rule through as the tool error", async () => {
+    const { result } = await rpc(mcpUser({ admin: true, write: true }), "tools/call", { name: "marcar_salida", arguments: { solicitud_id: 99 } }, writesOf(store()));
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toBe("La solicitud ya no existe. Recarga la página.");
   });
 });

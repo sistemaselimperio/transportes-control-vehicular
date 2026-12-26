@@ -327,5 +327,7 @@ export async function loadMcpUser(userId: string): Promise<McpUser | null> {
     hasDailyCash: row.hasDailyCash,
     hasHumanResources: row.hasHumanResources,
     dailyCashMemberOf: row.dailyCashMemberOf,
+    // Only the access token of a request grants writes.
+    canWriteTurns: false,
   };
 }

@@ -5,6 +5,7 @@ import type { LoadLineRow } from "@/modules/loads/domain/load-lines";
 import type { LoadRow } from "@/modules/loads/domain/load-rules";
 import type { OrderLineRow, OrderRow } from "@/modules/orders/domain/order-rules";
 import type { ClientLastArrival } from "@/modules/turns/domain/client-alerts";
+import type { TurnDayRecord, TurnPorts, TurnRecord, TurnStopRecord } from "@/modules/turns/application/turn-commands";
 import type { TurnDayRow, TurnRow } from "@/modules/turns/domain/turn-board";
 import type { StopRow } from "@/modules/turns/domain/turn-stops";
 import type { BoxInput } from "@/modules/daily-cash/domain/box-balances";
@@ -24,7 +25,7 @@ import type { OrdersLoadsMcpRepository } from "./orders-loads-mcp-queries";
 import type { McpRepository } from "./turn-mcp-queries";
 
 export const mcpUser = (
-  flags: { admin?: boolean; enturn?: boolean; role?: McpUser["role"]; userId?: string; pettyCash?: boolean; dailyCash?: boolean; memberOf?: string; humanResources?: boolean } = {},
+  flags: { admin?: boolean; enturn?: boolean; role?: McpUser["role"]; userId?: string; pettyCash?: boolean; dailyCash?: boolean; memberOf?: string; humanResources?: boolean; write?: boolean } = {},
 ): McpUser => ({
   // A role with no section of its own, so that a test only gets what it asks for.
   role: flags.role ?? "hr",
@@ -33,6 +34,7 @@ export const mcpUser = (
   hasDailyCash: flags.dailyCash ?? false,
   dailyCashMemberOf: flags.memberOf ?? null,
   hasHumanResources: flags.humanResources ?? false,
+  canWriteTurns: flags.write ?? false,
 });
 
 export const expenseRow = (id: number, over: Partial<ExpenseRow> = {}): ExpenseRow => ({
@@ -488,4 +490,155 @@ export function fakeRepository(data: {
       return { count: rows.length, total: rows.reduce((sum, r) => sum + (r.price ?? 0), 0), withoutPrice: rows.filter((r) => r.price === null).length };
     },
   };
+}
+
+export const turnStopRecord = (id: number, over: Partial<TurnStopRecord> = {}): TurnStopRecord => ({
+  id,
+  position: 1,
+  status: "activa",
+  remissionNumber: null,
+  destination: "Finca",
+  mapsUrl: null,
+  weightTons: 4.2,
+  filePath: null,
+  clientLocationId: null,
+  companyPointId: null,
+  cancelledAt: null,
+  cancelledBy: null,
+  ...over,
+});
+
+/** A stored request of user "e1" on jornada 1, with one stop (id `id * 10 + 1`) unless `stops` is given. */
+export const turnRecord = (id: number, over: Partial<TurnRecord> = {}): TurnRecord => ({
+  id,
+  turnDayId: 1,
+  status: "pendiente",
+  vehicleId: null,
+  product: null,
+  remissionNumber: null,
+  destination: "Finca",
+  weightTons: 4.2,
+  stops: [turnStopRecord(id * 10 + 1)],
+  neededAt: null,
+  estimatedDurationMinutes: null,
+  departedAt: null,
+  arrivedAt: null,
+  notFulfilledReason: null,
+  notes: null,
+  createdBy: "e1",
+  createdByName: "Rocío",
+  creatorRequiresClientLocation: false,
+  creatorRequiresCompanyPoint: false,
+  ...over,
+});
+
+export interface FakeTurnSeed {
+  turns?: TurnRecord[];
+}
+
+/** Friday 2026-11-27 with its windows open at 10:00 Bogotá, and Saturday's, whose early window runs that Friday. */
+const storedDays = (): TurnDayRecord[] => [
+  {
+    id: 1,
+    date: "2026-11-27",
+    opensAt: new Date("2026-11-27T12:00:00Z"),
+    closesAt: new Date("2026-11-27T22:00:00Z"),
+    dayWindowEnabled: true,
+    earlyOpensAt: new Date("2026-11-26T12:00:00Z"),
+    earlyClosesAt: new Date("2026-11-26T22:00:00Z"),
+  },
+  {
+    id: 2,
+    date: "2026-11-28",
+    opensAt: new Date("2026-11-28T11:00:00Z"),
+    closesAt: new Date("2026-11-28T23:00:00Z"),
+    dayWindowEnabled: true,
+    earlyOpensAt: new Date("2026-11-27T12:00:00Z"),
+    earlyClosesAt: new Date("2026-11-27T22:00:00Z"),
+  },
+];
+
+/** One in-memory store seen both ways: the ports the commands write through and the repository the reads use. */
+export function fakeTurnStore(seed: FakeTurnSeed = {}) {
+  const days = storedDays();
+  const turns = structuredClone(seed.turns ?? []);
+  const vehicles = [
+    { id: 5, plate: "TRN-005", status: "ACTIVE", capacity: 20 },
+    { id: 7, plate: "TRN-007", status: "ACTIVE", capacity: 3 },
+  ];
+  const calls = {
+    transitions: [] as Array<{ id: number; patch: Parameters<TurnPorts["saveTransition"]>[2] }>,
+    edits: [] as Array<{ id: number; edit: Parameters<TurnPorts["saveEdit"]>[2] }>,
+    savedDays: [] as Array<{ rows: Parameters<TurnPorts["saveDays"]>[0] }>,
+  };
+  const live = () => turns.filter((t) => t.status !== "cancelado");
+  const addDay = (date: string, windows: Omit<TurnDayRecord, "id" | "date">) => {
+    const record = { ...windows, id: days.length + 1, date };
+    days.push(record);
+    return record;
+  };
+  const rowOf = (t: TurnRecord): TurnRow => {
+    const active = t.stops.filter((s) => s.status === "activa");
+    return turn(t.id, {
+      status: t.status,
+      vehicleId: t.vehicleId,
+      plate: vehicles.find((v) => v.id === t.vehicleId)?.plate ?? null,
+      destination: t.destination,
+      weightTons: t.weightTons,
+      neededAt: t.neededAt,
+      departedAt: t.departedAt,
+      arrivedAt: t.arrivedAt,
+      createdByName: t.createdByName,
+      stops: active.map((s) => stop({ id: s.id, position: s.position, remissionNumber: s.remissionNumber, destination: s.destination ?? "Finca", weightTons: s.weightTons })),
+    });
+  };
+
+  const ports: TurnPorts = {
+    findDayByDate: async (date) => days.find((d) => d.date === date) ?? null,
+    findDay: async (id) => days.find((d) => d.id === id) ?? null,
+    findLatestDay: async () => [...days].sort((a, b) => b.date.localeCompare(a.date))[0] ?? null,
+    insertDayIfAbsent: async (input) => (days.some((d) => d.date === input.date) ? null : addDay(input.date, input)),
+    saveDays: async (rows) => {
+      calls.savedDays.push({ rows });
+      for (const row of rows) {
+        const current = days.find((d) => d.date === row.date);
+        if (current) Object.assign(current, row.windows);
+        else addDay(row.date, row.windows);
+      }
+    },
+    findVehicle: async (id) => vehicles.find((v) => v.id === id) ?? null,
+    findLocations: async (ids) => ids.map((id) => ({ id, name: `Finca ${id}`, hasMapsUrl: true })),
+    findExistingPointIds: async (ids) => [...ids],
+    ensurePointForPunto: async () => null,
+    listActiveTurns: async (dayId) => live().filter((t) => t.turnDayId === dayId),
+    findTurn: async (id) => structuredClone(live().find((t) => t.id === id) ?? null),
+    findStopFile: async () => null,
+    findLiveRemission: async (number) => live().find((t) => t.stops.some((s) => s.status === "activa" && s.remissionNumber === number)) ?? null,
+    listFulfilledTrips: async () => [],
+    insertTurn: async () => {},
+    saveTransition: async (id, _expected, patch) => {
+      calls.transitions.push({ id, patch });
+      Object.assign(turns.find((t) => t.id === id)!, patch);
+      return true;
+    },
+    saveEdit: async (id, _expected, edit) => {
+      calls.edits.push({ id, edit });
+      const record = turns.find((t) => t.id === id)!;
+      Object.assign(record, edit.fields, edit.cancellation);
+      record.stops = edit.stops.map((w) => ({ ...w, id: w.id! }));
+      return true;
+    },
+    deleteTurn: async () => {},
+  };
+
+  const rows = () => live().map((t) => [t.turnDayId, rowOf(t)] as const);
+  const repository: McpRepository = {
+    ...fakeRepository(),
+    loadDayByDate: async (date) => days.find((d) => d.date === date) ?? null,
+    loadDaysBetween: async (from, to) => days.filter((d) => d.date >= from && d.date <= to),
+    loadTurnRowsByDay: async (ids) => new Map(ids.map((id) => [id, rows().filter(([dayId]) => dayId === id).map(([, row]) => row)])),
+    loadAssignableVehicles: async () => vehicles,
+  };
+
+  return { ports, repository, calls, turns, days };
 }

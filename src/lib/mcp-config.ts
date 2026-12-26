@@ -24,3 +24,16 @@ export function resolveMcpResource(env: Readonly<Record<string, string | undefin
 
 /** The scope every MCP access token must carry. */
 export const MCP_READ_SCOPE = "turns:read";
+
+/** Extra scope of the tools that change turns; the user's own permissions still apply. */
+export const MCP_WRITE_SCOPE = "turns:write";
+
+/** Whether an access token's `scope` claim (space separated) lets it change turns. */
+export function grantsTurnWrite(scope: unknown): boolean {
+  return typeof scope === "string" && scope.split(" ").includes(MCP_WRITE_SCOPE);
+}
+
+/** Whether the consent page must warn about changes. A request that does not name its scopes gets them all. */
+export function requestsTurnWrite(scope: unknown): boolean {
+  return typeof scope !== "string" || grantsTurnWrite(scope);
+}
