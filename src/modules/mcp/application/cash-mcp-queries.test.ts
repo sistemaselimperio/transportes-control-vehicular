@@ -46,13 +46,13 @@ const daily = () => mcpUser({ dailyCash: true });
 
 describe("cash tools permissions", () => {
   it("gives the petty-cash tools only with the flag, whatever the role", () => {
-    expect(allowedTools(mcpUser({ pettyCash: true }))).toEqual(["resumen_caja_menor", "gastos_caja_menor", "efk_pendientes"]);
+    expect(allowedTools(mcpUser({ pettyCash: true }))).toEqual(["resumen_caja_menor", "gastos_caja_menor", "efk_pendientes", "resumen_hoy"]);
     expect(allowedTools(mcpUser({ role: "superadmin" }))).not.toContain("resumen_caja_menor");
   });
 
   it("gives the daily cash to the owner and to the members of a chain", () => {
-    expect(allowedTools(mcpUser({ dailyCash: true }))).toEqual(["caja_diaria"]);
-    expect(allowedTools(mcpUser({ memberOf: "owner" }))).toEqual(["caja_diaria"]);
+    expect(allowedTools(mcpUser({ dailyCash: true }))).toEqual(["caja_diaria", "resumen_hoy"]);
+    expect(allowedTools(mcpUser({ memberOf: "owner" }))).toEqual(["caja_diaria", "resumen_hoy"]);
   });
 
   it("refuses every read without the permission", async () => {

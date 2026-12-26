@@ -2,11 +2,13 @@ import { and, asc, desc, eq, gte, inArray, isNull, lte, or } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { db, schema } from "@/db";
 import { parseRole } from "@/lib/permissions";
+import { isReceiptPayUnit } from "@/modules/cotero-payments/domain/pay-unit";
 import { loadClientRows } from "@/modules/clients/infrastructure/client-repository";
 import { loadBoxAuthors, loadBoxContents, loadBoxInputs } from "@/modules/daily-cash/infrastructure/daily-cash-repository";
 import { loadBalanceRows, loadLoadRows } from "@/modules/loads/infrastructure/load-repository";
 import { inspectionSearch, listDailyReports, listVehicleDailyReports } from "@/modules/inspections/infrastructure/inspection-repository";
-import { findVehicleIdByPlate, loadServiceRows, summarizeServices } from "@/modules/logbook/infrastructure/logbook-repository";
+import { findVehicleIdByPlate, loadFuelRows, loadOilRows, loadServiceRows, loadTireRows, summarizeServices } from "@/modules/logbook/infrastructure/logbook-repository";
+import { listTrailerTireEvents } from "@/modules/trailer-tires/infrastructure/tire-event-repository";
 import { loadKgPerBag, loadOrderRows } from "@/modules/orders/infrastructure/order-repository";
 import { loadCompanies } from "@/modules/human-resources/infrastructure/hr-repository";
 import { loadEntitlements, loadHolidays } from "@/modules/human-resources/infrastructure/novelty-repository";
@@ -16,10 +18,12 @@ import { turnActorOf } from "@/modules/turns/application/turn-actor";
 import { loadClientsLastArrival } from "@/modules/turns/infrastructure/client-arrival-repository";
 import { loadAssignableVehicles, loadDayByDate, loadDaysBetween, loadTurnRowsByDay, turnRepository } from "@/modules/turns/infrastructure/turn-repository";
 import type { CashMcpRepository } from "../application/cash-mcp-queries";
+import type { CoteroMcpRepository, CoteroReceiptMcpRow } from "../application/cotero-mcp-queries";
 import { DRIVER_CONDITION_ITEM_IDS } from "../application/fleet-mcp-queries";
 import type { FleetDriverRow, FleetInspectionRow, FleetInspectionScope, FleetMcpRepository, FleetVehicle } from "../application/fleet-mcp-queries";
 import type { HrAbsenceRow, HrAbsenceScope, HrDocumentRow, HrMcpRepository } from "../application/hr-mcp-queries";
 import type { LogbookMcpRepository } from "../application/logbook-mcp-queries";
+import type { MaintenanceMcpRepository } from "../application/maintenance-mcp-queries";
 import type { McpUser } from "../application/mcp-access";
 import type { OrdersLoadsMcpRepository } from "../application/orders-loads-mcp-queries";
 import type { McpRepository } from "../application/turn-mcp-queries";
@@ -249,8 +253,41 @@ async function loadFleetInspections({ vehicleId, date, search }: FleetInspection
     .limit(limit);
 }
 
+/** Never the cédula, the receipt file nor the driver: the loader of the app reads them all. */
+async function loadCoteroReceipts(): Promise<CoteroReceiptMcpRow[]> {
+  const { coteroReceipts: receipts, coteroSettlements: settlements } = schema;
+  const rows = await db
+    .select({
+      id: receipts.id,
+      receiptNumber: receipts.receiptNumber,
+      date: receipts.date,
+      coteroKey: receipts.coteroKey,
+      coteroName: receipts.coteroName,
+      vehiclePlate: receipts.vehiclePlate,
+      trailerPlate: receipts.trailerPlate,
+      privateVehicle: receipts.privateVehicle,
+      payUnit: receipts.payUnit,
+      tons: receipts.tons,
+      bags: receipts.bags,
+      tariffPerTon: receipts.tariffPerTon,
+      tariffPerBag: receipts.tariffPerBag,
+      amount: receipts.amount,
+      status: receipts.status,
+      settlementNumber: settlements.number,
+    })
+    .from(receipts)
+    .leftJoin(settlements, eq(settlements.id, receipts.settlementId))
+    .orderBy(desc(receipts.date), desc(receipts.id));
+  return rows.map((r) => ({ ...r, payUnit: isReceiptPayUnit(r.payUnit) ? r.payUnit : "ton" }));
+}
+
 /** Only reads: none of the functions wired here writes. */
-export const mcpRepository: McpRepository & CashMcpRepository & LogbookMcpRepository & OrdersLoadsMcpRepository & HrMcpRepository & FleetMcpRepository = {
+export const mcpRepository: McpRepository & CashMcpRepository & LogbookMcpRepository & OrdersLoadsMcpRepository & HrMcpRepository & FleetMcpRepository & CoteroMcpRepository & MaintenanceMcpRepository = {
+  loadCoteroReceipts,
+  loadOilChanges: (vehicleId, limit) => loadOilRows({ vehicleId }, limit),
+  loadTireChanges: (vehicleId, limit) => loadTireRows({ vehicleId }, limit),
+  loadFuelFills: (vehicleId, limit) => loadFuelRows({ vehicleId }, limit),
+  loadTrailerTireEvents: (vehicleId) => listTrailerTireEvents(vehicleId),
   loadFleetVehicles,
   loadFleetDrivers,
   loadFleetInspections,
@@ -315,6 +352,7 @@ export async function loadMcpUser(userId: string): Promise<McpUser | null> {
       hasPettyCash: user.hasPettyCash,
       hasDailyCash: user.hasDailyCash,
       hasHumanResources: user.hasHumanResources,
+      hasCoteroPayments: user.hasCoteroPayments,
       dailyCashMemberOf: user.dailyCashMemberOf,
     })
     .from(user)
@@ -326,6 +364,7 @@ export async function loadMcpUser(userId: string): Promise<McpUser | null> {
     hasPettyCash: row.hasPettyCash,
     hasDailyCash: row.hasDailyCash,
     hasHumanResources: row.hasHumanResources,
+    hasCoteroPayments: row.hasCoteroPayments,
     dailyCashMemberOf: row.dailyCashMemberOf,
     // Only the access token of a request grants writes.
     canWriteTurns: false,

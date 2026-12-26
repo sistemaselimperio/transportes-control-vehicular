@@ -2,13 +2,16 @@ import { createMcpHandler } from "@modelcontextprotocol/server";
 import { describe, expect, it } from "vitest";
 import { ForbiddenError } from "@/lib/permissions";
 import { createCashMcpQueries } from "./cash-mcp-queries";
+import { createCoteroMcpQueries } from "./cotero-mcp-queries";
 import { fakeRepository, fakeTurnStore, fleetDriver, fleetInspection, fleetReport, fleetVehicle, mcpUser } from "./fake-repository";
 import { createFleetMcpQueries } from "./fleet-mcp-queries";
 import { createHrMcpQueries } from "./hr-mcp-queries";
 import { createLogbookMcpQueries } from "./logbook-mcp-queries";
+import { createMaintenanceMcpQueries } from "./maintenance-mcp-queries";
 import { allowedTools, McpQueryError } from "./mcp-access";
 import { createMcpServer, type McpQueries } from "./mcp-server";
 import { createOrdersLoadsMcpQueries } from "./orders-loads-mcp-queries";
+import { createTodayMcpQueries } from "./today-mcp-queries";
 import { createTurnMcpQueries } from "./turn-mcp-queries";
 import { createTurnMcpWrites } from "./turn-mcp-writes";
 
@@ -132,6 +135,12 @@ const queries: McpQueries = {
   commercial: createOrdersLoadsMcpQueries(repository),
   hr: createHrMcpQueries(repository, now),
   fleet,
+  today: createTodayMcpQueries(
+    { turns: createTurnMcpQueries(repository, now), commercial: createOrdersLoadsMcpQueries(repository), fleet, cash: createCashMcpQueries(repository) },
+    now,
+  ),
+  coteros: createCoteroMcpQueries(repository),
+  maintenance: createMaintenanceMcpQueries(repository, now),
 };
 
 async function call(name: string, args: Record<string, unknown>) {

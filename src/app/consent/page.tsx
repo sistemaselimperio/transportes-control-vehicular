@@ -47,7 +47,7 @@ async function ConsentRequest({ searchParams }: { searchParams: SearchParams }) 
       <ShieldCheck aria-hidden className="size-10 text-muted-foreground" />
       <h1 className="text-xl font-semibold">¿Permitir el acceso a {client.client_name || "esta aplicación"}?</h1>
       <p className="text-sm text-muted-foreground">
-        Podrá consultar los datos que tu usuario puede ver ({session.user.name}), como enturnamientos, flota, preoperacionales, conductores, pedidos, cargues, clientes, caja, bitácora y recursos humanos (datos básicos).{modifies ? null : " No podrá crear ni cambiar nada."}
+        Podrá consultar los datos que tu usuario puede ver ({session.user.name}), como el resumen del día, enturnamientos, flota, mantenimiento, pagos a coteros, preoperacionales, conductores, pedidos, cargues, clientes, caja, bitácora y recursos humanos (datos básicos).{modifies ? null : " No podrá crear ni cambiar nada."}
       </p>
       {modifies ? (
         <p className="text-sm font-medium">

@@ -23,9 +23,13 @@ import type { LogbookMcpRepository, LogbookMcpScope } from "./logbook-mcp-querie
 import type { McpUser } from "./mcp-access";
 import type { OrdersLoadsMcpRepository } from "./orders-loads-mcp-queries";
 import type { McpRepository } from "./turn-mcp-queries";
+import type { CoteroMcpRepository, CoteroReceiptMcpRow } from "./cotero-mcp-queries";
+import type { MaintenanceMcpRepository } from "./maintenance-mcp-queries";
+import type { FuelRow, OilRow, TireRow } from "@/modules/logbook/domain/logbook";
+import type { TireEventRow } from "@/modules/trailer-tires/domain/tire-events";
 
 export const mcpUser = (
-  flags: { admin?: boolean; enturn?: boolean; role?: McpUser["role"]; userId?: string; pettyCash?: boolean; dailyCash?: boolean; memberOf?: string; humanResources?: boolean; write?: boolean } = {},
+  flags: { admin?: boolean; enturn?: boolean; role?: McpUser["role"]; userId?: string; pettyCash?: boolean; dailyCash?: boolean; memberOf?: string; humanResources?: boolean; coteros?: boolean; write?: boolean } = {},
 ): McpUser => ({
   // A role with no section of its own, so that a test only gets what it asks for.
   role: flags.role ?? "hr",
@@ -34,6 +38,7 @@ export const mcpUser = (
   hasDailyCash: flags.dailyCash ?? false,
   dailyCashMemberOf: flags.memberOf ?? null,
   hasHumanResources: flags.humanResources ?? false,
+  hasCoteroPayments: flags.coteros ?? false,
   canWriteTurns: flags.write ?? false,
 });
 
@@ -317,7 +322,33 @@ export const fleetReport = (vehicleId: number, over: Partial<FakeReport> = {}): 
   ...over,
 });
 
+export const coteroReceipt = (id: number, over: Partial<CoteroReceiptMcpRow> = {}): CoteroReceiptMcpRow => ({
+  id,
+  receiptNumber: `T${id}`,
+  date: "2026-12-26",
+  coteroKey: "doc:1098765432",
+  coteroName: "Juan Cotero",
+  vehiclePlate: "TRN084",
+  trailerPlate: null,
+  privateVehicle: false,
+  payUnit: "ton",
+  tons: 10,
+  bags: null,
+  tariffPerTon: 8000,
+  tariffPerBag: null,
+  amount: 80000,
+  status: "pending",
+  settlementNumber: null,
+  ...over,
+});
+
 export function fakeRepository(data: {
+  coteroReceipts?: CoteroReceiptMcpRow[];
+  /** Maintenance history by vehicle id, newest first. */
+  oil?: Record<number, OilRow[]>;
+  tireChanges?: Record<number, TireRow[]>;
+  fuel?: Record<number, FuelRow[]>;
+  tireEvents?: Record<number, TireEventRow[]>;
   fleet?: { vehicles?: FleetVehicle[]; drivers?: FleetDriverRow[]; inspections?: FleetInspectionRow[]; reports?: FakeReport[] };
   orders?: OrderRow[];
   loads?: LoadRow[];
@@ -348,7 +379,7 @@ export function fakeRepository(data: {
     terminations?: HrTerminationRow[];
     documents?: HrDocumentRow[];
   };
-} = {}): McpRepository & CashMcpRepository & LogbookMcpRepository & OrdersLoadsMcpRepository & HrMcpRepository & FleetMcpRepository {
+} = {}): McpRepository & CashMcpRepository & LogbookMcpRepository & OrdersLoadsMcpRepository & HrMcpRepository & FleetMcpRepository & CoteroMcpRepository & MaintenanceMcpRepository {
   const days = data.days ?? [];
   const turns = data.turns ?? {};
   const plates = data.plates ?? [];
@@ -364,6 +395,21 @@ export function fakeRepository(data: {
   return {
     async loadFleetVehicles() {
       return data.fleet?.vehicles ?? [];
+    },
+    async loadCoteroReceipts() {
+      return data.coteroReceipts ?? [];
+    },
+    async loadOilChanges(vehicleId, limit) {
+      return (data.oil?.[vehicleId] ?? []).slice(0, limit);
+    },
+    async loadTireChanges(vehicleId, limit) {
+      return (data.tireChanges?.[vehicleId] ?? []).slice(0, limit);
+    },
+    async loadFuelFills(vehicleId, limit) {
+      return (data.fuel?.[vehicleId] ?? []).slice(0, limit);
+    },
+    async loadTrailerTireEvents(vehicleId) {
+      return data.tireEvents?.[vehicleId] ?? [];
     },
     async loadFleetDrivers() {
       return data.fleet?.drivers ?? [];

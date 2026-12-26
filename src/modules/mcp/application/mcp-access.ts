@@ -2,7 +2,7 @@
  * The permission model of the MCP server and what every module of queries and writes shares. Listing a
  * tool and running it both go through `RULES`, so neither trusts what was listed.
  */
-import { canSeeClientAlerts, canUseDailyCash, canUseHumanResources, canUsePettyCash, canViewSection, dailyCashAccess, ForbiddenError, type Role } from "@/lib/permissions";
+import { canSeeClientAlerts, canUseCoteroPayments, canUseDailyCash, canUseHumanResources, canUsePettyCash, canViewSection, dailyCashAccess, ForbiddenError, type Role } from "@/lib/permissions";
 import type { IsoDate } from "@/modules/shared/domain/dates";
 import type { TurnActor } from "@/modules/turns/domain/turn-rules";
 
@@ -12,6 +12,7 @@ export interface McpUser {
   hasPettyCash: boolean;
   hasDailyCash: boolean;
   hasHumanResources: boolean;
+  hasCoteroPayments: boolean;
   /** The owner of the daily-cash chain the user is a member of; null when she is a member of none. */
   dailyCashMemberOf: string | null;
   /** The token carries `turns:write`: it comes from the token, never from the stored user. */
@@ -47,6 +48,11 @@ export const TOOL_NAMES = [
   "preoperacionales",
   "partes_diarios",
   "conductores",
+  "resumen_hoy",
+  "pagos_coteros",
+  "saldo_coteros",
+  "mantenimiento_vehiculo",
+  "mantenimientos_pendientes",
   "asignar_vehiculo",
   "marcar_salida",
   "marcar_llegada",
@@ -81,6 +87,10 @@ const usesFleet = (user: McpUser) => canViewSection(user.role, "fleet");
 const usesInspections = (user: McpUser) => canViewSection(user.role, "inspections");
 /** A flag, not a role: not even an admin has it implicitly. */
 const usesHumanResources = (user: McpUser) => canUseHumanResources(user.hasHumanResources);
+
+const usesCoteros = (user: McpUser) => canUseCoteroPayments(user.hasCoteroPayments);
+/** The day's summary has something to say to whoever sees at least one of its parts. */
+const usesToday = (user: McpUser) => [usesTurns, usesLoads, usesOrders, usesFleet, usesPettyCash, usesDailyCash].some((uses) => uses(user));
 
 /** Changes need the write scope on top of the permission. */
 const administersTurns = (user: McpUser) => user.canWriteTurns && user.actor.canAdmin;
@@ -117,6 +127,11 @@ const RULES: Record<ToolName, (user: McpUser) => boolean> = {
   preoperacionales: usesInspections,
   partes_diarios: usesInspections,
   conductores: (user) => canViewSection(user.role, "drivers"),
+  resumen_hoy: usesToday,
+  pagos_coteros: usesCoteros,
+  saldo_coteros: usesCoteros,
+  mantenimiento_vehiculo: usesFleet,
+  mantenimientos_pendientes: usesFleet,
   asignar_vehiculo: administersTurns,
   marcar_salida: administersTurns,
   marcar_llegada: administersTurns,

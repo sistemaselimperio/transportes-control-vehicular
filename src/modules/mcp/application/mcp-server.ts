@@ -8,11 +8,14 @@ import { MAX_DURATION_MINUTES } from "@/modules/turns/domain/duration-estimate";
 import { NOT_FULFILLED_REASON_MAX } from "@/modules/turns/domain/turn-status";
 import { MIN_DURATION_MINUTES } from "@/modules/turns/application/turn-schemas";
 import { RECENT_BOXES, type CashMcpQueries } from "./cash-mcp-queries";
+import { RECEIPT_STATUS_FILTERS, type CoteroMcpQueries } from "./cotero-mcp-queries";
 import { DEFAULT_EXPIRATION_DAYS, MAX_EXPIRATION_DAYS, VEHICLE_STATUS_FILTERS, type FleetMcpQueries } from "./fleet-mcp-queries";
 import { ABSENCE_CATEGORIES, MAX_ABSENCE_DAYS, type HrMcpQueries } from "./hr-mcp-queries";
 import type { LogbookMcpQueries } from "./logbook-mcp-queries";
+import { DEFAULT_HISTORY, type MaintenanceMcpQueries } from "./maintenance-mcp-queries";
 import { allowedTools, DEFAULT_LIMIT, MAX_LIMIT, McpQueryError, type McpUser, type ToolName } from "./mcp-access";
 import { MAX_RANGE_DAYS, ORDER_STATUS_FILTERS, type OrdersLoadsMcpQueries } from "./orders-loads-mcp-queries";
+import type { TodayMcpQueries } from "./today-mcp-queries";
 import { DEFAULT_SUGGESTIONS, MAX_QUERY_DAYS, type TurnMcpQueries } from "./turn-mcp-queries";
 import type { TurnMcpWrites } from "./turn-mcp-writes";
 
@@ -55,9 +58,12 @@ export interface McpQueries {
   commercial: OrdersLoadsMcpQueries;
   hr: HrMcpQueries;
   fleet: FleetMcpQueries;
+  today: TodayMcpQueries;
+  coteros: CoteroMcpQueries;
+  maintenance: MaintenanceMcpQueries;
 }
 
-export function createMcpServer(user: McpUser, { turns, turnWrites, cash, logbook, commercial, hr, fleet }: McpQueries): McpServer {
+export function createMcpServer(user: McpUser, { turns, turnWrites, cash, logbook, commercial, hr, fleet, today, coteros, maintenance }: McpQueries): McpServer {
   // The capability is declared up front so that a user without tools gets an empty list, not an error.
   const server = new McpServer({ name: "transportes", version: "1.0.0" }, { capabilities: { tools: {} } });
   const allowed = new Set(allowedTools(user));
@@ -379,6 +385,68 @@ export function createMcpServer(user: McpUser, { turns, turnWrites, cash, logboo
         annotations,
       },
       (input) => answer(() => fleet.drivers(user, input)),
+    );
+  }
+  if (allowed.has("resumen_hoy")) {
+    server.registerTool(
+      "resumen_hoy",
+      {
+        description:
+          "El día de un vistazo, solo con lo que tu usuario puede ver: turnos de hoy por estado, cargues y toneladas de hoy, pedidos por cargar, alertas de flota, caja menor y caja diaria de hoy.",
+        inputSchema: z.object({}),
+        annotations,
+      },
+      () => answer(() => today.summary(user)),
+    );
+  }
+  if (allowed.has("pagos_coteros")) {
+    server.registerTool(
+      "pagos_coteros",
+      {
+        description: `Recibos de coteros, del más reciente al más antiguo: número, fecha, cotero, placa, unidad, cantidad, tarifa, valor y estado, ${DEFAULT_LIMIT} por página, con totales.`,
+        inputSchema: z.object({
+          desde: date.optional(),
+          hasta: date.optional(),
+          cotero: z.string().max(100).optional().describe("Nombre o parte del nombre del cotero"),
+          estado: z.enum(RECEIPT_STATUS_FILTERS).optional().describe("pendiente (sin liquidar), liquidado (sin pagar) o pagado"),
+          pagina,
+        }),
+        annotations,
+      },
+      (input) => answer(() => coteros.payments(user, input)),
+    );
+  }
+  if (allowed.has("saldo_coteros")) {
+    server.registerTool(
+      "saldo_coteros",
+      { description: "Lo que se le debe a cada cotero (por liquidar y liquidado sin pagar), del mayor al menor.", inputSchema: z.object({}), annotations },
+      () => answer(() => coteros.balances(user)),
+    );
+  }
+  if (allowed.has("mantenimiento_vehiculo")) {
+    server.registerTool(
+      "mantenimiento_vehiculo",
+      {
+        description:
+          "Mantenimiento de un vehículo: próximo cambio de aceite (por km o fecha), cambios de aceite, cambios de llantas, tanqueos y, en remolques, las novedades de cada posición de llanta. Los servicios de taller están en bitacora_vehiculo.",
+        inputSchema: z.object({
+          placa: plate,
+          limite: z.number().int().min(1).max(MAX_LIMIT).optional().describe(`Máximo de registros por historial (por defecto ${DEFAULT_HISTORY})`),
+        }),
+        annotations,
+      },
+      (input) => answer(() => maintenance.vehicleMaintenance(user, input)),
+    );
+  }
+  if (allowed.has("mantenimientos_pendientes")) {
+    server.registerTool(
+      "mantenimientos_pendientes",
+      {
+        description: "Vehículos con cambio de aceite vencido o por vencer, los vencidos primero. Sin vehículos quietos, en taller ni vendidos.",
+        inputSchema: z.object({ pagina }),
+        annotations,
+      },
+      (input) => answer(() => maintenance.pendingMaintenance(user, input)),
     );
   }
   registerTurnWrites(server, allowed, user, turnWrites);

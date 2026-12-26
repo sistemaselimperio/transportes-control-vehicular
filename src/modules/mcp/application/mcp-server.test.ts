@@ -1,13 +1,16 @@
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { describe, expect, it } from "vitest";
 import { createCashMcpQueries } from "./cash-mcp-queries";
+import { createCoteroMcpQueries } from "./cotero-mcp-queries";
 import { createFleetMcpQueries } from "./fleet-mcp-queries";
 import { createHrMcpQueries } from "./hr-mcp-queries";
 import { day, fakeRepository, fakeTurnStore, mcpUser, orderRow, turn, turnRecord } from "./fake-repository";
 import { createLogbookMcpQueries } from "./logbook-mcp-queries";
+import { createMaintenanceMcpQueries } from "./maintenance-mcp-queries";
 import { createOrdersLoadsMcpQueries } from "./orders-loads-mcp-queries";
 import type { McpUser } from "./mcp-access";
 import { createMcpServer } from "./mcp-server";
+import { createTodayMcpQueries } from "./today-mcp-queries";
 import { createTurnMcpQueries } from "./turn-mcp-queries";
 import { createTurnMcpWrites } from "./turn-mcp-writes";
 
@@ -21,7 +24,19 @@ const store = () => fakeTurnStore({ turns: [turnRecord(10, { status: "asignado",
 const writesOf = ({ ports, repository }: ReturnType<typeof store>) =>
   createTurnMcpWrites({ ports, repository, invalidate: () => {}, clock: () => new Date("2026-11-27T15:00:00Z") });
 
+const now = () => new Date("2026-12-23T15:00:00Z");
 const queries = {
+  today: createTodayMcpQueries(
+    {
+      turns: createTurnMcpQueries(repository, now),
+      commercial: createOrdersLoadsMcpQueries(repository),
+      fleet: createFleetMcpQueries(repository, now),
+      cash: createCashMcpQueries(repository),
+    },
+    now,
+  ),
+  coteros: createCoteroMcpQueries(repository),
+  maintenance: createMaintenanceMcpQueries(repository, now),
   turnWrites: writesOf(store()),
   turns: createTurnMcpQueries(repository, () => new Date("2026-12-23T15:00:00Z")),
   cash: createCashMcpQueries(repository),
@@ -50,7 +65,7 @@ const toolNames = async (user: McpUser) => ((await rpc(user, "tools/list")).resu
 
 describe("MCP server", () => {
   it("lists only the tools the user may use", async () => {
-    expect(await toolNames(mcpUser({ enturn: true }))).toEqual(["turnos_por_fecha", "solicitudes_pendientes"]);
+    expect(await toolNames(mcpUser({ enturn: true }))).toEqual(["turnos_por_fecha", "solicitudes_pendientes", "resumen_hoy"]);
     expect(await toolNames(mcpUser({ admin: true, role: "dispatcher" }))).toEqual([
       "turnos_por_fecha",
       "solicitudes_pendientes",
@@ -61,6 +76,7 @@ describe("MCP server", () => {
       "cargues_por_fecha",
       "saldos_transporte",
       "buscar_cliente",
+      "resumen_hoy",
     ]);
     expect(await toolNames(mcpUser())).toEqual([]);
   });
@@ -79,17 +95,30 @@ describe("MCP server", () => {
       "preoperacionales",
       "partes_diarios",
       "conductores",
+      "resumen_hoy",
+      "mantenimiento_vehiculo",
+      "mantenimientos_pendientes",
     ]);
   });
 
   it("lists the order, load and client tools for the commercial roles only", async () => {
     const tools = ["pedidos_por_fecha", "pedidos_por_cargar", "cargues_por_fecha", "saldos_transporte", "buscar_cliente"];
-    expect(await toolNames(mcpUser({ role: "loader" }))).toEqual(tools);
-    expect(await toolNames(mcpUser({ role: "dispatcher" }))).toEqual(tools);
+    const listed = [...tools, "resumen_hoy"];
+    expect(await toolNames(mcpUser({ role: "loader" }))).toEqual(listed);
+    expect(await toolNames(mcpUser({ role: "dispatcher" }))).toEqual(listed);
     expect((await toolNames(mcpUser({ role: "superadmin" }))).filter((n) => tools.includes(n))).toEqual(tools);
     for (const role of ["admin", "staff", "assistant", "hr"] as const) {
       expect((await toolNames(mcpUser({ role }))).filter((n) => tools.includes(n))).toEqual([]);
     }
+  });
+
+  it("lists the cotero tools by their flag only", async () => {
+    expect(await toolNames(mcpUser({ coteros: true }))).toEqual(["pagos_coteros", "saldo_coteros"]);
+  });
+
+  it("answers the daily summary with only what the user may see", async () => {
+    const { result } = await rpc(mcpUser({ role: "loader" }), "tools/call", { name: "resumen_hoy", arguments: {} });
+    expect(Object.keys(JSON.parse(result.content[0].text))).toEqual(["fecha", "cargues", "pedidos_por_cargar"]);
   });
 
   it("answers an order call", async () => {

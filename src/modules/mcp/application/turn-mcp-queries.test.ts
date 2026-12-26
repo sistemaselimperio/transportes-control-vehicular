@@ -39,7 +39,7 @@ const repository = () =>
 const queries = () => createTurnMcpQueries(repository(), now);
 
 /** The commercial roles also have the order, load and client tools, which are tested apart. */
-const turnTools = (user: McpUser) => allowedTools(user).filter((name) => !/pedidos|cargues|saldos|cliente$/.test(name));
+const turnTools = (user: McpUser) => allowedTools(user).filter((name) => !/pedidos|cargues|saldos|cliente$|resumen_hoy/.test(name));
 
 describe("allowedTools", () => {
   it("gives nothing without a turn flag, even to the dispatcher", () => {
@@ -48,11 +48,11 @@ describe("allowedTools", () => {
   });
 
   it("gives an enturnadora the two reads", () => {
-    expect(allowedTools(mcpUser({ enturn: true }))).toEqual(["turnos_por_fecha", "solicitudes_pendientes"]);
+    expect(allowedTools(mcpUser({ enturn: true }))).toEqual(["turnos_por_fecha", "solicitudes_pendientes", "resumen_hoy"]);
   });
 
   it("adds suggestions for the turn admin and alerts for the dispatcher", () => {
-    expect(allowedTools(mcpUser({ admin: true }))).toEqual(["turnos_por_fecha", "solicitudes_pendientes", "sugerir_vehiculo"]);
+    expect(allowedTools(mcpUser({ admin: true }))).toEqual(["turnos_por_fecha", "solicitudes_pendientes", "sugerir_vehiculo", "resumen_hoy"]);
     expect(turnTools(mcpUser({ enturn: true, role: "dispatcher" }))).toEqual(["turnos_por_fecha", "solicitudes_pendientes", "alertas_clientes"]);
   });
 });

@@ -320,7 +320,7 @@ export interface ReceiptTotals {
 }
 
 /** Tons and bags are added apart (never converted; a fixed value has neither); the money is summed. */
-export function totalsOfReceipts(rows: readonly ReceiptRow[]): ReceiptTotals {
+export function totalsOfReceipts(rows: ReadonlyArray<Pick<ReceiptRow, "tons" | "bags" | "payUnit" | "amount">>): ReceiptTotals {
   const tons = rows.reduce((sum, r) => sum + (r.tons ?? 0), 0);
   return {
     count: rows.length,
