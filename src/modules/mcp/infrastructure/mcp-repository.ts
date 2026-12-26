@@ -1,10 +1,11 @@
-import { and, asc, eq, gte, inArray, lte } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lte, or } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { db, schema } from "@/db";
 import { parseRole } from "@/lib/permissions";
 import { loadClientRows } from "@/modules/clients/infrastructure/client-repository";
 import { loadBoxAuthors, loadBoxContents, loadBoxInputs } from "@/modules/daily-cash/infrastructure/daily-cash-repository";
 import { loadBalanceRows, loadLoadRows } from "@/modules/loads/infrastructure/load-repository";
+import { inspectionSearch, listDailyReports, listVehicleDailyReports } from "@/modules/inspections/infrastructure/inspection-repository";
 import { findVehicleIdByPlate, loadServiceRows, summarizeServices } from "@/modules/logbook/infrastructure/logbook-repository";
 import { loadKgPerBag, loadOrderRows } from "@/modules/orders/infrastructure/order-repository";
 import { loadCompanies } from "@/modules/human-resources/infrastructure/hr-repository";
@@ -15,6 +16,8 @@ import { turnActorOf } from "@/modules/turns/application/turn-actor";
 import { loadClientsLastArrival } from "@/modules/turns/infrastructure/client-arrival-repository";
 import { loadAssignableVehicles, loadDayByDate, loadDaysBetween, loadTurnRowsByDay, turnRepository } from "@/modules/turns/infrastructure/turn-repository";
 import type { CashMcpRepository } from "../application/cash-mcp-queries";
+import { DRIVER_CONDITION_ITEM_IDS } from "../application/fleet-mcp-queries";
+import type { FleetDriverRow, FleetInspectionRow, FleetInspectionScope, FleetMcpRepository, FleetVehicle } from "../application/fleet-mcp-queries";
 import type { HrAbsenceRow, HrAbsenceScope, HrDocumentRow, HrMcpRepository } from "../application/hr-mcp-queries";
 import type { LogbookMcpRepository } from "../application/logbook-mcp-queries";
 import type { McpUser } from "../application/mcp-access";
@@ -93,8 +96,166 @@ async function loadHrDocuments(): Promise<HrDocumentRow[]> {
   ];
 }
 
+/*
+ * Fleet: as with human resources, the loaders of the app also read contact, identity, signature, owner and
+ * engine data, so these reads select only what the MCP server may answer.
+ */
+async function loadFleetVehicles(today: string): Promise<FleetVehicle[]> {
+  const { vehicles, vehicleClasses, driverAssignments, drivers, vehicleDocuments: documents, vehicleTaxes: taxes, oilChanges: oil } = schema;
+  const [rows, assigned, documentRows, taxRows, oilRows] = await Promise.all([
+    db
+      .select({
+        id: vehicles.id,
+        plate: vehicles.plate,
+        status: vehicles.status,
+        odometerWorking: vehicles.odometerWorking,
+        currentKm: vehicles.currentKm,
+        oilMode: vehicles.oilMode,
+        capacity: vehicles.capacity,
+        towingVehicleId: vehicles.towingVehicleId,
+        className: vehicleClasses.name,
+        oilIntervalKm: vehicleClasses.oilIntervalKm,
+        oilIntervalMonths: vehicleClasses.oilIntervalMonths,
+        documentsDefaultNotApplicable: vehicleClasses.documentsDefaultNotApplicable,
+      })
+      .from(vehicles)
+      .innerJoin(vehicleClasses, eq(vehicles.classId, vehicleClasses.id))
+      .orderBy(asc(vehicles.plate)),
+    db
+      .select({ vehicleId: driverAssignments.vehicleId, name: drivers.name })
+      .from(driverAssignments)
+      .innerJoin(drivers, eq(driverAssignments.driverId, drivers.id))
+      .where(isNull(driverAssignments.toDate))
+      .orderBy(asc(driverAssignments.id)),
+    db
+      .select({ vehicleId: documents.vehicleId, type: documents.type, kind: documents.policyKind, expiresOn: documents.expiresOn, notApplicable: documents.notApplicable })
+      .from(documents)
+      .orderBy(asc(documents.id)),
+    db.select({ vehicleId: taxes.vehicleId, kind: taxes.kind, year: taxes.year }).from(taxes).orderBy(asc(taxes.id)),
+    db
+      .select({ vehicleId: oil.vehicleId, date: oil.date, km: oil.km, nextKm: oil.nextKm, nextDate: oil.nextDate, intervalKm: oil.intervalKm, intervalMonths: oil.intervalMonths })
+      .from(oil)
+      .orderBy(asc(oil.date), asc(oil.id)),
+  ]);
+
+  // The rows arrive oldest first, so the latest one of each key wins.
+  const driverOf = new Map(assigned.map((r) => [r.vehicleId, r.name]));
+  const documentOf = new Map(documentRows.map((d) => [`${d.vehicleId}:${d.type}`, d]));
+  const taxOf = new Map(taxRows.map((t) => [t.vehicleId, t]));
+  const oilOf = new Map(oilRows.map((o) => [o.vehicleId, o]));
+  const plateOf = new Map(rows.map((r) => [r.id, r.plate]));
+  const trailerOf = new Map(rows.flatMap((r) => (r.towingVehicleId === null ? [] : [[r.towingVehicleId, r.plate] as const])));
+  const document = (vehicleId: number, type: "SOAT" | "TECNO" | "POLICY") => {
+    const d = documentOf.get(`${vehicleId}:${type}`);
+    return d ? { kind: d.kind, expiresOn: d.expiresOn, notApplicable: d.notApplicable } : null;
+  };
+
+  return rows.map((r) => {
+    const name = driverOf.get(r.id);
+    const tax = taxOf.get(r.id);
+    const last = oilOf.get(r.id);
+    return {
+      vehicle: {
+        id: r.id,
+        plate: r.plate,
+        status: r.status,
+        odometerWorking: r.odometerWorking,
+        currentKm: r.currentKm,
+        oilMode: r.oilMode,
+        brandLine: null,
+        municipality: null,
+        serviceType: "PARTICULAR",
+        notes: null,
+      },
+      classInfo: {
+        name: r.className,
+        oilIntervalKm: r.oilIntervalKm,
+        oilIntervalMonths: r.oilIntervalMonths,
+        documentsDefaultNotApplicable: r.documentsDefaultNotApplicable,
+      },
+      owner: null,
+      driver: name === undefined ? null : { name, phone: null },
+      policy: document(r.id, "POLICY"),
+      soat: document(r.id, "SOAT"),
+      tecno: document(r.id, "TECNO"),
+      tax: tax ? { kind: tax.kind, year: tax.year } : null,
+      lastOil: last
+        ? { date: last.date, km: last.km, nextKm: last.nextKm, nextDate: last.nextDate, intervalKm: last.intervalKm, intervalMonths: last.intervalMonths }
+        : null,
+      technical: {
+        capacity: r.capacity,
+        registrationDate: null,
+        modelYear: null,
+        engineNumber: null,
+        chassisNumber: null,
+        serialNumber: null,
+        bodyType: null,
+        fuelType: null,
+        engineDisplacement: null,
+        grossWeightKg: null,
+        color: null,
+      },
+      fileCategories: [],
+      today,
+      trailerPlate: trailerOf.get(r.id) ?? null,
+      towedByPlate: r.towingVehicleId === null ? null : (plateOf.get(r.towingVehicleId) ?? null),
+    };
+  });
+}
+
+async function loadFleetDrivers(): Promise<FleetDriverRow[]> {
+  const { drivers, driverAssignments, vehicles } = schema;
+  const [rows, assigned] = await Promise.all([
+    db.select({ id: drivers.id, name: drivers.name, status: drivers.status }).from(drivers),
+    db
+      .select({ driverId: driverAssignments.driverId, plate: vehicles.plate })
+      .from(driverAssignments)
+      .innerJoin(vehicles, eq(driverAssignments.vehicleId, vehicles.id))
+      .where(isNull(driverAssignments.toDate))
+      .orderBy(asc(vehicles.plate)),
+  ]);
+  return rows.map((d) => ({ name: d.name, status: d.status, plates: assigned.filter((a) => a.driverId === d.id).map((a) => a.plate) }));
+}
+
+/** Never the national id nor the signature. */
+async function loadFleetInspections({ vehicleId, date, search }: FleetInspectionScope, limit: number): Promise<FleetInspectionRow[]> {
+  const t = schema.preoperationalInspections;
+  return db
+    .select({
+      vehicleId: t.vehicleId,
+      inspectionDate: t.inspectionDate,
+      inspectionTime: t.inspectionTime,
+      plate: t.plate,
+      trailerPlate: t.trailerPlate,
+      driverName: t.driverName,
+      hasCriticalFailure: t.hasCriticalFailure,
+      answers: t.answers,
+      exitDecision: t.exitDecision,
+      exitAuthorizedTime: t.exitAuthorizedTime,
+      closureDate: t.closureDate,
+      closureWorkOrder: t.closureWorkOrder,
+      closureAction: t.closureAction,
+      closureResponsible: t.closureResponsible,
+    })
+    .from(t)
+    .where(
+      and(
+        vehicleId === undefined ? undefined : or(eq(t.vehicleId, vehicleId), eq(t.trailerVehicleId, vehicleId)),
+        date ? eq(t.inspectionDate, date) : undefined,
+        inspectionSearch(search, DRIVER_CONDITION_ITEM_IDS),
+      ),
+    )
+    .orderBy(desc(t.inspectionDate), desc(t.inspectionTime), desc(t.createdAt))
+    .limit(limit);
+}
+
 /** Only reads: none of the functions wired here writes. */
-export const mcpRepository: McpRepository & CashMcpRepository & LogbookMcpRepository & OrdersLoadsMcpRepository & HrMcpRepository = {
+export const mcpRepository: McpRepository & CashMcpRepository & LogbookMcpRepository & OrdersLoadsMcpRepository & HrMcpRepository & FleetMcpRepository = {
+  loadFleetVehicles,
+  loadFleetDrivers,
+  loadFleetInspections,
+  loadFleetDailyReports: listDailyReports,
+  loadFleetVehicleDailyReports: listVehicleDailyReports,
   loadHrCompanies: loadCompanies,
   loadHrEmployees,
   loadHrAbsences,

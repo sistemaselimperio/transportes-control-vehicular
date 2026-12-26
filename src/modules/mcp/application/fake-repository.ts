@@ -13,6 +13,9 @@ import type { ServiceRow } from "@/modules/logbook/domain/logbook";
 import { computeLedgerChain } from "@/modules/petty-cash/domain/ledger-balances";
 import type { ExpenseRow, ExpenseWithoutEfkRow, LedgerFigures, PendingEfkRow } from "@/modules/petty-cash/domain/petty-cash-rows";
 import type { CashMcpRepository } from "./cash-mcp-queries";
+import type { DailyReportRow } from "@/modules/inspections/domain/daily-report";
+import { matchesQuery } from "@/modules/shared/domain/search-key";
+import type { FleetDriverRow, FleetInspectionRow, FleetMcpRepository, FleetVehicle } from "./fleet-mcp-queries";
 import type { EntitlementRecord } from "@/modules/human-resources/domain/novelty";
 import type { HrAbsenceRow, HrDocumentRow, HrEmployeeRow, HrMcpRepository, HrTerminationRow } from "./hr-mcp-queries";
 import type { LogbookMcpRepository, LogbookMcpScope } from "./logbook-mcp-queries";
@@ -23,7 +26,8 @@ import type { McpRepository } from "./turn-mcp-queries";
 export const mcpUser = (
   flags: { admin?: boolean; enturn?: boolean; role?: McpUser["role"]; userId?: string; pettyCash?: boolean; dailyCash?: boolean; memberOf?: string; humanResources?: boolean } = {},
 ): McpUser => ({
-  role: flags.role ?? "staff",
+  // A role with no section of its own, so that a test only gets what it asks for.
+  role: flags.role ?? "hr",
   actor: { userId: flags.userId ?? "u1", canAdmin: flags.admin ?? false, canEnturn: flags.enturn ?? false, requiresClientLocation: false, requiresCompanyPoint: false },
   hasPettyCash: flags.pettyCash ?? false,
   hasDailyCash: flags.dailyCash ?? false,
@@ -222,7 +226,97 @@ export const clientRow = (id: number, over: Partial<ClientRow> = {}): ClientRow 
   ...over,
 });
 
+export const fleetVehicle = (
+  id: number,
+  plate: string,
+  over: Partial<Pick<FleetVehicle, "soat" | "tecno" | "policy" | "tax" | "trailerPlate" | "towedByPlate">> & {
+    status?: FleetVehicle["vehicle"]["status"];
+    className?: string;
+    capacity?: number;
+    currentKm?: number;
+    driver?: string;
+  } = {},
+): FleetVehicle => ({
+  vehicle: {
+    id,
+    plate,
+    status: over.status ?? "ACTIVE",
+    odometerWorking: true,
+    currentKm: over.currentKm ?? null,
+    brandLine: null,
+    municipality: null,
+    serviceType: "PUBLICO",
+    notes: null,
+    oilMode: "both",
+  },
+  classInfo: { name: over.className ?? "Tractocamión", oilIntervalKm: null, oilIntervalMonths: null, documentsDefaultNotApplicable: false },
+  owner: null,
+  driver: over.driver ? { name: over.driver, phone: null } : null,
+  policy: over.policy ?? null,
+  soat: over.soat ?? null,
+  tecno: over.tecno ?? null,
+  tax: over.tax ?? null,
+  lastOil: null,
+  technical: {
+    registrationDate: null,
+    modelYear: null,
+    engineNumber: null,
+    chassisNumber: null,
+    serialNumber: null,
+    bodyType: null,
+    fuelType: null,
+    capacity: over.capacity ?? null,
+    engineDisplacement: null,
+    grossWeightKg: null,
+    color: null,
+  },
+  fileCategories: [],
+  today: "2026-12-26",
+  trailerPlate: over.trailerPlate ?? null,
+  towedByPlate: over.towedByPlate ?? null,
+});
+
+export const fleetDriver = (name: string, over: Partial<FleetDriverRow> = {}): FleetDriverRow => ({ name, status: "ACTIVE", plates: [], ...over });
+
+export const fleetInspection = (vehicleId: number, over: Partial<FleetInspectionRow> = {}): FleetInspectionRow => ({
+  vehicleId,
+  inspectionDate: "2026-12-26",
+  inspectionTime: "06:00",
+  plate: "TRN-084",
+  trailerPlate: null,
+  driverName: "Pedro Ruiz",
+  hasCriticalFailure: false,
+  answers: {},
+  exitDecision: null,
+  exitAuthorizedTime: null,
+  closureDate: null,
+  closureWorkOrder: null,
+  closureAction: null,
+  closureResponsible: null,
+  ...over,
+});
+
+type FakeReport = DailyReportRow & { vehicleId: number; date: string };
+
+export const fleetReport = (vehicleId: number, over: Partial<FakeReport> = {}): FakeReport => ({
+  vehicleId,
+  date: "2026-12-26",
+  id: `${vehicleId}-${over.date ?? "2026-12-26"}`,
+  plate: "TRN-084",
+  vehiclePlate: "TRN-084",
+  trailerPlate: "S-88490",
+  driverName: "Pedro Ruiz",
+  odometer: "120000",
+  restHours: "8 horas",
+  route: "Tunja - Bogotá",
+  location: "Tunja",
+  fuel: "No requiere tanqueo",
+  pendingMaintenance: null,
+  ...over,
+});
+
 export function fakeRepository(data: {
+  fleet?: { vehicles?: FleetVehicle[]; drivers?: FleetDriverRow[]; inspections?: FleetInspectionRow[]; reports?: FakeReport[] };
   orders?: OrderRow[];
   loads?: LoadRow[];
   balances?: LoadBalanceRow[];
@@ -252,7 +346,7 @@ export function fakeRepository(data: {
     terminations?: HrTerminationRow[];
     documents?: HrDocumentRow[];
   };
-} = {}): McpRepository & CashMcpRepository & LogbookMcpRepository & OrdersLoadsMcpRepository & HrMcpRepository {
+} = {}): McpRepository & CashMcpRepository & LogbookMcpRepository & OrdersLoadsMcpRepository & HrMcpRepository & FleetMcpRepository {
   const days = data.days ?? [];
   const turns = data.turns ?? {};
   const plates = data.plates ?? [];
@@ -266,6 +360,30 @@ export function fakeRepository(data: {
       .filter((s) => !scope.search || s.description.toLowerCase().includes(scope.search.toLowerCase()))
       .sort((a, b) => b.date.localeCompare(a.date));
   return {
+    async loadFleetVehicles() {
+      return data.fleet?.vehicles ?? [];
+    },
+    async loadFleetDrivers() {
+      return data.fleet?.drivers ?? [];
+    },
+    async loadFleetInspections({ vehicleId, date, search }, limit) {
+      return (data.fleet?.inspections ?? [])
+        .filter((i) => vehicleId === undefined || i.vehicleId === vehicleId)
+        .filter((i) => !date || i.inspectionDate === date)
+        .filter((i) => matchesQuery([i.driverName], search))
+        .sort((a, b) => b.inspectionDate.localeCompare(a.inspectionDate))
+        .slice(0, limit);
+    },
+    async loadFleetDailyReports(date) {
+      return (data.fleet?.reports ?? []).filter((r) => r.date === date);
+    },
+    async loadFleetVehicleDailyReports(vehicleId, limit, search) {
+      return (data.fleet?.reports ?? [])
+        .filter((r) => r.vehicleId === vehicleId && matchesQuery([r.driverName, r.pendingMaintenance, r.route, r.location], search))
+        .sort((a, b) => b.date.localeCompare(a.date))
+        .slice(0, limit)
+        .map((r) => ({ ...r, createdAt: new Date(`${r.date}T15:00:00Z`) }));
+    },
     async loadHrCompanies() {
       return data.hr?.companies ?? [];
     },

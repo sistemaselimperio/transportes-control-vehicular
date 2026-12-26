@@ -39,6 +39,12 @@ export const TOOL_NAMES = [
   "retiros",
   "resumen_rrhh",
   "documentos_rrhh",
+  "vehiculos",
+  "vehiculo",
+  "vencimientos_flota",
+  "preoperacionales",
+  "partes_diarios",
+  "conductores",
 ] as const;
 export type ToolName = (typeof TOOL_NAMES)[number];
 
@@ -59,6 +65,8 @@ const usesLogbook = (user: McpUser) => canViewSection(user.role, "logbook");
 const usesOrders = (user: McpUser) => canViewSection(user.role, "orders");
 const usesLoads = (user: McpUser) => canViewSection(user.role, "loads");
 const usesClients = (user: McpUser) => canViewSection(user.role, "clients");
+const usesFleet = (user: McpUser) => canViewSection(user.role, "fleet");
+const usesInspections = (user: McpUser) => canViewSection(user.role, "inspections");
 /** A flag, not a role: not even an admin has it implicitly. */
 const usesHumanResources = (user: McpUser) => canUseHumanResources(user.hasHumanResources);
 
@@ -86,6 +94,12 @@ const RULES: Record<ToolName, (user: McpUser) => boolean> = {
   retiros: usesHumanResources,
   resumen_rrhh: usesHumanResources,
   documentos_rrhh: usesHumanResources,
+  vehiculos: usesFleet,
+  vehiculo: usesFleet,
+  vencimientos_flota: usesFleet,
+  preoperacionales: usesInspections,
+  partes_diarios: usesInspections,
+  conductores: (user) => canViewSection(user.role, "drivers"),
 };
 
 export function allowedTools(user: McpUser): ToolName[] {

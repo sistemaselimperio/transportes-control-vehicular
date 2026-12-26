@@ -347,14 +347,17 @@ export async function saveClosure(id: string, input: ClosureInput, userId: strin
  * section matches ("frenos"), or the note typed on any item. ILIKE, so case-insensitive only
  * (the database has no unaccent).
  */
-function inspectionSearch(term: string): SQL | undefined {
+export function inspectionSearch(term: string, hiddenItemIds: readonly string[] = []): SQL | undefined {
   if (!term) return undefined;
   const pattern = `%${escapeLikePattern(term)}%`;
-  const ids = checklistItemIdsMatching(term);
+  const ids = checklistItemIdsMatching(term).filter((id) => !hiddenItemIds.includes(id));
   const failedItem = ids.length
     ? sql`exists (select 1 from jsonb_each(${t.answers}) as a where a.value->>'status' = 'MAL' and a.key in (${sql.join(ids.map((id) => sql`${id}`), sql`, `)}))`
     : undefined;
-  const note = sql`exists (select 1 from jsonb_each(${t.answers}) as a where a.value->>'note' ilike ${pattern})`;
+  const shown = hiddenItemIds.length
+    ? sql` and a.key not in (${sql.join(hiddenItemIds.map((id) => sql`${id}`), sql`, `)})`
+    : sql``;
+  const note = sql`exists (select 1 from jsonb_each(${t.answers}) as a where a.value->>'note' ilike ${pattern}${shown})`;
   return or(ilike(t.driverName, pattern), failedItem, note);
 }
 

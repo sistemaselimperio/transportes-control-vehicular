@@ -4,6 +4,7 @@ import * as z from "zod";
 import { ForbiddenError } from "@/lib/permissions";
 import { LOAD_SUPPLIERS } from "@/modules/loads/domain/load-rules";
 import { RECENT_BOXES, type CashMcpQueries } from "./cash-mcp-queries";
+import { DEFAULT_EXPIRATION_DAYS, MAX_EXPIRATION_DAYS, VEHICLE_STATUS_FILTERS, type FleetMcpQueries } from "./fleet-mcp-queries";
 import { ABSENCE_CATEGORIES, MAX_ABSENCE_DAYS, type HrMcpQueries } from "./hr-mcp-queries";
 import type { LogbookMcpQueries } from "./logbook-mcp-queries";
 import { allowedTools, DEFAULT_LIMIT, MAX_LIMIT, McpQueryError, type McpUser } from "./mcp-access";
@@ -36,9 +37,10 @@ export interface McpQueries {
   logbook: LogbookMcpQueries;
   commercial: OrdersLoadsMcpQueries;
   hr: HrMcpQueries;
+  fleet: FleetMcpQueries;
 }
 
-export function createMcpServer(user: McpUser, { turns, cash, logbook, commercial, hr }: McpQueries): McpServer {
+export function createMcpServer(user: McpUser, { turns, cash, logbook, commercial, hr, fleet }: McpQueries): McpServer {
   // The capability is declared up front so that a user without tools gets an empty list, not an error.
   const server = new McpServer({ name: "transportes", version: "1.0.0" }, { capabilities: { tools: {} } });
   const allowed = new Set(allowedTools(user));
@@ -285,6 +287,81 @@ export function createMcpServer(user: McpUser, { turns, cash, logbook, commercia
         annotations,
       },
       (input) => answer(() => hr.documents(user, input)),
+    );
+  }
+  const plate = z.string().min(1).max(20).describe("Placa del vehículo");
+  const search = (what: string) => z.string().max(100).optional().describe(what);
+  if (allowed.has("vehiculos")) {
+    server.registerTool(
+      "vehiculos",
+      {
+        description: "Vehículos de la flota con clase, estado, capacidad, remolque y vencimientos de SOAT, tecnomecánica y póliza.",
+        inputSchema: z.object({
+          buscar: search("Placa o clase, o parte de ellas"),
+          estado: z.enum(VEHICLE_STATUS_FILTERS).optional(),
+          clase: search("Nombre o parte de la clase"),
+          pagina,
+        }),
+        annotations,
+      },
+      (input) => answer(() => fleet.vehicles(user, input)),
+    );
+  }
+  if (allowed.has("vehiculo")) {
+    server.registerTool(
+      "vehiculo",
+      {
+        description: "Un vehículo: estado, clase, capacidad, kilometraje, documentos, impuesto, remolque y conductor asignado.",
+        inputSchema: z.object({ placa: plate }),
+        annotations,
+      },
+      (input) => answer(() => fleet.vehicle(user, input)),
+    );
+  }
+  if (allowed.has("vencimientos_flota")) {
+    server.registerTool(
+      "vencimientos_flota",
+      {
+        description: "Documentos, impuestos y cambios de aceite vencidos o por vencer, lo más urgente primero. Sin vehículos quietos, en taller ni vendidos.",
+        inputSchema: z.object({
+          dias: z.number().int().min(0).max(MAX_EXPIRATION_DAYS).optional().describe(`Días hacia adelante (por defecto ${DEFAULT_EXPIRATION_DAYS})`),
+        }),
+        annotations,
+      },
+      (input) => answer(() => fleet.expirations(user, input)),
+    );
+  }
+  if (allowed.has("preoperacionales")) {
+    server.registerTool(
+      "preoperacionales",
+      {
+        description: "Inspecciones preoperacionales, de la más reciente a la más antigua: conductor, puntos en mal estado, decisión de salida y cierre.",
+        inputSchema: z.object({ placa: plate.optional(), fecha: date.optional(), buscar: search("Conductor, punto en mal estado u observación"), limite }),
+        annotations,
+      },
+      (input) => answer(() => fleet.inspections(user, input)),
+    );
+  }
+  if (allowed.has("partes_diarios")) {
+    server.registerTool(
+      "partes_diarios",
+      {
+        description: "Partes diarios de una fecha (por defecto hoy), o los últimos de una placa si no se da fecha.",
+        inputSchema: z.object({ fecha: date.optional(), placa: plate.optional(), buscar: search("Conductor, novedad, ruta o ubicación") }),
+        annotations,
+      },
+      (input) => answer(() => fleet.dailyReports(user, input)),
+    );
+  }
+  if (allowed.has("conductores")) {
+    server.registerTool(
+      "conductores",
+      {
+        description: "Conductores con su estado y los vehículos que tienen asignados. Sin datos personales.",
+        inputSchema: z.object({ buscar: search("Nombre o placa") }),
+        annotations,
+      },
+      (input) => answer(() => fleet.drivers(user, input)),
     );
   }
   return server;
