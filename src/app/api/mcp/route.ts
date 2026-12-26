@@ -10,6 +10,7 @@ import { MCP_READ_SCOPE, resolveMcpResource } from "@/lib/mcp-config";
 import { createCashMcpQueries } from "@/modules/mcp/application/cash-mcp-queries";
 import { createLogbookMcpQueries } from "@/modules/mcp/application/logbook-mcp-queries";
 import { createMcpServer } from "@/modules/mcp/application/mcp-server";
+import { createOrdersLoadsMcpQueries } from "@/modules/mcp/application/orders-loads-mcp-queries";
 import { createTurnMcpQueries } from "@/modules/mcp/application/turn-mcp-queries";
 import { loadMcpUser, mcpRepository } from "@/modules/mcp/infrastructure/mcp-repository";
 
@@ -17,6 +18,7 @@ const queries = {
   turns: createTurnMcpQueries(mcpRepository, () => new Date()),
   cash: createCashMcpQueries(mcpRepository),
   logbook: createLogbookMcpQueries(mcpRepository),
+  commercial: createOrdersLoadsMcpQueries(mcpRepository),
 };
 
 export const POST = requireMcpAuth(

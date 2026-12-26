@@ -2,14 +2,18 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 import { ForbiddenError } from "@/lib/permissions";
+import { LOAD_SUPPLIERS } from "@/modules/loads/domain/load-rules";
 import { RECENT_BOXES, type CashMcpQueries } from "./cash-mcp-queries";
 import type { LogbookMcpQueries } from "./logbook-mcp-queries";
 import { allowedTools, DEFAULT_LIMIT, MAX_LIMIT, McpQueryError, type McpUser } from "./mcp-access";
+import { MAX_RANGE_DAYS, ORDER_STATUS_FILTERS, type OrdersLoadsMcpQueries } from "./orders-loads-mcp-queries";
 import { DEFAULT_SUGGESTIONS, MAX_QUERY_DAYS, type TurnMcpQueries } from "./turn-mcp-queries";
 
 const date = z.string().describe("Fecha AAAA-MM-DD");
 const limite = z.number().int().min(1).max(MAX_LIMIT).optional().describe(`Máximo de resultados (por defecto ${DEFAULT_LIMIT})`);
 const offset = z.number().int().min(0).optional().describe("Resultados a saltar (usa siguiente_offset)");
+
+const pagina = z.number().int().min(1).optional().describe("Página, desde 1 (usa siguiente_pagina)");
 
 /** Every tool only reads this app's data. */
 const annotations = { readOnlyHint: true, openWorldHint: false };
@@ -29,9 +33,10 @@ export interface McpQueries {
   turns: TurnMcpQueries;
   cash: CashMcpQueries;
   logbook: LogbookMcpQueries;
+  commercial: OrdersLoadsMcpQueries;
 }
 
-export function createMcpServer(user: McpUser, { turns, cash, logbook }: McpQueries): McpServer {
+export function createMcpServer(user: McpUser, { turns, cash, logbook, commercial }: McpQueries): McpServer {
   // The capability is declared up front so that a user without tools gets an empty list, not an error.
   const server = new McpServer({ name: "transportes", version: "1.0.0" }, { capabilities: { tools: {} } });
   const allowed = new Set(allowedTools(user));
@@ -146,6 +151,67 @@ export function createMcpServer(user: McpUser, { turns, cash, logbook }: McpQuer
         annotations,
       },
       (input) => answer(() => logbook.logbookSummary(user, input)),
+    );
+  }
+  if (allowed.has("pedidos_por_fecha")) {
+    server.registerTool(
+      "pedidos_por_fecha",
+      {
+        description: `Pedidos por fecha de entrega, con franja, cliente, finca, productos (bultos y toneladas) y estado. Los anulados solo salen si se piden. Rango máximo de ${MAX_RANGE_DAYS} días.`,
+        inputSchema: z.object({
+          desde: date,
+          hasta: date.optional(),
+          estado: z.string().max(30).optional().describe(ORDER_STATUS_FILTERS.join(", ")),
+          cliente: z.string().max(100).optional().describe("Nombre o parte del nombre del cliente"),
+          pagina,
+        }),
+        annotations,
+      },
+      (input) => answer(() => commercial.ordersByDate(user, input)),
+    );
+  }
+  if (allowed.has("pedidos_por_cargar")) {
+    server.registerTool(
+      "pedidos_por_cargar",
+      {
+        description: "Pedidos con bultos todavía por cargar, por proveedor y producto, de la entrega más antigua a la más reciente.",
+        inputSchema: z.object({ limite, offset }),
+        annotations,
+      },
+      (input) => answer(() => commercial.ordersToLoad(user, input)),
+    );
+  }
+  if (allowed.has("cargues_por_fecha")) {
+    server.registerTool(
+      "cargues_por_fecha",
+      {
+        description: `Cargues por fecha, con proveedor, placa, productos (toneladas, costo, SIESA, pedido proveedor y pedido asociado) y totales. Rango máximo de ${MAX_RANGE_DAYS} días.`,
+        inputSchema: z.object({ desde: date, hasta: date.optional(), proveedor: z.enum(LOAD_SUPPLIERS).optional(), pagina }),
+        annotations,
+      },
+      (input) => answer(() => commercial.loadsByDate(user, input)),
+    );
+  }
+  if (allowed.has("saldos_transporte")) {
+    server.registerTool(
+      "saldos_transporte",
+      {
+        description: "Saldos de transporte pendientes (bultos que no cupieron en el camión), con su fecha programada y viajes hechos.",
+        inputSchema: z.object({ limite, offset }),
+        annotations,
+      },
+      (input) => answer(() => commercial.transportBalances(user, input)),
+    );
+  }
+  if (allowed.has("buscar_cliente")) {
+    server.registerTool(
+      "buscar_cliente",
+      {
+        description: "Busca clientes por nombre y devuelve sus datos y fincas de entrega.",
+        inputSchema: z.object({ nombre: z.string().min(1).max(100).describe("Nombre o parte del nombre"), limite }),
+        annotations,
+      },
+      (input) => answer(() => commercial.findClients(user, input)),
     );
   }
   return server;

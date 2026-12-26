@@ -24,12 +24,15 @@ const repository = () =>
 const queries = () => createLogbookMcpQueries(repository());
 const admin = () => mcpUser({ role: "admin" });
 
+/** The commercial roles (and the superadmin) also have other tools, which are tested apart. */
+const logbookTools = (flags: Parameters<typeof mcpUser>[0]) => allowedTools(mcpUser(flags)).filter((name) => name.includes("bitacora"));
+
 describe("logbook tools permissions", () => {
   it("follows the logbook section of the role matrix", () => {
     for (const role of ["admin", "assistant", "superadmin"] as const) {
-      expect(allowedTools(mcpUser({ role }))).toEqual(["bitacora_vehiculo", "resumen_bitacora"]);
+      expect(logbookTools({ role })).toEqual(["bitacora_vehiculo", "resumen_bitacora"]);
     }
-    for (const role of ["staff", "dispatcher", "loader"] as const) expect(allowedTools(mcpUser({ role }))).toEqual([]);
+    for (const role of ["staff", "dispatcher", "loader"] as const) expect(logbookTools({ role })).toEqual([]);
   });
 
   it("refuses the reads to every other role", async () => {

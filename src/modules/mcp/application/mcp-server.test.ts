@@ -1,8 +1,9 @@
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { describe, expect, it } from "vitest";
 import { createCashMcpQueries } from "./cash-mcp-queries";
-import { day, fakeRepository, mcpUser, turn } from "./fake-repository";
+import { day, fakeRepository, mcpUser, orderRow, turn } from "./fake-repository";
 import { createLogbookMcpQueries } from "./logbook-mcp-queries";
+import { createOrdersLoadsMcpQueries } from "./orders-loads-mcp-queries";
 import type { McpUser } from "./mcp-access";
 import { createMcpServer } from "./mcp-server";
 import { createTurnMcpQueries } from "./turn-mcp-queries";
@@ -11,11 +12,13 @@ const repository = fakeRepository({
   days: [day(1, "2026-12-23")],
   turns: { 1: [turn(10)] },
   pettyCash: { u1: { initialBalance: 700, ledgers: [] } },
+  orders: [orderRow(5)],
 });
 const queries = {
   turns: createTurnMcpQueries(repository, () => new Date("2026-12-23T15:00:00Z")),
   cash: createCashMcpQueries(repository),
   logbook: createLogbookMcpQueries(repository),
+  commercial: createOrdersLoadsMcpQueries(repository),
 };
 
 /** One 2025-era JSON-RPC request through the same stateless handler the route mounts. */
@@ -38,7 +41,17 @@ const toolNames = async (user: McpUser) => ((await rpc(user, "tools/list")).resu
 describe("MCP server", () => {
   it("lists only the tools the user may use", async () => {
     expect(await toolNames(mcpUser({ enturn: true }))).toEqual(["turnos_por_fecha", "solicitudes_pendientes"]);
-    expect(await toolNames(mcpUser({ admin: true, role: "dispatcher" }))).toEqual(["turnos_por_fecha", "solicitudes_pendientes", "alertas_clientes", "sugerir_vehiculo"]);
+    expect(await toolNames(mcpUser({ admin: true, role: "dispatcher" }))).toEqual([
+      "turnos_por_fecha",
+      "solicitudes_pendientes",
+      "alertas_clientes",
+      "sugerir_vehiculo",
+      "pedidos_por_fecha",
+      "pedidos_por_cargar",
+      "cargues_por_fecha",
+      "saldos_transporte",
+      "buscar_cliente",
+    ]);
     expect(await toolNames(mcpUser())).toEqual([]);
   });
 
@@ -51,6 +64,21 @@ describe("MCP server", () => {
       "bitacora_vehiculo",
       "resumen_bitacora",
     ]);
+  });
+
+  it("lists the order, load and client tools for the commercial roles only", async () => {
+    const tools = ["pedidos_por_fecha", "pedidos_por_cargar", "cargues_por_fecha", "saldos_transporte", "buscar_cliente"];
+    expect(await toolNames(mcpUser({ role: "loader" }))).toEqual(tools);
+    expect(await toolNames(mcpUser({ role: "dispatcher" }))).toEqual(tools);
+    expect((await toolNames(mcpUser({ role: "superadmin" }))).filter((n) => tools.includes(n))).toEqual(tools);
+    for (const role of ["admin", "staff", "assistant", "hr"] as const) {
+      expect((await toolNames(mcpUser({ role }))).filter((n) => tools.includes(n))).toEqual([]);
+    }
+  });
+
+  it("answers an order call", async () => {
+    const { result } = await rpc(mcpUser({ role: "loader" }), "tools/call", { name: "pedidos_por_fecha", arguments: { desde: "2026-12-23" } });
+    expect(JSON.parse(result.content[0].text)).toMatchObject({ total: 1, pedidos: [{ id: 5, estado: "pendiente" }] });
   });
 
   it("ignores a user id sent as an argument", async () => {

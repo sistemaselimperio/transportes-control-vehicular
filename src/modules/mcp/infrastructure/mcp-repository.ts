@@ -1,8 +1,11 @@
 import { eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { parseRole } from "@/lib/permissions";
+import { loadClientRows } from "@/modules/clients/infrastructure/client-repository";
 import { loadBoxAuthors, loadBoxContents, loadBoxInputs } from "@/modules/daily-cash/infrastructure/daily-cash-repository";
+import { loadBalanceRows, loadLoadRows } from "@/modules/loads/infrastructure/load-repository";
 import { findVehicleIdByPlate, loadServiceRows, summarizeServices } from "@/modules/logbook/infrastructure/logbook-repository";
+import { loadKgPerBag, loadOrderRows } from "@/modules/orders/infrastructure/order-repository";
 import { loadExpensesWithoutEfk, loadPendingEfks } from "@/modules/petty-cash/infrastructure/efk-repository";
 import { loadLedgerFigures, loadLedgerSheet, loadReviewCounts, loadVehicleOptions } from "@/modules/petty-cash/infrastructure/petty-cash-repository";
 import { turnActorOf } from "@/modules/turns/application/turn-actor";
@@ -11,10 +14,16 @@ import { loadAssignableVehicles, loadDayByDate, loadDaysBetween, loadTurnRowsByD
 import type { CashMcpRepository } from "../application/cash-mcp-queries";
 import type { LogbookMcpRepository } from "../application/logbook-mcp-queries";
 import type { McpUser } from "../application/mcp-access";
+import type { OrdersLoadsMcpRepository } from "../application/orders-loads-mcp-queries";
 import type { McpRepository } from "../application/turn-mcp-queries";
 
 /** Only reads: none of the functions wired here writes. */
-export const mcpRepository: McpRepository & CashMcpRepository & LogbookMcpRepository = {
+export const mcpRepository: McpRepository & CashMcpRepository & LogbookMcpRepository & OrdersLoadsMcpRepository = {
+  loadOrderRows,
+  loadKgPerBag,
+  loadLoadRows,
+  loadBalanceRows,
+  loadClientRows,
   loadDayByDate,
   loadDaysBetween,
   loadTurnRowsByDay,

@@ -1,4 +1,9 @@
 /** In-memory repository and builders for the MCP tests. */
+import type { ClientRow } from "@/modules/clients/domain/client-row";
+import type { LoadBalanceRow } from "@/modules/loads/domain/load-balance";
+import type { LoadLineRow } from "@/modules/loads/domain/load-lines";
+import type { LoadRow } from "@/modules/loads/domain/load-rules";
+import type { OrderLineRow, OrderRow } from "@/modules/orders/domain/order-rules";
 import type { ClientLastArrival } from "@/modules/turns/domain/client-alerts";
 import type { TurnDayRow, TurnRow } from "@/modules/turns/domain/turn-board";
 import type { StopRow } from "@/modules/turns/domain/turn-stops";
@@ -10,6 +15,7 @@ import type { ExpenseRow, ExpenseWithoutEfkRow, LedgerFigures, PendingEfkRow } f
 import type { CashMcpRepository } from "./cash-mcp-queries";
 import type { LogbookMcpRepository, LogbookMcpScope } from "./logbook-mcp-queries";
 import type { McpUser } from "./mcp-access";
+import type { OrdersLoadsMcpRepository } from "./orders-loads-mcp-queries";
 import type { McpRepository } from "./turn-mcp-queries";
 
 export const mcpUser = (
@@ -134,7 +140,91 @@ export const turn = (id: number, over: Partial<TurnRow> = {}): TurnRow => ({
   ...over,
 });
 
+export const orderLine = (over: Partial<OrderLineRow> = {}): OrderLineRow => ({
+  id: 1,
+  clientId: 1,
+  clientName: "Agropecuaria La Córdoba",
+  locationId: 1,
+  locationName: "El Prado",
+  referenceId: 1,
+  referenceName: "Lechera",
+  referenceCode: "L1",
+  supplier: "Italcol",
+  bags: 100,
+  ...over,
+});
+
+export const orderRow = (id: number, over: Partial<OrderRow> = {}): OrderRow => ({
+  id,
+  deliveryDate: "2026-12-23",
+  timeWindow: null,
+  note: null,
+  status: "pendiente",
+  deliveredAt: null,
+  loads: [],
+  partial: false,
+  pendingSuppliers: ["Italcol"],
+  lines: [orderLine()],
+  ...over,
+});
+
+export const loadLine = (over: Partial<LoadLineRow> = {}): LoadLineRow => ({
+  id: 1,
+  orderId: 1,
+  referenceId: 1,
+  referenceName: "Lechera",
+  referenceCode: "L1",
+  tons: 4,
+  cost: 1000,
+  siesaNumber: "S1",
+  orderNumber: "P1",
+  ...over,
+});
+
+export const loadRow = (id: number, over: Partial<LoadRow> = {}): LoadRow => ({
+  id,
+  date: "2026-12-23",
+  supplier: "Italcol",
+  plate: "TRN-084",
+  vehicleId: 1,
+  tons: 4,
+  cost: 1000,
+  lines: [loadLine()],
+  notes: null,
+  orders: [],
+  ...over,
+});
+
+export const balanceRow = (id: number, over: Partial<LoadBalanceRow> = {}): LoadBalanceRow => ({
+  id,
+  loadId: 1,
+  orderId: 1,
+  supplier: "Italcol",
+  loadDate: "2026-12-23",
+  bags: 30,
+  scheduledDate: "2026-12-24",
+  plate: null,
+  trips: [],
+  ...over,
+});
+
+export const clientRow = (id: number, over: Partial<ClientRow> = {}): ClientRow => ({
+  id,
+  name: `Cliente ${id}`,
+  nit: null,
+  phone: null,
+  notes: null,
+  locations: [],
+  arrivalCount: 0,
+  ...over,
+});
+
 export function fakeRepository(data: {
+  orders?: OrderRow[];
+  loads?: LoadRow[];
+  balances?: LoadBalanceRow[];
+  clients?: ClientRow[];
+  kgPerBag?: number;
   days?: TurnDayRow[];
   turns?: Record<number, TurnRow[]>;
   vehicles?: Array<{ id: number; plate: string; capacity: number | null; status: string }>;
@@ -151,7 +241,7 @@ export function fakeRepository(data: {
   plates?: string[];
   /** Services by vehicle id: the position of the plate in `plates`, from 1. */
   services?: Record<number, ServiceRow[]>;
-} = {}): McpRepository & CashMcpRepository & LogbookMcpRepository {
+} = {}): McpRepository & CashMcpRepository & LogbookMcpRepository & OrdersLoadsMcpRepository {
   const days = data.days ?? [];
   const turns = data.turns ?? {};
   const plates = data.plates ?? [];
@@ -165,6 +255,21 @@ export function fakeRepository(data: {
       .filter((s) => !scope.search || s.description.toLowerCase().includes(scope.search.toLowerCase()))
       .sort((a, b) => b.date.localeCompare(a.date));
   return {
+    async loadOrderRows(ids) {
+      return (data.orders ?? []).filter((o) => ids === undefined || ids.includes(o.id));
+    },
+    async loadKgPerBag() {
+      return data.kgPerBag ?? 40;
+    },
+    async loadLoadRows() {
+      return data.loads ?? [];
+    },
+    async loadBalanceRows() {
+      return data.balances ?? [];
+    },
+    async loadClientRows() {
+      return data.clients ?? [];
+    },
     async loadDayByDate(date) {
       return days.find((d) => d.date === date) ?? null;
     },

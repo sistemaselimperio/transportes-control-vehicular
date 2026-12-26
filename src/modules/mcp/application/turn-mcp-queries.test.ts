@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { day, fakeRepository, mcpUser, stop, turn } from "./fake-repository";
-import { allowedTools } from "./mcp-access";
+import { allowedTools, type McpUser } from "./mcp-access";
 import { createTurnMcpQueries } from "./turn-mcp-queries";
 
 // 2026-12-23 20:00 in Bogotá is already the 24th in UTC.
@@ -38,10 +38,13 @@ const repository = () =>
 
 const queries = () => createTurnMcpQueries(repository(), now);
 
+/** The commercial roles also have the order, load and client tools, which are tested apart. */
+const turnTools = (user: McpUser) => allowedTools(user).filter((name) => !/pedidos|cargues|saldos|cliente$/.test(name));
+
 describe("allowedTools", () => {
   it("gives nothing without a turn flag, even to the dispatcher", () => {
     expect(allowedTools(mcpUser())).toEqual([]);
-    expect(allowedTools(mcpUser({ role: "dispatcher" }))).toEqual([]);
+    expect(turnTools(mcpUser({ role: "dispatcher" }))).toEqual([]);
   });
 
   it("gives an enturnadora the two reads", () => {
@@ -50,7 +53,7 @@ describe("allowedTools", () => {
 
   it("adds suggestions for the turn admin and alerts for the dispatcher", () => {
     expect(allowedTools(mcpUser({ admin: true }))).toEqual(["turnos_por_fecha", "solicitudes_pendientes", "sugerir_vehiculo"]);
-    expect(allowedTools(mcpUser({ enturn: true, role: "dispatcher" }))).toEqual(["turnos_por_fecha", "solicitudes_pendientes", "alertas_clientes"]);
+    expect(turnTools(mcpUser({ enturn: true, role: "dispatcher" }))).toEqual(["turnos_por_fecha", "solicitudes_pendientes", "alertas_clientes"]);
   });
 });
 

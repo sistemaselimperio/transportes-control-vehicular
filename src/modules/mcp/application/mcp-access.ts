@@ -26,6 +26,11 @@ export const TOOL_NAMES = [
   "caja_diaria",
   "bitacora_vehiculo",
   "resumen_bitacora",
+  "pedidos_por_fecha",
+  "pedidos_por_cargar",
+  "cargues_por_fecha",
+  "saldos_transporte",
+  "buscar_cliente",
 ] as const;
 export type ToolName = (typeof TOOL_NAMES)[number];
 
@@ -43,6 +48,9 @@ const usesTurns = (user: McpUser) => user.actor.canAdmin || user.actor.canEnturn
 const usesPettyCash = (user: McpUser) => canUsePettyCash(user.hasPettyCash);
 const usesDailyCash = (user: McpUser) => canUseDailyCash(user.hasDailyCash) || dailyCashOf(user) !== null;
 const usesLogbook = (user: McpUser) => canViewSection(user.role, "logbook");
+const usesOrders = (user: McpUser) => canViewSection(user.role, "orders");
+const usesLoads = (user: McpUser) => canViewSection(user.role, "loads");
+const usesClients = (user: McpUser) => canViewSection(user.role, "clients");
 
 /** Without a turn flag there are no turn tools: the alerts live inside the enturnamientos too. */
 const RULES: Record<ToolName, (user: McpUser) => boolean> = {
@@ -56,6 +64,11 @@ const RULES: Record<ToolName, (user: McpUser) => boolean> = {
   caja_diaria: usesDailyCash,
   bitacora_vehiculo: usesLogbook,
   resumen_bitacora: usesLogbook,
+  pedidos_por_fecha: usesOrders,
+  pedidos_por_cargar: usesOrders,
+  cargues_por_fecha: usesLoads,
+  saldos_transporte: usesLoads,
+  buscar_cliente: usesClients,
 };
 
 export function allowedTools(user: McpUser): ToolName[] {
