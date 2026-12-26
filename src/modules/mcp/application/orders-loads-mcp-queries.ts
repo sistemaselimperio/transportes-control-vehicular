@@ -19,7 +19,7 @@ import {
 } from "@/modules/orders/domain/order-rules";
 import { daysBetween, type IsoDate } from "@/modules/shared/domain/dates";
 import { matchesQuery, searchKey } from "@/modules/shared/domain/search-key";
-import { assertAllowed, assertDate, clampLimit, DEFAULT_LIMIT, McpQueryError, paginate, type McpUser } from "./mcp-access";
+import { assertAllowed, assertDate, clampLimit, McpQueryError, pageOf, paginate, type McpUser } from "./mcp-access";
 
 export interface OrdersLoadsMcpRepository {
   /** `ids` narrows it to some orders. */
@@ -52,13 +52,6 @@ function statusKey(value: string | undefined): string | null {
     throw new McpQueryError(`Estado inválido: "${value}". Usa ${ORDER_STATUS_FILTERS.join(", ")}.`);
   }
   return wanted;
-}
-
-/** One page of `DEFAULT_LIMIT` items, counted from 1. */
-function pageOf<T>(items: readonly T[], requested: number | undefined) {
-  const pagina = Math.max(1, requested ?? 1);
-  const { page, total, siguiente_offset } = paginate(items, { offset: (pagina - 1) * DEFAULT_LIMIT });
-  return { page, paging: { pagina, total, siguiente_pagina: siguiente_offset === null ? null : pagina + 1 } };
 }
 
 const statusText = (order: OrderRow) => orderStatusLabel(order).toLowerCase();

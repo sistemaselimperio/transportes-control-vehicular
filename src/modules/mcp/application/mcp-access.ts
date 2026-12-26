@@ -2,7 +2,7 @@
  * The permission model of the MCP server and what every module of read-only queries shares. Listing a
  * tool and running its query both go through `RULES`, so a query never trusts what was listed.
  */
-import { canSeeClientAlerts, canUseDailyCash, canUsePettyCash, canViewSection, dailyCashAccess, ForbiddenError, type Role } from "@/lib/permissions";
+import { canSeeClientAlerts, canUseDailyCash, canUseHumanResources, canUsePettyCash, canViewSection, dailyCashAccess, ForbiddenError, type Role } from "@/lib/permissions";
 import type { IsoDate } from "@/modules/shared/domain/dates";
 import type { TurnActor } from "@/modules/turns/domain/turn-rules";
 
@@ -11,6 +11,7 @@ export interface McpUser {
   role: Role;
   hasPettyCash: boolean;
   hasDailyCash: boolean;
+  hasHumanResources: boolean;
   /** The owner of the daily-cash chain the user is a member of; null when she is a member of none. */
   dailyCashMemberOf: string | null;
 }
@@ -31,6 +32,13 @@ export const TOOL_NAMES = [
   "cargues_por_fecha",
   "saldos_transporte",
   "buscar_cliente",
+  "empleados",
+  "empleado",
+  "vacaciones_empleado",
+  "novedades_rrhh",
+  "retiros",
+  "resumen_rrhh",
+  "documentos_rrhh",
 ] as const;
 export type ToolName = (typeof TOOL_NAMES)[number];
 
@@ -51,6 +59,8 @@ const usesLogbook = (user: McpUser) => canViewSection(user.role, "logbook");
 const usesOrders = (user: McpUser) => canViewSection(user.role, "orders");
 const usesLoads = (user: McpUser) => canViewSection(user.role, "loads");
 const usesClients = (user: McpUser) => canViewSection(user.role, "clients");
+/** A flag, not a role: not even an admin has it implicitly. */
+const usesHumanResources = (user: McpUser) => canUseHumanResources(user.hasHumanResources);
 
 /** Without a turn flag there are no turn tools: the alerts live inside the enturnamientos too. */
 const RULES: Record<ToolName, (user: McpUser) => boolean> = {
@@ -69,6 +79,13 @@ const RULES: Record<ToolName, (user: McpUser) => boolean> = {
   cargues_por_fecha: usesLoads,
   saldos_transporte: usesLoads,
   buscar_cliente: usesClients,
+  empleados: usesHumanResources,
+  empleado: usesHumanResources,
+  vacaciones_empleado: usesHumanResources,
+  novedades_rrhh: usesHumanResources,
+  retiros: usesHumanResources,
+  resumen_rrhh: usesHumanResources,
+  documentos_rrhh: usesHumanResources,
 };
 
 export function allowedTools(user: McpUser): ToolName[] {
@@ -95,4 +112,11 @@ export function paginate<T>(items: readonly T[], input: { limite?: number; offse
   const page = items.slice(offset, offset + clampLimit(input.limite));
   const next = offset + page.length;
   return { page, total: items.length, offset, siguiente_offset: next < items.length ? next : null };
+}
+
+/** One page of `DEFAULT_LIMIT` items, counted from 1. */
+export function pageOf<T>(items: readonly T[], requested: number | undefined) {
+  const pagina = Math.max(1, requested ?? 1);
+  const { page, total, siguiente_offset } = paginate(items, { offset: (pagina - 1) * DEFAULT_LIMIT });
+  return { page, paging: { pagina, total, siguiente_pagina: siguiente_offset === null ? null : pagina + 1 } };
 }

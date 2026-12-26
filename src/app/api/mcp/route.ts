@@ -8,6 +8,7 @@ import { createMcpHandler } from "@modelcontextprotocol/server";
 import { auth } from "@/lib/auth";
 import { MCP_READ_SCOPE, resolveMcpResource } from "@/lib/mcp-config";
 import { createCashMcpQueries } from "@/modules/mcp/application/cash-mcp-queries";
+import { createHrMcpQueries } from "@/modules/mcp/application/hr-mcp-queries";
 import { createLogbookMcpQueries } from "@/modules/mcp/application/logbook-mcp-queries";
 import { createMcpServer } from "@/modules/mcp/application/mcp-server";
 import { createOrdersLoadsMcpQueries } from "@/modules/mcp/application/orders-loads-mcp-queries";
@@ -19,6 +20,7 @@ const queries = {
   cash: createCashMcpQueries(mcpRepository),
   logbook: createLogbookMcpQueries(mcpRepository),
   commercial: createOrdersLoadsMcpQueries(mcpRepository),
+  hr: createHrMcpQueries(mcpRepository, () => new Date()),
 };
 
 export const POST = requireMcpAuth(

@@ -1,6 +1,7 @@
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { describe, expect, it } from "vitest";
 import { createCashMcpQueries } from "./cash-mcp-queries";
+import { createHrMcpQueries } from "./hr-mcp-queries";
 import { day, fakeRepository, mcpUser, orderRow, turn } from "./fake-repository";
 import { createLogbookMcpQueries } from "./logbook-mcp-queries";
 import { createOrdersLoadsMcpQueries } from "./orders-loads-mcp-queries";
@@ -19,6 +20,7 @@ const queries = {
   cash: createCashMcpQueries(repository),
   logbook: createLogbookMcpQueries(repository),
   commercial: createOrdersLoadsMcpQueries(repository),
+  hr: createHrMcpQueries(repository, () => new Date("2026-12-23T15:00:00Z")),
 };
 
 /** One 2025-era JSON-RPC request through the same stateless handler the route mounts. */

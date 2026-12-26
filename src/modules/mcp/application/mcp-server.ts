@@ -4,6 +4,7 @@ import * as z from "zod";
 import { ForbiddenError } from "@/lib/permissions";
 import { LOAD_SUPPLIERS } from "@/modules/loads/domain/load-rules";
 import { RECENT_BOXES, type CashMcpQueries } from "./cash-mcp-queries";
+import { ABSENCE_CATEGORIES, MAX_ABSENCE_DAYS, type HrMcpQueries } from "./hr-mcp-queries";
 import type { LogbookMcpQueries } from "./logbook-mcp-queries";
 import { allowedTools, DEFAULT_LIMIT, MAX_LIMIT, McpQueryError, type McpUser } from "./mcp-access";
 import { MAX_RANGE_DAYS, ORDER_STATUS_FILTERS, type OrdersLoadsMcpQueries } from "./orders-loads-mcp-queries";
@@ -34,9 +35,10 @@ export interface McpQueries {
   cash: CashMcpQueries;
   logbook: LogbookMcpQueries;
   commercial: OrdersLoadsMcpQueries;
+  hr: HrMcpQueries;
 }
 
-export function createMcpServer(user: McpUser, { turns, cash, logbook, commercial }: McpQueries): McpServer {
+export function createMcpServer(user: McpUser, { turns, cash, logbook, commercial, hr }: McpQueries): McpServer {
   // The capability is declared up front so that a user without tools gets an empty list, not an error.
   const server = new McpServer({ name: "transportes", version: "1.0.0" }, { capabilities: { tools: {} } });
   const allowed = new Set(allowedTools(user));
@@ -212,6 +214,77 @@ export function createMcpServer(user: McpUser, { turns, cash, logbook, commercia
         annotations,
       },
       (input) => answer(() => commercial.findClients(user, input)),
+    );
+  }
+  const employeeId = z.string().max(36).describe("Id del empleado (usa empleados)");
+  if (allowed.has("empleados")) {
+    server.registerTool(
+      "empleados",
+      {
+        description: "Empleados con cargo, empresa, estado, fechas de ingreso y retiro y contrato. Sin datos personales.",
+        inputSchema: z.object({
+          buscar: z.string().max(100).optional().describe("Nombre o parte del nombre"),
+          empresa: z.string().max(100).optional().describe("Nombre o parte del nombre de la empresa"),
+          estado: z.string().max(20).optional().describe("activo o retirado; sin él salen todos"),
+          pagina,
+        }),
+        annotations,
+      },
+      (input) => answer(() => hr.employees(user, input)),
+    );
+  }
+  if (allowed.has("empleado")) {
+    server.registerTool(
+      "empleado",
+      { description: "Un empleado, su saldo de vacaciones y cuántas novedades tiene este año.", inputSchema: z.object({ id: employeeId }), annotations },
+      (input) => answer(() => hr.employee(user, input)),
+    );
+  }
+  if (allowed.has("vacaciones_empleado")) {
+    server.registerTool(
+      "vacaciones_empleado",
+      { description: "Días de vacaciones causados, tomados y disponibles de un empleado, con los periodos disfrutados.", inputSchema: z.object({ id: employeeId }), annotations },
+      (input) => answer(() => hr.employeeVacations(user, input)),
+    );
+  }
+  if (allowed.has("novedades_rrhh")) {
+    server.registerTool(
+      "novedades_rrhh",
+      {
+        description: `Ausencias (incapacidad, permiso, licencia, vacaciones) que tocan un rango de fechas, con empleado, fechas y días. Rango máximo de ${MAX_ABSENCE_DAYS} días.`,
+        inputSchema: z.object({ desde: date, hasta: date.optional(), tipo: z.enum(ABSENCE_CATEGORIES).optional(), pagina }),
+        annotations,
+      },
+      (input) => answer(() => hr.absences(user, input)),
+    );
+  }
+  if (allowed.has("retiros")) {
+    server.registerTool(
+      "retiros",
+      {
+        description: "Retiros de empleados (empleado, fecha y tipo), del más reciente al más antiguo.",
+        inputSchema: z.object({ desde: date.optional(), hasta: date.optional(), pagina }),
+        annotations,
+      },
+      (input) => answer(() => hr.terminations(user, input)),
+    );
+  }
+  if (allowed.has("resumen_rrhh")) {
+    server.registerTool(
+      "resumen_rrhh",
+      { description: "Número de empleados activos y retirados, en total y por empresa.", inputSchema: z.object({}), annotations },
+      () => answer(() => hr.summary(user)),
+    );
+  }
+  if (allowed.has("documentos_rrhh")) {
+    server.registerTool(
+      "documentos_rrhh",
+      {
+        description: "Documentos de RRHH generados o enviados a firma: tipo, empleado, fecha y si fueron editados o firmados. Sin su contenido.",
+        inputSchema: z.object({ buscar: z.string().max(100).optional().describe("Nombre del empleado o tipo de documento"), pagina }),
+        annotations,
+      },
+      (input) => answer(() => hr.documents(user, input)),
     );
   }
   return server;

@@ -13,19 +13,22 @@ import type { ServiceRow } from "@/modules/logbook/domain/logbook";
 import { computeLedgerChain } from "@/modules/petty-cash/domain/ledger-balances";
 import type { ExpenseRow, ExpenseWithoutEfkRow, LedgerFigures, PendingEfkRow } from "@/modules/petty-cash/domain/petty-cash-rows";
 import type { CashMcpRepository } from "./cash-mcp-queries";
+import type { EntitlementRecord } from "@/modules/human-resources/domain/novelty";
+import type { HrAbsenceRow, HrDocumentRow, HrEmployeeRow, HrMcpRepository, HrTerminationRow } from "./hr-mcp-queries";
 import type { LogbookMcpRepository, LogbookMcpScope } from "./logbook-mcp-queries";
 import type { McpUser } from "./mcp-access";
 import type { OrdersLoadsMcpRepository } from "./orders-loads-mcp-queries";
 import type { McpRepository } from "./turn-mcp-queries";
 
 export const mcpUser = (
-  flags: { admin?: boolean; enturn?: boolean; role?: McpUser["role"]; userId?: string; pettyCash?: boolean; dailyCash?: boolean; memberOf?: string } = {},
+  flags: { admin?: boolean; enturn?: boolean; role?: McpUser["role"]; userId?: string; pettyCash?: boolean; dailyCash?: boolean; memberOf?: string; humanResources?: boolean } = {},
 ): McpUser => ({
   role: flags.role ?? "staff",
   actor: { userId: flags.userId ?? "u1", canAdmin: flags.admin ?? false, canEnturn: flags.enturn ?? false, requiresClientLocation: false, requiresCompanyPoint: false },
   hasPettyCash: flags.pettyCash ?? false,
   hasDailyCash: flags.dailyCash ?? false,
   dailyCashMemberOf: flags.memberOf ?? null,
+  hasHumanResources: flags.humanResources ?? false,
 });
 
 export const expenseRow = (id: number, over: Partial<ExpenseRow> = {}): ExpenseRow => ({
@@ -241,7 +244,15 @@ export function fakeRepository(data: {
   plates?: string[];
   /** Services by vehicle id: the position of the plate in `plates`, from 1. */
   services?: Record<number, ServiceRow[]>;
-} = {}): McpRepository & CashMcpRepository & LogbookMcpRepository & OrdersLoadsMcpRepository {
+  hr?: {
+    companies?: Array<{ id: string; name: string }>;
+    employees?: HrEmployeeRow[];
+    absences?: HrAbsenceRow[];
+    entitlements?: EntitlementRecord[];
+    terminations?: HrTerminationRow[];
+    documents?: HrDocumentRow[];
+  };
+} = {}): McpRepository & CashMcpRepository & LogbookMcpRepository & OrdersLoadsMcpRepository & HrMcpRepository {
   const days = data.days ?? [];
   const turns = data.turns ?? {};
   const plates = data.plates ?? [];
@@ -255,6 +266,29 @@ export function fakeRepository(data: {
       .filter((s) => !scope.search || s.description.toLowerCase().includes(scope.search.toLowerCase()))
       .sort((a, b) => b.date.localeCompare(a.date));
   return {
+    async loadHrCompanies() {
+      return data.hr?.companies ?? [];
+    },
+    async loadHrEmployees(id) {
+      return (data.hr?.employees ?? []).filter((e) => id === undefined || e.id === id);
+    },
+    async loadHrAbsences({ employeeId, overlapping }) {
+      return (data.hr?.absences ?? [])
+        .filter((a) => !employeeId || a.employeeId === employeeId)
+        .filter((a) => !overlapping || (a.startDate <= overlapping.to && a.endDate >= overlapping.from));
+    },
+    async loadHrHolidays() {
+      return [];
+    },
+    async loadHrEntitlements(employeeId) {
+      return (data.hr?.entitlements ?? []).filter((e) => e.employeeId === employeeId);
+    },
+    async loadHrTerminations({ from, to }) {
+      return (data.hr?.terminations ?? []).filter((t) => (!from || t.exitDate >= from) && (!to || t.exitDate <= to));
+    },
+    async loadHrDocuments() {
+      return data.hr?.documents ?? [];
+    },
     async loadOrderRows(ids) {
       return (data.orders ?? []).filter((o) => ids === undefined || ids.includes(o.id));
     },
