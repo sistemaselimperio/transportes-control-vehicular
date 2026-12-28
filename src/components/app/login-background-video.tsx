@@ -2,7 +2,8 @@
 
 import { Pause, Play } from "lucide-react";
 import Image from "next/image";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { shouldSaveBandwidth, type ConnectionInfo } from "@/lib/connection";
 import pastureStill from "../../../public/login/pasture-poster.webp";
 
 /** Three 18-second loops, about a minute, before the background rests. */
@@ -12,6 +13,8 @@ const MAX_PLAYS = 3;
  * The login's moving background: Holstein cattle on pasture under a wash of the brand blue, stronger on the side
  * where the text sits. It loops muted a few times then rests on its last frame, can be paused (anything that moves on its own for more than five seconds must
  * be), stops while the tab is hidden, and shows only its still frame when the system asks for reduced motion.
+ * The still frame comes first: the footage downloads once the page has loaded, and with data saver or 2G only when the
+ * visitor presses play. `children` holds other decoration (the snow), which rests together with the video.
  */
 /**
  * `controlClassName` places the pause button, which sits on whatever positioned box holds the video; `mediaClassName`
@@ -21,14 +24,36 @@ export function LoginBackgroundVideo({
   controlClassName = "top-6 right-5 sm:right-10 lg:top-10 lg:right-14",
   mediaClassName = "",
   tintClassName = "bg-[linear-gradient(100deg,#0d3166_0%,rgb(13_49_102/0.9)_45%,rgb(17_61_124/0.62)_100%)]",
+  children,
 }: {
   controlClassName?: string;
   mediaClassName?: string;
   tintClassName?: string;
+  children?: ReactNode;
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const plays = useRef(0);
   const [paused, setPaused] = useState(false);
+  const [mounted, setMounted] = useState(false);
+
+  // The footage waits for the page's own load so it never competes with the scripts the sign-in form needs.
+  useEffect(() => {
+    if (mounted || paused || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const start = () => {
+      timer = setTimeout(() => {
+        const { connection } = navigator as Navigator & { connection?: ConnectionInfo };
+        if (shouldSaveBandwidth(connection)) setPaused(true);
+        else setMounted(true);
+      }, 300);
+    };
+    if (document.readyState === "complete") start();
+    else window.addEventListener("load", start, { once: true });
+    return () => {
+      window.removeEventListener("load", start);
+      clearTimeout(timer);
+    };
+  }, [mounted, paused]);
 
   useEffect(() => {
     const onVisibility = () => {
@@ -52,7 +77,12 @@ export function LoginBackgroundVideo({
 
   function toggle() {
     const el = video.current;
-    if (!el) return;
+    if (!el) {
+      // Not downloaded yet: play brings it in (it autoplays), pause keeps it from coming.
+      if (paused) setMounted(true);
+      setPaused(!paused);
+      return;
+    }
     if (el.paused) {
       if (el.ended) plays.current = 0;
       void el.play().catch(() => undefined);
@@ -67,21 +97,25 @@ export function LoginBackgroundVideo({
     <>
       <div aria-hidden className={`pointer-events-none absolute inset-0 ${mediaClassName}`}>
         <Image src={pastureStill} alt="" fill priority sizes="100vw" className="object-cover" />
-        <video
-          ref={video}
-          autoPlay
-          muted
-          playsInline
-          preload="auto"
-          poster="/login/pasture-poster.webp"
-          onEnded={onEnded}
-          className="absolute inset-0 size-full object-cover motion-reduce:hidden"
-        >
-          {/* H.264 first: nearly every GPU decodes it in hardware, while VP9 often falls back to the CPU. */}
-          <source src="/login/pasture.mp4" type="video/mp4" />
-          <source src="/login/pasture.webm" type="video/webm" />
-        </video>
+        {mounted && (
+          <video
+            ref={video}
+            autoPlay
+            muted
+            playsInline
+            preload="auto"
+            onEnded={onEnded}
+            className="absolute inset-0 size-full object-cover motion-reduce:hidden"
+          >
+            {/* H.264 first: nearly every GPU decodes it in hardware, while VP9 often falls back to the CPU. */}
+            <source src="/login/pasture.mp4" type="video/mp4" />
+            <source src="/login/pasture.webm" type="video/webm" />
+          </video>
+        )}
         <div className={`absolute inset-0 ${tintClassName}`} />
+      </div>
+      <div className="contents" data-resting={paused}>
+        {children}
       </div>
       <button
         type="button"

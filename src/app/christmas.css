@@ -301,6 +301,10 @@ html[data-season="christmas"] ::-webkit-scrollbar-thumb {
   opacity: 0.8;
   animation: xmas-fall linear infinite;
 }
+/* The flakes stop where they are while the login's background rests. */
+[data-resting="true"] .xmas-flake {
+  animation-play-state: paused;
+}
 @keyframes xmas-fall {
   from {
     transform: translate3d(0, 0, 0);

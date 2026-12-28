@@ -28,6 +28,11 @@ const nextConfig: NextConfig = {
           { key: "Permissions-Policy", value: "microphone=(), geolocation=(), payment=()" },
         ],
       },
+      {
+        // The login's footage never changes in place: replace it under a new file name.
+        source: "/login/:file(pasture.*)",
+        headers: [{ key: "Cache-Control", value: "public, max-age=2592000" }],
+      },
     ];
   },
   async redirects() {

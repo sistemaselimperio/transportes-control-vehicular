@@ -45,8 +45,9 @@ export default function LoginPage() {
       <LoginBackgroundVideo
         tintClassName="bg-[linear-gradient(90deg,rgb(8_31_66/0.85)_0%,rgb(8_31_66/0.55)_50%,rgb(8_31_66/0.35)_100%)]"
         controlClassName="top-6 left-1/2 -translate-x-1/2 max-lg:left-auto max-lg:right-5 max-lg:translate-x-0"
-      />
-      <Snowfall />
+      >
+        <Snowfall />
+      </LoginBackgroundVideo>
 
       <header className="relative z-10 flex items-center justify-between gap-4 px-6 pt-6 sm:px-10 lg:px-14 lg:pt-8">
         <div className="relative flex items-center gap-3">
