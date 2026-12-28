@@ -118,7 +118,7 @@ const SECTIONS: ReadonlyArray<NavGroup> = [
 ];
 
 /** Roles whose locked entries are hidden instead of shown disabled with a lock. */
-const HIDES_LOCKED_ENTRIES: ReadonlySet<Role> = new Set<Role>(["staff", "assistant", "hr"]);
+const HIDES_LOCKED_ENTRIES: ReadonlySet<Role> = new Set<Role>(["staff", "assistant", "hr", "enturner"]);
 
 /**
  * Whether the user can open at least one entry of the group. A group with no open entry is hidden

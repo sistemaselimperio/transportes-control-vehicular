@@ -31,9 +31,12 @@
  * The hr role (Yolima) has no transport section at all: she works only in human resources, which
  * is a flag (`hasHumanResources`), not a section. Her home is the HR dashboard (see `homePath`).
  *
+ * The enturner role (Yohana) has no section either: she only works in the enturnamientos, which are
+ * flags too (`canEnturn`, `canAdminTurns`). Her home is the enturnamientos page.
+ *
  * The public pre-operational form (/preoperacional) is outside every section.
  */
-export type Role = "admin" | "staff" | "assistant" | "superadmin" | "dispatcher" | "loader" | "hr";
+export type Role = "admin" | "staff" | "assistant" | "superadmin" | "dispatcher" | "loader" | "hr" | "enturner";
 
 export type Section =
   | "today"
@@ -94,6 +97,7 @@ const ACCESS: Readonly<Record<Role, Readonly<Partial<Record<Section, Access>>>>>
     orders: "read",
   },
   hr: {},
+  enturner: {},
 };
 
 const SECTION_PATHS: ReadonlyArray<readonly [Section, string]> = [
@@ -116,7 +120,8 @@ export function parseRole(value: unknown): Role {
     value === "superadmin" ||
     value === "dispatcher" ||
     value === "loader" ||
-    value === "hr"
+    value === "hr" ||
+    value === "enturner"
     ? value
     : "staff";
 }
@@ -299,7 +304,7 @@ export function canSeeClientAlerts(role: Role): boolean {
   return role === "dispatcher";
 }
 
-/** Where the dispatcher lands when she may use the enturnamientos. */
+/** Where the dispatcher and the enturner land when they may use the enturnamientos. */
 export const TURNS_HOME = "/enturnamientos";
 
 /** Where a user flagged for human resources lands when no transport section is open to the role. */
@@ -308,13 +313,13 @@ export const HUMAN_RESOURCES_HOME = "/recursos-humanos";
 /**
  * The first section the user can see: where a redirect from a forbidden page lands. `hasHumanResources`
  * is the raw flag of the session user; it only matters for a role with no transport section (hr).
- * `hasTurns` says the user may open the enturnamientos (see `canUseTurns`); it only moves the dispatcher,
- * whose home they are.
+ * `hasTurns` says the user may open the enturnamientos (see `canUseTurns`); it only moves the
+ * dispatcher and the enturner, whose home they are.
  */
 export function homePath(role: Role, hasHumanResources?: unknown, hasTurns?: boolean): string {
   if (canViewSection(role, "today")) return "/";
   if (canViewSection(role, "fleet")) return "/flota";
-  if (role === "dispatcher" && hasTurns === true) return TURNS_HOME;
+  if ((role === "dispatcher" || role === "enturner") && hasTurns === true) return TURNS_HOME;
   // A commercial role lands on the section it works in, even when it can also read the other one.
   if (canManageSection(role, "loads")) return "/cargues";
   if (canViewSection(role, "loads")) return "/cargues";

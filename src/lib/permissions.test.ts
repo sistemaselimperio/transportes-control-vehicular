@@ -44,6 +44,7 @@ describe("parseRole", () => {
     expect(parseRole("dispatcher")).toBe("dispatcher");
     expect(parseRole("loader")).toBe("loader");
     expect(parseRole("hr")).toBe("hr");
+    expect(parseRole("enturner")).toBe("enturner");
   });
 
   it("falls back to the least privileged role", () => {
@@ -156,6 +157,18 @@ const MATRIX: Record<Role, Record<Section, "manage" | "read" | "locked">> = {
     loads: "locked",
     orders: "locked",
   },
+  enturner: {
+    today: "locked",
+    fleet: "locked",
+    drivers: "locked",
+    inspections: "locked",
+    logbook: "locked",
+    owners: "locked",
+    sales: "locked",
+    clients: "locked",
+    loads: "locked",
+    orders: "locked",
+  },
 };
 
 const ROLES = ["admin", "staff", "assistant", "superadmin", "dispatcher", "loader"] as const;
@@ -224,7 +237,7 @@ describe("canRenewVehicleDocuments", () => {
     }
   });
 
-  it.each<Role>(["dispatcher", "loader", "hr"])("denies %s", (role) => {
+  it.each<Role>(["dispatcher", "loader", "hr", "enturner"])("denies %s", (role) => {
     expect(canRenewVehicleDocuments(role)).toBe(false);
   });
 });
@@ -400,6 +413,25 @@ describe("canUseDailyCash", () => {
   });
 });
 
+describe("enturner role", () => {
+  it("has no access to any role section", () => {
+    for (const section of SECTIONS) {
+      expect(canViewSection("enturner", section)).toBe(false);
+      expect(canManageSection("enturner", section)).toBe(false);
+    }
+  });
+
+  it("lands on the enturnamientos, and on the no-access page without the turns flag", () => {
+    expect(homePath("enturner", undefined, true)).toBe("/enturnamientos");
+    expect(homePath("enturner", undefined, false)).toBe("/sin-acceso");
+    expect(homePath("enturner")).toBe("/sin-acceso");
+  });
+
+  it("is not a commercial role", () => {
+    expect(isCommercialRole("enturner")).toBe(false);
+  });
+});
+
 describe("hr role", () => {
   it("has no access to any transport section", () => {
     for (const section of SECTIONS) {
@@ -527,7 +559,7 @@ describe("enturnamientos flags", () => {
 describe("canSeeClientAlerts", () => {
   it("is the dispatcher's alone", () => {
     expect(canSeeClientAlerts("dispatcher")).toBe(true);
-    for (const role of ["admin", "staff", "assistant", "superadmin", "loader", "hr"] as const) {
+    for (const role of ["admin", "staff", "assistant", "superadmin", "loader", "hr", "enturner"] as const) {
       expect(canSeeClientAlerts(role)).toBe(false);
     }
   });
