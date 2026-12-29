@@ -3,20 +3,21 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { authClient } from "@/lib/auth-client";
+import { consentErrorMessage } from "@/lib/consent-error";
 
 export function ConsentForm() {
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   async function answer(accept: boolean) {
     setPending(true);
-    setError(false);
+    setError(null);
     // The signed query of this page travels with the request (oauthProviderClient); on success the
     // client follows the returned redirect back to the app.
     const { error } = await authClient.oauth2.consent({ accept });
     if (error) {
       setPending(false);
-      setError(true);
+      setError(consentErrorMessage(error));
     }
   }
 
@@ -32,7 +33,7 @@ export function ConsentForm() {
       </div>
       {error ? (
         <p role="alert" className="text-sm font-medium text-danger">
-          No se pudo completar la autorización. Vuelve a conectar la aplicación.
+          {error}
         </p>
       ) : null}
     </div>

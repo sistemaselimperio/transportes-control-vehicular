@@ -428,7 +428,7 @@ export function createMcpServer(user: McpUser, { turns, turnWrites, cash, logboo
       "mantenimiento_vehiculo",
       {
         description:
-          "Mantenimiento de un vehículo: próximo cambio de aceite (por km o fecha), cambios de aceite, cambios de llantas, tanqueos y, en remolques, las novedades de cada posición de llanta. Los servicios de taller están en bitacora_vehiculo.",
+          "Mantenimiento de un vehículo: próximo cambio de aceite (por km o fecha), cambios de aceite, cambios de llantas, tanqueos y, en remolques, las novedades de cada posición de llanta. No incluye los servicios de taller (bitácora).",
         inputSchema: z.object({
           placa: plate,
           limite: z.number().int().min(1).max(MAX_LIMIT).optional().describe(`Máximo de registros por historial (por defecto ${DEFAULT_HISTORY})`),
