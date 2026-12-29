@@ -19,7 +19,15 @@ describe("brandFor", () => {
     });
   });
 
-  it.each<Role>(["admin", "staff", "assistant", "superadmin", "enturner"])("gives %s the group name with the fleet area and logo", (role) => {
+  it("gives the enturner the group brand for transfers", () => {
+    expect(brandFor("enturner")).toEqual({
+      variant: "transfers",
+      name: "Grupo Imperio",
+      slogan: "Traslados",
+    });
+  });
+
+  it.each<Role>(["admin", "staff", "assistant", "superadmin"])("gives %s the group name with the fleet area and logo", (role) => {
     expect(brandFor(role)).toEqual({
       variant: "imperio",
       name: "Grupo Imperio",
