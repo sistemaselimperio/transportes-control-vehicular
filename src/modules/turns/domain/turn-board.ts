@@ -133,7 +133,8 @@ export function buildTurnBoard(input: {
       canEdit: day !== null && canEditTurn(actor, turn, day, now),
       canChangeDate: day !== null && canManage && canEditTurn(actor, turn, day, now),
       canCancel: day !== null && canCancelTurn(actor, turn, day, now),
-      canDelete: canDeleteTurn(actor),
+      // Only the search lists cancelled requests, and the commands do not find them.
+      canDelete: canDeleteTurn(actor) && turn.status !== "cancelado",
       canAssign: canManage && (turn.status === "pendiente" || turn.status === "asignado"),
       canDepart: canManage && turn.status === "asignado",
       canArrive: canManage && isBusyStatus(turn.status),

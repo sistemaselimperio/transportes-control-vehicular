@@ -66,6 +66,10 @@ describe("buildTurnBoard", () => {
     expect(b.turns[0].canEdit).toBe(false);
   });
 
+  it("offers no delete on a cancelled request (the search shows them; the commands do not find them)", () => {
+    expect(board(admin, [turn(1, "e1", { status: "cancelado" })]).turns[0]).toMatchObject({ canDelete: false, canEdit: false, canAssign: false });
+  });
+
   it("lets an enturner edit and cancel only her own pending requests while open", () => {
     const b = board(enturner, [turn(1, "e1"), turn(2, "e2"), assigned(3, "e1")]);
     expect(b.status).toBe("open");

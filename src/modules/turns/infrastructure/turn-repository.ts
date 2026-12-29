@@ -1,7 +1,8 @@
-import { and, asc, between, desc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
+import { and, asc, between, desc, eq, inArray, isNotNull, ne, or, sql, type SQLWrapper } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { isInternalClass } from "@/modules/vehicles/domain/internal-classes";
 import type { IsoDate } from "@/modules/shared/domain/dates";
+import type { TurnSearchPorts } from "../application/turn-search";
 import type { CapacityGuard, StopWrite, TurnPatch, TurnPorts, TurnRecord, TurnStopRecord } from "../application/turn-commands";
 import { assessVehicle, blockMessage, type LoadTurn } from "../domain/assignment-suggestions";
 import type { TripRecord } from "../domain/duration-estimate";
@@ -9,6 +10,7 @@ import { pointLabel } from "../domain/company-point";
 import { distinctAddresses } from "../domain/remission";
 import type { TurnDayRow, TurnRow } from "../domain/turn-board";
 import { TurnError } from "../domain/turn-error";
+import { FOLD_FROM, FOLD_TO, REMISSION_SEPARATORS, searchPatterns, type TurnSearch } from "../domain/turn-search";
 import type { WindowOrigin } from "../domain/turn-rules";
 import type { TurnStatus } from "../domain/turn-status";
 import { summarizeStops, type StopRow, type StopStatus } from "../domain/turn-stops";
@@ -514,10 +516,10 @@ export async function loadDaysBetween(from: IsoDate, to: IsoDate): Promise<TurnD
 }
 
 /**
- * The requests of several jornadas that were not cancelled, with the plate (when assigned) and who made
- * them, by needed hour, grouped by jornada id.
+ * The requests of several jornadas that were not cancelled (all of them with `includeCancelled`, for the
+ * search), with the plate (when assigned) and who made them, by needed hour, grouped by jornada id.
  */
-export async function loadTurnRowsByDay(turnDayIds: readonly number[]): Promise<Map<number, TurnRow[]>> {
+export async function loadTurnRowsByDay(turnDayIds: readonly number[], options: { includeCancelled?: boolean } = {}): Promise<Map<number, TurnRow[]>> {
   const byDay = new Map<number, TurnRow[]>();
   if (turnDayIds.length === 0) return byDay;
   const rows = await db
@@ -529,7 +531,7 @@ export async function loadTurnRowsByDay(turnDayIds: readonly number[]): Promise<
     .from(turns)
     .leftJoin(vehicles, eq(vehicles.id, turns.vehicleId))
     .leftJoin(user, eq(user.id, turns.createdBy))
-    .where(and(inArray(turns.turnDayId, [...turnDayIds]), activeTurn))
+    .where(and(inArray(turns.turnDayId, [...turnDayIds]), options.includeCancelled ? undefined : activeTurn))
     .orderBy(asc(turns.neededAt), asc(turns.createdAt), asc(turns.id));
   const stopsByTurn = await loadStops(rows.map((r) => r.id));
   for (const row of rows) {
@@ -610,3 +612,62 @@ export async function countAnticipadas(turnDayId: number): Promise<number> {
     .where(and(eq(turns.turnDayId, turnDayId), eq(turns.origin, "anticipada"), activeTurn));
   return row?.count ?? 0;
 }
+
+/** A column as the search compares it: the SQL twin of `foldSearchText`. */
+const folded = (value: SQLWrapper) => sql`lower(regexp_replace(translate(${value}, ${FOLD_FROM}, ${FOLD_TO}), ${"\\s+"}, ' ', 'g'))`;
+
+/**
+ * The requests with a stop (cancelled ones too) whose remission, client, finca, company point or typed address
+ * holds the term, or whose legacy columns do when they have no stops. Every date and status; newest first.
+ */
+export async function searchTurnIds({ term, plate }: TurnSearch, limit: number): Promise<Array<{ id: number; turnDayId: number }>> {
+  const patterns = searchPatterns(term);
+  const text = (value: SQLWrapper) => sql`${folded(value)} like ${patterns.text}`;
+  const remission = (value: SQLWrapper) =>
+    patterns.number === null ? text(value) : sql`(${text(value)} or regexp_replace(${folded(value)}, ${REMISSION_SEPARATORS}, '', 'g') like ${patterns.number})`;
+  // The same label as `pointLabel`: the other app names its puntos (read only), own points are "CODE — name".
+  const pointName = sql`coalesce(punto.nombre, concat_ws(' — ', ${companyPoints.code}, ${companyPoints.name}))`;
+
+  const inStops = sql`exists (
+    select 1 from ${turnStops}
+    left join ${clientLocations} on ${clientLocations.id} = ${turnStops.clientLocationId}
+    left join ${clients} on ${clients.id} = ${clientLocations.clientId}
+    left join ${companyPoints} on ${companyPoints.id} = ${turnStops.companyPointId}
+    left join public.puntos as punto on punto.id = ${companyPoints.puntoId}
+    where ${turnStops.turnId} = ${turns.id} and ${or(
+      remission(turnStops.remissionNumber),
+      text(turnStops.destination),
+      text(clients.name),
+      text(clientLocations.name),
+      sql`(${turnStops.companyPointId} is not null and ${text(pointName)})`,
+    )}
+  )`;
+  const inLegacy = and(
+    sql`not exists (select 1 from ${turnStops} where ${turnStops.turnId} = ${turns.id})`,
+    or(remission(turns.remissionNumber), text(turns.destination)),
+  );
+
+  return db
+    .select({ id: turns.id, turnDayId: turns.turnDayId })
+    .from(turns)
+    .innerJoin(turnDays, eq(turnDays.id, turns.turnDayId))
+    .leftJoin(vehicles, eq(vehicles.id, turns.vehicleId))
+    .where(and(or(inStops, inLegacy), plate ? eq(vehicles.plate, plate) : undefined))
+    .orderBy(desc(turnDays.date), desc(turns.createdAt), desc(turns.id))
+    .limit(limit);
+}
+
+/** The jornadas of these ids. */
+export async function loadDaysByIds(ids: readonly number[]): Promise<TurnDayRow[]> {
+  if (ids.length === 0) return [];
+  return db.select(dayColumns).from(turnDays).where(inArray(turnDays.id, [...ids]));
+}
+
+/** Every plate that some request has: the options of the plate filter while searching. */
+export async function listPlatesWithTurns(): Promise<string[]> {
+  const rows = await db.selectDistinct({ plate: vehicles.plate }).from(turns).innerJoin(vehicles, eq(vehicles.id, turns.vehicleId)).orderBy(asc(vehicles.plate));
+  return rows.map((r) => r.plate);
+}
+
+/** The search's port, backed by the database. */
+export const turnSearchRepository: TurnSearchPorts = { searchTurnIds, loadDaysByIds, loadTurnRowsByDay, listPlatesWithTurns };

@@ -17,6 +17,7 @@ import { loadClientsLastArrival } from "../infrastructure/client-arrival-reposit
 import { loadCompanyPointRows } from "../infrastructure/company-point-repository";
 import { turnActorOf } from "./turn-actor";
 import { createTurnCommands } from "./turn-commands";
+import { searchTurnBoard, type TurnSearchData } from "./turn-search";
 import {
   countAnticipadas,
   loadAssignableVehicles,
@@ -26,6 +27,7 @@ import {
   loadLatestDay,
   loadTurnRowsByDay,
   turnRepository,
+  turnSearchRepository,
   type AssignableVehicle,
 } from "../infrastructure/turn-repository";
 
@@ -63,6 +65,8 @@ export interface TurnPageData {
    * else this is `null` and the data is never read.
    */
   alerts: ClientAlert[] | null;
+  /** The results of the remission search over every date; `null` without one, and always for non-admins. */
+  search: TurnSearchData | null;
 }
 
 /** The points are optional for most of the page: if the other app's table cannot be read, the rest of the page still loads. */
@@ -89,8 +93,8 @@ export function controlDate(range: TurnRange, today: IsoDate): IsoDate {
   return isMultiDay(range) ? today : range.from;
 }
 
-/** The requests of a date range as the session user may see and use them. */
-export async function getTurnPage(range: TurnRange, today: IsoDate, now: Date): Promise<TurnPageData> {
+/** The requests of a date range as the session user may see and use them, plus the search the URL asks for. */
+export async function getTurnPage(range: TurnRange, today: IsoDate, now: Date, searchParams: { buscar?: unknown; placa?: unknown } = {}): Promise<TurnPageData> {
   const session = await requireTurns();
   const actor = turnActorOf(session);
   // Tomorrow's jornada is created the first time anybody opens the page that day (idempotent, no cron).
@@ -120,7 +124,9 @@ export async function getTurnPage(range: TurnRange, today: IsoDate, now: Date): 
   const controlTurns = controlDay ? (rowsByDay.get(controlDay.id) ?? []) : [];
   const candidates = [todayDay, nextDay].filter((d): d is TurnDayRow => d !== null);
   const { options, defaultDate } = enturnOptions({ actor, days: candidates, today, now, controlDate: controlDateValue });
+  const search = await searchTurnBoard(turnSearchRepository, { actor, params: searchParams, now, history });
   return {
+    search,
     board: buildTurnBoard({ actor, day: controlDay, turns: controlTurns, now, history }),
     turns,
     vehicles,

@@ -21,6 +21,7 @@ export function TurnTable({
   onOpen,
   action,
   showDate = false,
+  note,
 }: {
   turns: readonly TurnView[];
   variant: "admin" | "enturner";
@@ -28,6 +29,8 @@ export function TurnTable({
   onOpen?: (turn: TurnView) => void;
   action?: (turn: TurnView) => ReactNode;
   showDate?: boolean;
+  /** An extra line under the place of a row (what a search matched). */
+  note?: (turn: TurnView) => ReactNode;
 }) {
   const admin = variant === "admin";
   const own = (turn: TurnView) => !admin && turn.isOwn;
@@ -43,11 +46,11 @@ export function TurnTable({
               {/* The text area is the control that opens the panel; without one the row is plain text. */}
               {onOpen ? (
                 <button type="button" onClick={() => open(turn)} aria-label={`Abrir ${rowLabel(turn)}`} className="block min-h-14 w-full space-y-1 px-3 py-2.5 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset">
-                  <MobileLines turn={turn} marker={!admin} showDate={showDate} />
+                  <MobileLines turn={turn} marker={!admin} showDate={showDate} note={note?.(turn)} />
                 </button>
               ) : (
                 <div className="min-h-14 space-y-1 px-3 py-2.5">
-                  <MobileLines turn={turn} marker={!admin} showDate={showDate} />
+                  <MobileLines turn={turn} marker={!admin} showDate={showDate} note={note?.(turn)} />
                 </div>
               )}
             </div>
@@ -88,6 +91,7 @@ export function TurnTable({
                 </td>
                 <td className={cn(TD, "max-w-64 min-w-40 whitespace-pre-line break-words")}>
                   <LugarText turn={turn} withAddress />
+                  {note?.(turn)}
                   {turn.notes && <span className="mt-0.5 line-clamp-2 block text-xs text-muted-foreground">{turn.notes}</span>}
                 </td>
                 <td className={cn(TD, "whitespace-nowrap")}><WeightText turn={turn} /></td>
@@ -111,7 +115,7 @@ export function TurnTable({
   );
 }
 
-function MobileLines({ turn, marker, showDate }: { turn: TurnView; marker: boolean; showDate: boolean }) {
+function MobileLines({ turn, marker, showDate, note }: { turn: TurnView; marker: boolean; showDate: boolean; note?: ReactNode }) {
   return (
     <>
       <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
@@ -131,6 +135,7 @@ function MobileLines({ turn, marker, showDate }: { turn: TurnView; marker: boole
         <PlateOrDash turn={turn} />
       </span>
       {turn.notes && <span className="line-clamp-2 block text-xs break-words text-muted-foreground">{turn.notes}</span>}
+      {note}
     </>
   );
 }

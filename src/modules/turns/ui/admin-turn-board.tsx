@@ -14,6 +14,8 @@ import { TurnDetailPanel, type DetailPanel } from "./turn-detail-panel";
 import { TurnEmpty } from "./turn-empty";
 import { TurnSheet } from "./turn-sheet";
 import { TurnTable } from "./turn-table";
+import { SearchMatches } from "./search-matches";
+import { panelTurns } from "./turn-search-state";
 import { BTN } from "./turn-styles";
 import { DEFAULT_TURN_FILTER, filterTurns, nextAction, nextActionLabel, originCounts, originSummaryText, TURN_FILTERS, type NextAction, type TurnFilter } from "./turn-view-model";
 import { remissionText } from "./turn-cells";
@@ -23,7 +25,8 @@ const ICONS = { assign: Truck, depart: Route, arrive: Flag } as const;
 
 /**
  * The admin's requests: status counters as filters, the table, and the side panel of the open request.
- * `turns` are the ones shown (already filtered by place); `allTurns` every request of the range.
+ * `turns` are the ones shown (already filtered); `allTurns` every request of the range, or every match of a
+ * search. While searching `jornadaTurns` holds the complete jornadas of the matches, for the open request.
  */
 export function AdminTurnBoard({
   turns,
@@ -33,6 +36,9 @@ export function AdminTurnBoard({
   clients,
   points,
   showDate,
+  jornadaTurns = allTurns,
+  initialFilter = DEFAULT_TURN_FILTER,
+  searchTerm = "",
 }: {
   turns: readonly TurnView[];
   allTurns: readonly TurnView[];
@@ -41,14 +47,17 @@ export function AdminTurnBoard({
   clients: readonly CatalogClient[];
   points: readonly CompanyPointRow[];
   showDate: boolean;
+  jornadaTurns?: readonly TurnView[];
+  initialFilter?: TurnFilter;
+  /** The text being searched: each row then says which stop matched. */
+  searchTerm?: string;
 }) {
   const { run, pending } = useTurnAction();
-  const [filter, setFilter] = useState<TurnFilter>(DEFAULT_TURN_FILTER);
+  const [filter, setFilter] = useState<TurnFilter>(initialFilter);
   const [selected, setSelected] = useState<{ id: number; panel: DetailPanel } | null>(null);
   // The panel reads the live request, so what a server action changed shows at once; a deleted one closes it.
-  const current = selected ? allTurns.find((t) => t.id === selected.id) : undefined;
   // The assignment weighs the other requests of the same jornada only.
-  const sameDay = current ? allTurns.filter((t) => t.date === current.date) : [];
+  const { current, sameDay } = panelTurns(selected?.id ?? null, jornadaTurns);
   const visible = filterTurns(turns, filter);
   const filterLabel = TURN_FILTERS.find((f) => f.key === filter)?.label.toLowerCase() ?? "";
 
@@ -84,6 +93,7 @@ export function AdminTurnBoard({
           turns={visible}
           variant="admin"
           showDate={showDate}
+          note={searchTerm ? (turn) => <SearchMatches turn={turn} term={searchTerm} /> : undefined}
           onOpen={(turn) => setSelected({ id: turn.id, panel: null })}
           action={(turn) => {
             const action = nextAction(turn);

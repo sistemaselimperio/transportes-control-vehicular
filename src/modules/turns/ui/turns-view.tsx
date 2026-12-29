@@ -3,6 +3,7 @@
 import { CalendarX, MapPinned } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import type { TurnSearchData } from "../application/turn-search";
 import { PageHeader } from "@/components/app/page-header";
 import { TabBar } from "@/components/app/tab-bar";
 import type { ClientAlert } from "../domain/client-alerts";
@@ -12,6 +13,7 @@ import type { EnturnOption } from "../domain/enturn-options";
 import type { JornadaHours } from "../domain/jornada-hours";
 import type { TurnBoard, TurnDayRow, TurnView } from "../domain/turn-board";
 import { isMultiDay, rangeHref, type TurnRange } from "../domain/turn-range";
+import { TURN_SEARCH_LIMIT } from "../domain/turn-search";
 import { TURNS_VIEW_LABELS, TURNS_VIEW_PARAM, TURNS_VIEWS, type TurnsViewKey } from "../domain/turns-view";
 import { AdminTurnBoard } from "./admin-turn-board";
 import { ClientAlerts } from "./client-alerts";
@@ -19,11 +21,15 @@ import { EnturnDialog } from "./enturn-dialog";
 import { EnturnerTurnBoard } from "./enturner-board";
 import { JornadaBar } from "./jornada-bar";
 import { PlaceFilter } from "./place-filter";
+import { PlateFilter } from "./plate-filter";
 import { RangePicker } from "./range-picker";
 import type { CatalogClient } from "./stop-draft";
 import { TurnToaster } from "./turn-toaster";
 import { Button } from "@/components/ui/button";
 import { TurnEmpty } from "./turn-empty";
+import { TurnSearchBox } from "./turn-search-box";
+import { filterByPlate, plateOptions } from "./turn-search-state";
+import { useTurnSearch } from "./use-turn-search";
 import { BTN } from "./turn-styles";
 import { ALL_PLACES, filterByPlace, filterByWeight, parseTonsBound, placeGroups, tomorrowStripText } from "./turn-view-model";
 import { WeightFilter } from "./weight-filter";
@@ -54,6 +60,7 @@ export function TurnsView({
   now,
   alerts,
   initialView,
+  search,
 }: {
   range: TurnRange;
   today: string;
@@ -84,6 +91,8 @@ export function TurnsView({
   /** Clients without a recent arrival; `null` (no "Alertas" view at all) for everyone but the dispatcher. */
   alerts: readonly ClientAlert[] | null;
   initialView: TurnsViewKey;
+  /** The remission search the server ran (turns admin only); its results replace the rows of the range. */
+  search: TurnSearchData | null;
 }) {
   const { day, canManage } = board;
   const [view, setView] = useState<TurnsViewKey>(alerts ? initialView : "solicitudes");
@@ -97,21 +106,38 @@ export function TurnsView({
   }
   const multiDay = isMultiDay(range);
   const [place, setPlace] = useState(ALL_PLACES);
-  const groups = useMemo(() => placeGroups(turns), [turns]);
+  const { draft, plate, pending, type, clear, choosePlate } = useTurnSearch(search);
+  // What the table lists: the matches of the search, else the requests of the range.
+  const rows = search ? search.turns : turns;
+  const groups = useMemo(() => placeGroups(rows), [rows]);
   // A place that no longer has requests (another range, a deleted request) falls back to all of them.
-  const activePlace = place !== ALL_PLACES && filterByPlace(turns, place).length === 0 ? ALL_PLACES : place;
+  const activePlace = place !== ALL_PLACES && filterByPlace(rows, place).length === 0 ? ALL_PLACES : place;
   const [minWeight, setMinWeight] = useState("");
   const [maxWeight, setMaxWeight] = useState("");
+  // A new search (or leaving it) shows everything it found: the filters start over.
+  const searchTerm = search?.query ?? "";
+  const [filtersFor, setFiltersFor] = useState(searchTerm);
+  if (filtersFor !== searchTerm) {
+    setFiltersFor(searchTerm);
+    setPlace(ALL_PLACES);
+    setMinWeight("");
+    setMaxWeight("");
+  }
+  // While searching the server applies the plate (before its cut) and offers every plate with requests.
+  const plates = search ? plateOptions([...search.plates, plate || null]) : plateOptions(turns.map((t) => t.plate));
+  const activePlate = plates.includes(plate) ? plate : "";
   const min = parseTonsBound(minWeight);
   const max = parseTonsBound(maxWeight);
   // Bounds typed the wrong way round still mean the same range.
   const bounds = min !== null && max !== null && min > max ? { min: max, max: min } : { min, max };
-  const shown = filterByWeight(filterByPlace(turns, activePlace), bounds);
-  const filtering = activePlace !== ALL_PLACES || bounds.min !== null || bounds.max !== null;
+  const placed = filterByWeight(filterByPlace(rows, activePlace), bounds);
+  const shown = search ? placed : filterByPlate(placed, activePlate);
+  const filtering = activePlace !== ALL_PLACES || activePlate !== "" || bounds.min !== null || bounds.max !== null;
   function clearFilters() {
     setPlace(ALL_PLACES);
     setMinWeight("");
     setMaxWeight("");
+    choosePlate("");
   }
   const noJornada = !multiDay && !day;
   const enturn = { reception, now, today, options: enturnOptions, defaultDate: defaultEnturnDate, addresses, requireLocation: requiresClientLocation, requirePoint: requiresCompanyPoint, clients, points };
@@ -168,8 +194,11 @@ export function TurnsView({
           </div>
         )}
 
-        {!noJornada && turns.length > 0 && (
+        {canManage && <TurnSearchBox value={draft} pending={pending} onChange={type} onClear={clear} />}
+
+        {(search || (!noJornada && turns.length > 0)) && (
           <div className="flex flex-wrap items-end gap-3">
+            {canManage && <PlateFilter plates={plates} value={activePlate} onChange={choosePlate} />}
             <PlaceFilter groups={groups} value={activePlace} onChange={setPlace} />
             <WeightFilter min={minWeight} max={maxWeight} onMinChange={setMinWeight} onMaxChange={setMaxWeight} />
             {filtering && (
@@ -180,16 +209,35 @@ export function TurnsView({
           </div>
         )}
 
-        {noJornada ? (
+        {search?.hasMore && (
+          <p role="status" className="text-sm text-muted-foreground">
+            Se muestran las {TURN_SEARCH_LIMIT} más recientes. Precisa la búsqueda para ver otras.
+          </p>
+        )}
+
+        <div aria-busy={pending} className={pending ? "opacity-60 transition-opacity" : "transition-opacity"}>
+        {search && search.turns.length === 0 ? (
+          <TurnEmpty
+            title={`Ninguna solicitud coincide con «${search.query}»${activePlate ? ` y la placa ${activePlate}` : ""}`}
+            hint="Se buscó en todas las fechas. Prueba con otra remisión, cliente o lugar."
+            action={
+              activePlate ? (
+                <Button variant="outline" className={BTN} onClick={clearFilters}>
+                  Quitar filtros
+                </Button>
+              ) : undefined
+            }
+          />
+        ) : !search && noJornada ? (
           <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed p-8 text-center">
             <CalendarX className="size-6 text-muted-foreground" aria-hidden />
             <p className="font-medium">No hay horario de pedidos para esta fecha</p>
             <p className="text-sm text-muted-foreground">{canManage ? "Defina el horario para recibir solicitudes." : "Cuando se defina el horario podrás hacer solicitudes."}</p>
           </div>
-        ) : turns.length > 0 && shown.length === 0 ? (
+        ) : rows.length > 0 && shown.length === 0 ? (
           <TurnEmpty
             title="Ninguna solicitud con estos filtros"
-            hint="Cambia el lugar o el peso para ver más."
+            hint={canManage ? "Cambia la placa, el lugar o el peso para ver más." : "Cambia el lugar o el peso para ver más."}
             action={
               <Button variant="outline" className={BTN} onClick={clearFilters}>
                 Quitar filtros
@@ -197,10 +245,24 @@ export function TurnsView({
             }
           />
         ) : canManage ? (
-          <AdminTurnBoard turns={shown} allTurns={turns} vehicles={vehicles} addresses={addresses} clients={clients} points={points} showDate={multiDay} />
+          <AdminTurnBoard
+            // Each search starts showing every status; leaving it brings back the default.
+            key={searchTerm}
+            turns={shown}
+            allTurns={rows}
+            jornadaTurns={search?.jornadaTurns}
+            initialFilter={search ? "todas" : undefined}
+            searchTerm={searchTerm}
+            vehicles={vehicles}
+            addresses={addresses}
+            clients={clients}
+            points={points}
+            showDate={multiDay || search !== null}
+          />
         ) : (
           <EnturnerTurnBoard turns={shown} addresses={addresses} clients={clients} points={points} showDate={multiDay} />
         )}
+        </div>
 
         </div>
       )}
