@@ -7,12 +7,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { rangeHref, type TurnRange } from "../domain/turn-range";
+import type { TurnsViewKey } from "../domain/turns-view";
 import { TurnSheet } from "./turn-sheet";
 import { BTN, BTN_WIDE, FIELD } from "./turn-styles";
 import { rangeLabel } from "./turn-view-model";
 
 /** The from–to button of the screen: it shows the range and opens a dialog to change it. */
-export function RangePicker({ range, today }: { range: TurnRange; today: string }) {
+export function RangePicker({ range, today, view }: { range: TurnRange; today: string; view?: TurnsViewKey }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [navigating, startNavigation] = useTransition();
@@ -20,7 +21,7 @@ export function RangePicker({ range, today }: { range: TurnRange; today: string 
 
   function goTo(next: TurnRange) {
     setOpen(false);
-    startNavigation(() => router.push(rangeHref(next, today)));
+    startNavigation(() => router.push(rangeHref(next, today, view)));
   }
 
   return (

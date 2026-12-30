@@ -2,7 +2,7 @@
  * Reads of the enturnamientos. Not cached: several people enturn at once and each must see the others'
  * turns right away. The guard runs on every call.
  */
-import { canSeeClientAlerts, parseRole } from "@/lib/permissions";
+import { canSeeClientAlerts, loadScheduleAccess, parseRole } from "@/lib/permissions";
 import { requireTurns } from "@/lib/session";
 import { loadClientCatalog, type ClientCatalogEntry } from "@/modules/clients/infrastructure/client-repository";
 import type { IsoDate } from "@/modules/shared/domain/dates";
@@ -15,6 +15,7 @@ import { buildTurnBoard, type TurnBoard, type TurnDayRow, type TurnView } from "
 import { isMultiDay, type TurnRange } from "../domain/turn-range";
 import { loadClientsLastArrival } from "../infrastructure/client-arrival-repository";
 import { loadCompanyPointRows } from "../infrastructure/company-point-repository";
+import { loadScheduleData, loadScheduleWarnings, type LoadScheduleData } from "./load-schedule-queries";
 import { turnActorOf } from "./turn-actor";
 import { createTurnCommands } from "./turn-commands";
 import { searchTurnBoard, type TurnSearchData } from "./turn-search";
@@ -67,6 +68,10 @@ export interface TurnPageData {
   alerts: ClientAlert[] | null;
   /** The results of the remission search over every date; `null` without one, and always for non-admins. */
   search: TurnSearchData | null;
+  /** The loading schedule of the range; `null` (no "Programación" view) for whoever is neither admin nor loader. */
+  schedule: LoadScheduleData | null;
+  /** The assign panel's scheduled-load notices, by date and vehicle; empty for everyone but the admin. */
+  scheduleWarnings: Record<string, string>;
 }
 
 /** The points are optional for most of the page: if the other app's table cannot be read, the rest of the page still loads. */
@@ -125,7 +130,15 @@ export async function getTurnPage(range: TurnRange, today: IsoDate, now: Date, s
   const candidates = [todayDay, nextDay].filter((d): d is TurnDayRow => d !== null);
   const { options, defaultDate } = enturnOptions({ actor, days: candidates, today, now, controlDate: controlDateValue });
   const search = await searchTurnBoard(turnSearchRepository, { actor, params: searchParams, now, history });
+  const scheduleAccess = loadScheduleAccess(parseRole(session.user.role), session.user.canAdminTurns, session.user.canEnturn);
+  const [schedule, scheduleWarnings] = await Promise.all([
+    scheduleAccess ? loadScheduleData(scheduleAccess, range, today) : null,
+    // The dates of every request on screen, search matches included: only the admin assigns vehicles.
+    actor.canAdmin ? loadScheduleWarnings([...turns, ...(search?.turns ?? [])].map((t) => t.date)) : {},
+  ]);
   return {
+    schedule,
+    scheduleWarnings,
     search,
     board: buildTurnBoard({ actor, day: controlDay, turns: controlTurns, now, history }),
     turns,

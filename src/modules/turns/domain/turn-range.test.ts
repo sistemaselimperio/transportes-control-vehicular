@@ -54,3 +54,14 @@ describe("rangeHref", () => {
     expect(rangeHref({ from: "2026-12-01", to: "2026-12-03" }, TODAY)).toBe("/enturnamientos?desde=2026-12-01&hasta=2026-12-03");
   });
 });
+
+describe("rangeHref with a view", () => {
+  it("keeps the view while the range changes, today included", () => {
+    expect(rangeHref({ from: TODAY, to: TODAY }, TODAY, "programacion")).toBe("/enturnamientos?vista=programacion");
+    expect(rangeHref({ from: "2026-12-01", to: "2026-12-03" }, TODAY, "programacion")).toBe("/enturnamientos?desde=2026-12-01&hasta=2026-12-03&vista=programacion");
+  });
+
+  it("leaves the default view out", () => {
+    expect(rangeHref({ from: TODAY, to: TODAY }, TODAY, "solicitudes")).toBe("/enturnamientos");
+  });
+});

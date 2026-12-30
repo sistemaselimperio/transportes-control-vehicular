@@ -1,5 +1,6 @@
 /** The from–to days the enturnamientos table shows, read from the URL. */
 import { daysBetween, type IsoDate } from "@/modules/shared/domain/dates";
+import { TURNS_VIEW_PARAM, type TurnsViewKey } from "./turns-view";
 
 export interface TurnRange {
   from: IsoDate;
@@ -42,8 +43,14 @@ export function isMultiDay(range: TurnRange): boolean {
   return range.from !== range.to;
 }
 
-/** The page URL of a range: the bare page for today. */
-export function rangeHref(range: TurnRange, today: IsoDate): string {
-  if (range.from === today && range.to === today) return "/enturnamientos";
-  return `/enturnamientos?desde=${range.from}&hasta=${range.to}`;
+/** The page URL of a range: the bare page for today. `view` is kept in it unless it is the default one. */
+export function rangeHref(range: TurnRange, today: IsoDate, view: TurnsViewKey = "solicitudes"): string {
+  const params = new URLSearchParams();
+  if (range.from !== today || range.to !== today) {
+    params.set("desde", range.from);
+    params.set("hasta", range.to);
+  }
+  if (view !== "solicitudes") params.set(TURNS_VIEW_PARAM, view);
+  const query = params.toString();
+  return query === "" ? "/enturnamientos" : `/enturnamientos?${query}`;
 }

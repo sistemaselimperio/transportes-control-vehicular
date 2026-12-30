@@ -39,6 +39,7 @@ export function AdminTurnBoard({
   jornadaTurns = allTurns,
   initialFilter = DEFAULT_TURN_FILTER,
   searchTerm = "",
+  scheduleWarnings,
 }: {
   turns: readonly TurnView[];
   allTurns: readonly TurnView[];
@@ -51,6 +52,8 @@ export function AdminTurnBoard({
   initialFilter?: TurnFilter;
   /** The text being searched: each row then says which stop matched. */
   searchTerm?: string;
+  /** Scheduled loads by date and vehicle, for the assign panel. */
+  scheduleWarnings: Readonly<Record<string, string>>;
 }) {
   const { run, pending } = useTurnAction();
   const [filter, setFilter] = useState<TurnFilter>(initialFilter);
@@ -116,7 +119,7 @@ export function AdminTurnBoard({
       )}
 
       <TurnSheet open={current !== undefined} onOpenChange={(open) => !open && setSelected(null)} variant="drawer" title="Solicitud" description={current ? `${remissionText(current)} · ${current.destination}` : undefined}>
-        {current && selected && <TurnDetailPanel key={`${current.id}-${selected.panel}`} turn={current} turns={sameDay} vehicles={vehicles} addresses={addresses} clients={clients} points={points} initialPanel={selected.panel} onClose={() => setSelected(null)} />}
+        {current && selected && <TurnDetailPanel key={`${current.id}-${selected.panel}`} turn={current} turns={sameDay} vehicles={vehicles} scheduleWarnings={scheduleWarnings} addresses={addresses} clients={clients} points={points} initialPanel={selected.panel} onClose={() => setSelected(null)} />}
       </TurnSheet>
     </section>
   );

@@ -304,6 +304,18 @@ export function canSeeClientAlerts(role: Role): boolean {
   return role === "dispatcher";
 }
 
+/** What a user may do with the loading schedule ("Programación"): the admin confirms, the proposer proposes. */
+export type LoadScheduleAccess = "admin" | "proposer";
+
+/**
+ * The loading schedule of the enturnamientos: whoever administers the turns, or the loader who may enturn
+ * (role and flag both). Anyone else has no access (`null`).
+ */
+export function loadScheduleAccess(role: Role, adminFlag: unknown, enturnFlag: unknown): LoadScheduleAccess | null {
+  if (canAdminTurns(adminFlag)) return "admin";
+  return role === "loader" && canEnturn(enturnFlag) ? "proposer" : null;
+}
+
 /** Where the dispatcher and the enturner land when they may use the enturnamientos. */
 export const TURNS_HOME = "/enturnamientos";
 

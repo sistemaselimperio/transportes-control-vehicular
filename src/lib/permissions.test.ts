@@ -29,6 +29,7 @@ import {
   ForbiddenError,
   homePath,
   isCommercialRole,
+  loadScheduleAccess,
   parseRole,
   sectionOfPath,
   type Role,
@@ -562,6 +563,23 @@ describe("canSeeClientAlerts", () => {
     for (const role of ["admin", "staff", "assistant", "superadmin", "loader", "hr", "enturner"] as const) {
       expect(canSeeClientAlerts(role)).toBe(false);
     }
+  });
+});
+
+describe("loadScheduleAccess", () => {
+  const roles = ["admin", "staff", "assistant", "superadmin", "dispatcher", "loader", "hr", "enturner"] as const;
+
+  it("gives the admin access to whoever administers the turns, whatever the role", () => {
+    for (const role of roles) expect(loadScheduleAccess(role, true, false)).toBe("admin");
+  });
+
+  it("lets only the loader who may enturn propose", () => {
+    for (const role of roles) expect(loadScheduleAccess(role, false, true)).toBe(role === "loader" ? "proposer" : null);
+  });
+
+  it("is closed for anything but true flags", () => {
+    expect(loadScheduleAccess("loader", false, false)).toBeNull();
+    expect(loadScheduleAccess("loader", "true", 1)).toBeNull();
   });
 });
 

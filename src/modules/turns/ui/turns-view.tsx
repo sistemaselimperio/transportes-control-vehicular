@@ -3,6 +3,7 @@
 import { CalendarX, MapPinned } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import type { LoadScheduleData } from "../application/load-schedule-queries";
 import type { TurnSearchData } from "../application/turn-search";
 import { PageHeader } from "@/components/app/page-header";
 import { TabBar } from "@/components/app/tab-bar";
@@ -14,12 +15,14 @@ import type { JornadaHours } from "../domain/jornada-hours";
 import type { TurnBoard, TurnDayRow, TurnView } from "../domain/turn-board";
 import { isMultiDay, rangeHref, type TurnRange } from "../domain/turn-range";
 import { TURN_SEARCH_LIMIT } from "../domain/turn-search";
-import { TURNS_VIEW_LABELS, TURNS_VIEW_PARAM, TURNS_VIEWS, type TurnsViewKey } from "../domain/turns-view";
+import { TURNS_VIEW_LABELS, TURNS_VIEW_PARAM, turnsViews, type TurnsViewKey } from "../domain/turns-view";
 import { AdminTurnBoard } from "./admin-turn-board";
 import { ClientAlerts } from "./client-alerts";
 import { EnturnDialog } from "./enturn-dialog";
 import { EnturnerTurnBoard } from "./enturner-board";
 import { JornadaBar } from "./jornada-bar";
+import { LoadScheduleBoard } from "./load-schedule-board";
+import { pendingTotal } from "./load-schedule-view-model";
 import { PlaceFilter } from "./place-filter";
 import { PlateFilter } from "./plate-filter";
 import { RangePicker } from "./range-picker";
@@ -35,7 +38,7 @@ import { ALL_PLACES, filterByPlace, filterByWeight, parseTonsBound, placeGroups,
 import { WeightFilter } from "./weight-filter";
 
 /**
- * Enturnamientos page. Two views over the same URL, decided by the flags in the board: the admin
+ * Enturnamientos page. The tabs (requests, client alerts, loading schedule) share the URL. In the requests the admin
  * (coordinator) gets the jornada bar, status filters and the side panel; the enturner gets the Enturnar
  * dialog and the table with her own rows marked. Both show the requests of a from–to range, filterable by
  * place; the jornada controls act on the chosen day, or on today when the range spans several days.
@@ -61,6 +64,8 @@ export function TurnsView({
   alerts,
   initialView,
   search,
+  schedule,
+  scheduleWarnings,
 }: {
   range: TurnRange;
   today: string;
@@ -93,9 +98,16 @@ export function TurnsView({
   initialView: TurnsViewKey;
   /** The remission search the server ran (turns admin only); its results replace the rows of the range. */
   search: TurnSearchData | null;
+  /** The loading schedule; `null` (no "Programación" view) for whoever is neither the admin nor the loader. */
+  schedule: LoadScheduleData | null;
+  /** The scheduled-load notices of the assign panel, by date and vehicle. */
+  scheduleWarnings: Readonly<Record<string, string>>;
 }) {
   const { day, canManage } = board;
-  const [view, setView] = useState<TurnsViewKey>(alerts ? initialView : "solicitudes");
+  const views = turnsViews({ alerts: alerts !== null, schedule: schedule !== null });
+  const tabbed = views.length > 1;
+  const [view, setView] = useState<TurnsViewKey>(initialView);
+  const counts: Partial<Record<TurnsViewKey, number>> = { alertas: alerts?.length, programacion: schedule?.ok ? pendingTotal(schedule.pending) : undefined };
   function selectView(next: TurnsViewKey) {
     setView(next);
     // Keep the URL in step (range and all) without a server round trip: the data is already here.
@@ -159,10 +171,10 @@ export function TurnsView({
         }
       />
 
-      {alerts && (
+      {tabbed && (
         <TabBar
           label="Vistas de enturnamientos"
-          items={TURNS_VIEWS.map((key) => ({ key, label: TURNS_VIEW_LABELS[key], count: key === "alertas" ? alerts.length : undefined }))}
+          items={views.map((key) => ({ key, label: TURNS_VIEW_LABELS[key], count: counts[key] }))}
           active={view}
           onSelect={selectView}
           idPrefix="turns-view"
@@ -174,8 +186,12 @@ export function TurnsView({
         <div role="tabpanel" id="turns-view-panel" aria-labelledby="turns-view-alertas">
           <ClientAlerts alerts={alerts} />
         </div>
+      ) : schedule && view === "programacion" ? (
+        <div role="tabpanel" id="turns-view-panel" aria-labelledby="turns-view-programacion">
+          <LoadScheduleBoard data={schedule} range={range} today={today} />
+        </div>
       ) : (
-        <div role={alerts ? "tabpanel" : undefined} id={alerts ? "turns-view-panel" : undefined} aria-labelledby={alerts ? "turns-view-solicitudes" : undefined} className="space-y-5">
+        <div role={tabbed ? "tabpanel" : undefined} id={tabbed ? "turns-view-panel" : undefined} aria-labelledby={tabbed ? "turns-view-solicitudes" : undefined} className="space-y-5">
         {canManage ? (
           <JornadaBar range={range} today={today} now={now} todayDay={reception.todayDay} nextDay={reception.nextDay} defaultHours={defaultHours} action={<EnturnDialog {...enturn} />} />
         ) : (
@@ -254,6 +270,7 @@ export function TurnsView({
             initialFilter={search ? "todas" : undefined}
             searchTerm={searchTerm}
             vehicles={vehicles}
+            scheduleWarnings={scheduleWarnings}
             addresses={addresses}
             clients={clients}
             points={points}

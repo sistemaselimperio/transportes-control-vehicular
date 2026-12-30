@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 import type { TurnStatus } from "../domain/turn-status";
 import { statusMeta, type StatusIconKey, type StatusTone } from "./turn-view-model";
 
-const ICONS: Record<StatusIconKey, LucideIcon> = {
+export const STATUS_ICONS: Record<StatusIconKey, LucideIcon> = {
   clock: Clock,
   truck: Truck,
   route: Route,
@@ -13,7 +13,7 @@ const ICONS: Record<StatusIconKey, LucideIcon> = {
 };
 
 /** Soft pill per tone, from the app's semantic tokens. */
-const BADGE_TONE: Record<StatusTone, string> = {
+export const BADGE_TONE: Record<StatusTone, string> = {
   warning: "bg-warn text-warn-foreground ring-warn-foreground/25",
   info: "bg-card text-chart-2 ring-chart-2/40",
   progress: "bg-brand text-brand-foreground ring-brand",
@@ -33,7 +33,7 @@ export const ICON_TONE: Record<StatusTone, string> = {
 };
 
 export function StatusIcon({ status, className }: { status: TurnStatus; className?: string }) {
-  const Icon = ICONS[statusMeta(status).icon];
+  const Icon = STATUS_ICONS[statusMeta(status).icon];
   return <Icon aria-hidden className={cn("size-4 shrink-0", className)} />;
 }
 

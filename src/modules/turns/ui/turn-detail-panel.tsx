@@ -36,6 +36,7 @@ export function TurnDetailPanel({
   turn,
   turns,
   vehicles,
+  scheduleWarnings,
   addresses,
   clients,
   points,
@@ -45,6 +46,7 @@ export function TurnDetailPanel({
   turn: TurnView;
   turns: readonly TurnView[];
   vehicles: ReadonlyArray<SuggestionVehicle>;
+  scheduleWarnings: Readonly<Record<string, string>>;
   addresses: readonly string[];
   clients: readonly CatalogClient[];
   points: readonly CompanyPointRow[];
@@ -168,7 +170,7 @@ export function TurnDetailPanel({
         </div>
       </div>
 
-      {panel === "assign" && turn.canAssign && <AssignPanel turn={turn} turns={turns} vehicles={vehicles} onClose={closePanel} />}
+      {panel === "assign" && turn.canAssign && <AssignPanel turn={turn} turns={turns} vehicles={vehicles} scheduleWarnings={scheduleWarnings} onClose={closePanel} />}
       {panel === "edit" && turn.canEdit && <EditTurnForm turn={turn} addresses={addresses} clients={clients} points={points} onClose={closePanel} />}
       {panel === "notFulfilled" && turn.canMarkNotFulfilled && <NotFulfilledForm turn={turn} onClose={closePanel} />}
       {panel === "delete" && turn.canDelete && <DeleteConfirm label={label} pending={pending} onConfirm={() => run(() => deleteTurnAction(turn.id), onClose)} onCancel={closePanel} />}

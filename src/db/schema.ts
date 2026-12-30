@@ -1445,6 +1445,47 @@ export const turns = transportes.table(
 );
 
 /**
+ * A trip of the loading schedule ("Programación"): typed by hand by the loader and confirmed by the admin, with
+ * no link to orders. Several rows per vehicle and date are fine. `plate` is a fleet snapshot, like loads, so
+ * history survives a deleted vehicle. `proposedVehicleId` / `proposedPlate` keep what the loader asked for (null
+ * on rows the admin made). `version` grows on every change: writes are refused when it moved since it was read.
+ */
+export const loadSchedules = transportes.table(
+  "load_schedules",
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    /** The Bogotá day of the trip. */
+    date: date({ mode: "string" }).notNull(),
+    vehicleId: integer("vehicle_id").references(() => vehicles.id, { onDelete: "set null" }),
+    plate: text().notNull(),
+    proposedVehicleId: integer("proposed_vehicle_id").references(() => vehicles.id, { onDelete: "set null" }),
+    proposedPlate: text("proposed_plate"),
+    supplier: loadSupplierEnum().notNull(),
+    destinations: text().notNull(),
+    weightTons: numeric("weight_tons", { precision: 9, scale: 3, mode: "number" }).notNull(),
+    /** por_confirmar, confirmado, en_camino, cumplido or cancelado. */
+    status: text().notNull().default("por_confirmar"),
+    version: integer().notNull().default(1),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    confirmedBy: text("confirmed_by").references(() => user.id, { onDelete: "set null" }),
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+    departedAt: timestamp("departed_at", { withTimezone: true }),
+    arrivedAt: timestamp("arrived_at", { withTimezone: true }),
+    cancelledBy: text("cancelled_by").references(() => user.id, { onDelete: "set null" }),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("load_schedules_date_idx").on(t.date),
+    index("load_schedules_status_date_idx").on(t.status, t.date),
+    check("load_schedules_status_valid", sql`${t.status} in ('por_confirmar', 'confirmado', 'en_camino', 'cumplido', 'cancelado')`),
+    check("load_schedules_weight_positive", sql`${t.weightTons} > 0`),
+    check("load_schedules_destinations_length", sql`char_length(${t.destinations}) between 1 and 300`),
+  ],
+);
+
+/**
  * A company point (punto de la empresa): a destination of the transfers. The other app owns `public.puntos`
  * (never written, never in this schema); a row here adds the address and Maps data this app needs. `puntoId`
  * is a soft link to `public.puntos.id` (no foreign key: another schema's table); the row of a public punto is
