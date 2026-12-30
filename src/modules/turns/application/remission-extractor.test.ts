@@ -28,6 +28,15 @@ describe("EXTRACTION_PROMPT", () => {
     expect(EXTRACTION_PROMPT).toMatch(/Chiquinquirá - Boyacá/);
     expect(EXTRACTION_PROMPT).toMatch(/no uses las OBSERVACIONES/i);
   });
+  it("also reads the number of the transfers between warehouses", () => {
+    expect(EXTRACTION_PROMPT).toMatch(/ORDEN DE TRASLADO ENTRE BODEGAS No:/);
+    expect(EXTRACTION_PROMPT).toMatch(/TRASLADO BODEGA ESTACION \(SALIDAS\) No:/);
+    expect(EXTRACTION_PROMPT).toMatch(/TO1 - 1200/);
+    expect(EXTRACTION_PROMPT).toMatch(/no es una remisión ni un traslado/);
+  });
+  it("never takes the quantity total of a transfer as its weight", () => {
+    expect(EXTRACTION_PROMPT).toMatch(/CANT[\s\S]*bultos[\s\S]*nunca kilogramos/);
+  });
 });
 
 describe("client name in the same reading", () => {
