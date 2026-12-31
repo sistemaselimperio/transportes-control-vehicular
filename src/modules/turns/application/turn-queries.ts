@@ -16,6 +16,8 @@ import { isMultiDay, type TurnRange } from "../domain/turn-range";
 import { loadClientsLastArrival } from "../infrastructure/client-arrival-repository";
 import { loadCompanyPointRows } from "../infrastructure/company-point-repository";
 import { loadScheduleData, loadScheduleWarnings, type LoadScheduleData } from "./load-schedule-queries";
+import { loadMuleData, loadMuleGroups, type MuleData } from "./mule-allotment-queries";
+import { resolveWeek, type MuleGroup } from "../domain/mule-allotment";
 import { turnActorOf } from "./turn-actor";
 import { createTurnCommands } from "./turn-commands";
 import { searchTurnBoard, type TurnSearchData } from "./turn-search";
@@ -72,6 +74,10 @@ export interface TurnPageData {
   schedule: LoadScheduleData | null;
   /** The assign panel's scheduled-load notices, by date and vehicle; empty for everyone but the admin. */
   scheduleWarnings: Record<string, string>;
+  /** The week of mulas of `?semana=`, for everyone. */
+  mules: MuleData;
+  /** The group of each mula on the dates of the requests (admin) and of the schedule rows, by `muleKey`. */
+  muleGroups: Record<string, MuleGroup>;
 }
 
 /** The points are optional for most of the page: if the other app's table cannot be read, the rest of the page still loads. */
@@ -99,7 +105,7 @@ export function controlDate(range: TurnRange, today: IsoDate): IsoDate {
 }
 
 /** The requests of a date range as the session user may see and use them, plus the search the URL asks for. */
-export async function getTurnPage(range: TurnRange, today: IsoDate, now: Date, searchParams: { buscar?: unknown; placa?: unknown } = {}): Promise<TurnPageData> {
+export async function getTurnPage(range: TurnRange, today: IsoDate, now: Date, searchParams: { buscar?: unknown; placa?: unknown; semana?: unknown } = {}): Promise<TurnPageData> {
   const session = await requireTurns();
   const actor = turnActorOf(session);
   // Tomorrow's jornada is created the first time anybody opens the page that day (idempotent, no cron).
@@ -136,7 +142,12 @@ export async function getTurnPage(range: TurnRange, today: IsoDate, now: Date, s
     // The dates of every request on screen, search matches included: only the admin assigns vehicles.
     actor.canAdmin ? loadScheduleWarnings([...turns, ...(search?.turns ?? [])].map((t) => t.date)) : {},
   ]);
+  // The notices need the dates on screen: the requests' (assign panel, admin only) and the schedule rows'.
+  const muleDates = [...(actor.canAdmin ? [...turns, ...(search?.turns ?? [])].map((t) => t.date) : []), ...(schedule?.ok ? schedule.rows.map((r) => r.date) : [])];
+  const [mules, muleGroups] = await Promise.all([loadMuleData(actor.canAdmin, resolveWeek(searchParams.semana, today), today), loadMuleGroups(muleDates)]);
   return {
+    mules,
+    muleGroups,
     schedule,
     scheduleWarnings,
     search,

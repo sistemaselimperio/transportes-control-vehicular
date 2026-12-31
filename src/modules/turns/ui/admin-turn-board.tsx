@@ -7,6 +7,7 @@ import { ActionMenu } from "@/modules/petty-cash/ui/action-menu";
 import { arriveTurnAction, departTurnAction } from "../application/turn-actions";
 import type { SuggestionVehicle } from "../domain/assignment-suggestions";
 import type { CompanyPointRow } from "../domain/company-point";
+import type { MuleGroup } from "../domain/mule-allotment";
 import type { TurnView } from "../domain/turn-board";
 import type { CatalogClient } from "./stop-draft";
 import { StatusCounters } from "./status-counters";
@@ -40,6 +41,7 @@ export function AdminTurnBoard({
   initialFilter = DEFAULT_TURN_FILTER,
   searchTerm = "",
   scheduleWarnings,
+  muleGroups,
 }: {
   turns: readonly TurnView[];
   allTurns: readonly TurnView[];
@@ -54,6 +56,8 @@ export function AdminTurnBoard({
   searchTerm?: string;
   /** Scheduled loads by date and vehicle, for the assign panel. */
   scheduleWarnings: Readonly<Record<string, string>>;
+  /** Mula groups by date and vehicle, for the assign panel. */
+  muleGroups: Readonly<Record<string, MuleGroup>>;
 }) {
   const { run, pending } = useTurnAction();
   const [filter, setFilter] = useState<TurnFilter>(initialFilter);
@@ -119,7 +123,7 @@ export function AdminTurnBoard({
       )}
 
       <TurnSheet open={current !== undefined} onOpenChange={(open) => !open && setSelected(null)} variant="drawer" title="Solicitud" description={current ? `${remissionText(current)} · ${current.destination}` : undefined}>
-        {current && selected && <TurnDetailPanel key={`${current.id}-${selected.panel}`} turn={current} turns={sameDay} vehicles={vehicles} scheduleWarnings={scheduleWarnings} addresses={addresses} clients={clients} points={points} initialPanel={selected.panel} onClose={() => setSelected(null)} />}
+        {current && selected && <TurnDetailPanel key={`${current.id}-${selected.panel}`} turn={current} turns={sameDay} vehicles={vehicles} scheduleWarnings={scheduleWarnings} muleGroups={muleGroups} addresses={addresses} clients={clients} points={points} initialPanel={selected.panel} onClose={() => setSelected(null)} />}
       </TurnSheet>
     </section>
   );

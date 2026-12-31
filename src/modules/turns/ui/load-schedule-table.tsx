@@ -5,10 +5,12 @@ import { formatCapacityTons } from "@/modules/vehicles/domain/capacity";
 import { cn } from "@/lib/utils";
 import type { ScheduleRow } from "../application/load-schedule-queries";
 import { previousPlate } from "../domain/load-schedule";
+import { muleKey, muleScheduleWarning, type MuleGroup } from "../domain/mule-allotment";
 import { formatBogotaClock } from "../domain/turn-window";
 import { CapacityWarning } from "./load-schedule-form";
 import { ScheduleStatusBadge } from "./load-schedule-status-badge";
 import { capacityWarning } from "./load-schedule-view-model";
+import { MuleWarning } from "./mule-warning";
 
 const TH = "px-3 py-2 text-left text-xs font-medium whitespace-nowrap text-muted-foreground";
 const TD = "px-3 py-2.5 align-middle";
@@ -22,11 +24,13 @@ export function ScheduleTable({
   showDate,
   action,
   confirmation,
+  muleGroups,
 }: {
   rows: readonly ScheduleRow[];
   showDate: boolean;
   action: (row: ScheduleRow) => ReactNode;
   confirmation: (row: ScheduleRow) => ReactNode;
+  muleGroups: Readonly<Record<string, MuleGroup>>;
 }) {
   return (
     <>
@@ -50,6 +54,7 @@ export function ScheduleTable({
                 </span>
                 <span className="block text-sm break-words whitespace-pre-line">{row.destinations}</span>
                 <Warning row={row} />
+                <Mule row={row} groups={muleGroups} />
               </div>
               {action(row)}
             </div>
@@ -83,6 +88,7 @@ export function ScheduleTable({
                   <td className={cn(TD, "min-w-40")}>
                     <Plate row={row} />
                     <Warning row={row} />
+                    <Mule row={row} groups={muleGroups} />
                   </td>
                   <td className={cn(TD, "whitespace-nowrap")}>{row.supplier}</td>
                   <td className={cn(TD, "max-w-72 min-w-40 break-words whitespace-pre-line")}>{row.destinations}</td>
@@ -130,6 +136,12 @@ function Plate({ row }: { row: ScheduleRow }) {
 function Warning({ row }: { row: ScheduleRow }) {
   const warning = capacityWarning(row);
   return warning ? <CapacityWarning>{warning}</CapacityWarning> : null;
+}
+
+/** Unconfirmed trips on a mula of another group say so. */
+function Mule({ row, groups }: { row: ScheduleRow; groups: Readonly<Record<string, MuleGroup>> }) {
+  const warning = row.status === "por_confirmar" && row.vehicleId !== null ? muleScheduleWarning(groups[muleKey(row.date, row.vehicleId)]) : null;
+  return warning ? <MuleWarning>{warning}</MuleWarning> : null;
 }
 
 function TripTimes({ row }: { row: ScheduleRow }) {

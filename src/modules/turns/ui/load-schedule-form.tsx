@@ -14,6 +14,7 @@ import type { ScheduleRow, ScheduleVehicleOption } from "../application/load-sch
 import { DESTINATIONS_MAX } from "../domain/load-schedule";
 import { tonsToKg } from "../domain/remission";
 import { liveCapacityWarning } from "./load-schedule-view-model";
+import { MuleWarning, useMuleWarning } from "./mule-warning";
 import { BTN, BTN_WIDE, FIELD } from "./turn-styles";
 import { useTurnAction } from "./use-turn-action";
 
@@ -76,6 +77,7 @@ export function ScheduleForm({
   const [destinations, setDestinations] = useState(row?.destinations ?? "");
   const [weightKg, setWeightKg] = useState(row ? String(tonsToKg(row.weightTons)) : "");
   const warning = liveCapacityWarning(weightKg, vehicles.find((v) => String(v.id) === vehicleId));
+  const muleWarning = useMuleWarning(date, vehicleId);
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -110,6 +112,7 @@ export function ScheduleForm({
         <Textarea id="schedule-destinations" rows={3} maxLength={DESTINATIONS_MAX} value={destinations} onChange={(e) => setDestinations(e.target.value)} required />
       </Field>
       {warning && <CapacityWarning>{warning}</CapacityWarning>}
+      {muleWarning && <MuleWarning>{muleWarning}</MuleWarning>}
       <FormButtons pending={pending} label="Guardar" onCancel={onDone} />
     </form>
   );
@@ -121,6 +124,7 @@ export function ConfirmOtherForm({ row, vehicles, onDone }: { row: ScheduleRow; 
   const [vehicleId, setVehicleId] = useState("");
   const vehicle = vehicles.find((v) => String(v.id) === vehicleId);
   const warning = vehicle ? liveCapacityWarning(String(tonsToKg(row.weightTons)), vehicle) : null;
+  const muleWarning = useMuleWarning(row.date, vehicleId);
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -133,6 +137,7 @@ export function ConfirmOtherForm({ row, vehicles, onDone }: { row: ScheduleRow; 
         <VehicleSelect id="schedule-other-vehicle" vehicles={vehicles} value={vehicleId} onChange={setVehicleId} />
       </Field>
       {warning && <CapacityWarning>{warning}</CapacityWarning>}
+      {muleWarning && <MuleWarning>{muleWarning}</MuleWarning>}
       <FormButtons pending={pending} label="Confirmar" onCancel={onDone} />
     </form>
   );

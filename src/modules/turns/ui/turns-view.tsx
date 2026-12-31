@@ -4,6 +4,8 @@ import { CalendarX, MapPinned } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import type { LoadScheduleData } from "../application/load-schedule-queries";
+import type { MuleData } from "../application/mule-allotment-queries";
+import type { MuleGroup } from "../domain/mule-allotment";
 import type { TurnSearchData } from "../application/turn-search";
 import { PageHeader } from "@/components/app/page-header";
 import { TabBar } from "@/components/app/tab-bar";
@@ -23,6 +25,7 @@ import { EnturnerTurnBoard } from "./enturner-board";
 import { JornadaBar } from "./jornada-bar";
 import { LoadScheduleBoard } from "./load-schedule-board";
 import { pendingTotal } from "./load-schedule-view-model";
+import { MuleBoard } from "./mule-board";
 import { PlaceFilter } from "./place-filter";
 import { PlateFilter } from "./plate-filter";
 import { RangePicker } from "./range-picker";
@@ -38,7 +41,7 @@ import { ALL_PLACES, filterByPlace, filterByWeight, parseTonsBound, placeGroups,
 import { WeightFilter } from "./weight-filter";
 
 /**
- * Enturnamientos page. The tabs (requests, client alerts, loading schedule) share the URL. In the requests the admin
+ * Enturnamientos page. The tabs (requests, client alerts, loading schedule, mulas) share the URL. In the requests the admin
  * (coordinator) gets the jornada bar, status filters and the side panel; the enturner gets the Enturnar
  * dialog and the table with her own rows marked. Both show the requests of a from–to range, filterable by
  * place; the jornada controls act on the chosen day, or on today when the range spans several days.
@@ -66,6 +69,8 @@ export function TurnsView({
   search,
   schedule,
   scheduleWarnings,
+  mules,
+  muleGroups,
 }: {
   range: TurnRange;
   today: string;
@@ -102,10 +107,13 @@ export function TurnsView({
   schedule: LoadScheduleData | null;
   /** The scheduled-load notices of the assign panel, by date and vehicle. */
   scheduleWarnings: Readonly<Record<string, string>>;
+  /** The week of mulas. */
+  mules: MuleData;
+  /** The mula groups behind the notices of the assign panel and the schedule. */
+  muleGroups: Readonly<Record<string, MuleGroup>>;
 }) {
   const { day, canManage } = board;
   const views = turnsViews({ alerts: alerts !== null, schedule: schedule !== null });
-  const tabbed = views.length > 1;
   const [view, setView] = useState<TurnsViewKey>(initialView);
   const counts: Partial<Record<TurnsViewKey, number>> = { alertas: alerts?.length, programacion: schedule?.ok ? pendingTotal(schedule.pending) : undefined };
   function selectView(next: TurnsViewKey) {
@@ -171,27 +179,29 @@ export function TurnsView({
         }
       />
 
-      {tabbed && (
-        <TabBar
-          label="Vistas de enturnamientos"
-          items={views.map((key) => ({ key, label: TURNS_VIEW_LABELS[key], count: counts[key] }))}
-          active={view}
-          onSelect={selectView}
-          idPrefix="turns-view"
-          panelId="turns-view-panel"
-        />
-      )}
+      <TabBar
+        label="Vistas de enturnamientos"
+        items={views.map((key) => ({ key, label: TURNS_VIEW_LABELS[key], count: counts[key] }))}
+        active={view}
+        onSelect={selectView}
+        idPrefix="turns-view"
+        panelId="turns-view-panel"
+      />
 
-      {alerts && view === "alertas" ? (
+      {view === "mulas" ? (
+        <div role="tabpanel" id="turns-view-panel" aria-labelledby="turns-view-mulas">
+          <MuleBoard data={mules} today={today} />
+        </div>
+      ) : alerts && view === "alertas" ? (
         <div role="tabpanel" id="turns-view-panel" aria-labelledby="turns-view-alertas">
           <ClientAlerts alerts={alerts} />
         </div>
       ) : schedule && view === "programacion" ? (
         <div role="tabpanel" id="turns-view-panel" aria-labelledby="turns-view-programacion">
-          <LoadScheduleBoard data={schedule} range={range} today={today} />
+          <LoadScheduleBoard data={schedule} range={range} today={today} muleGroups={muleGroups} />
         </div>
       ) : (
-        <div role={tabbed ? "tabpanel" : undefined} id={tabbed ? "turns-view-panel" : undefined} aria-labelledby={tabbed ? "turns-view-solicitudes" : undefined} className="space-y-5">
+        <div role="tabpanel" id="turns-view-panel" aria-labelledby="turns-view-solicitudes" className="space-y-5">
         {canManage ? (
           <JornadaBar range={range} today={today} now={now} todayDay={reception.todayDay} nextDay={reception.nextDay} defaultHours={defaultHours} action={<EnturnDialog {...enturn} />} />
         ) : (
@@ -271,6 +281,7 @@ export function TurnsView({
             searchTerm={searchTerm}
             vehicles={vehicles}
             scheduleWarnings={scheduleWarnings}
+            muleGroups={muleGroups}
             addresses={addresses}
             clients={clients}
             points={points}

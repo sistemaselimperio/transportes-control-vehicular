@@ -11,6 +11,7 @@ import { formatCapacityTons } from "@/modules/vehicles/domain/capacity";
 import { assignTurnAction } from "../application/turn-actions";
 import { rankVehicles, type SuggestionVehicle, type VehicleOption } from "../domain/assignment-suggestions";
 import { warningKey } from "../domain/load-schedule";
+import { muleAssignNotice, muleKey, type MuleGroup } from "../domain/mule-allotment";
 import type { TurnView } from "../domain/turn-board";
 import { BTN, FIELD } from "./turn-styles";
 import { matchesPlate, vehicleStatusText } from "./turn-view-model";
@@ -27,6 +28,7 @@ export function AssignPanel({
   turns,
   vehicles,
   scheduleWarnings,
+  muleGroups,
   onClose,
 }: {
   turn: TurnView;
@@ -34,6 +36,8 @@ export function AssignPanel({
   vehicles: ReadonlyArray<SuggestionVehicle>;
   /** Scheduled loads by date and vehicle: a notice only, it never disables or reorders. */
   scheduleWarnings: Readonly<Record<string, string>>;
+  /** The mula group by date and vehicle: a notice only too. */
+  muleGroups: Readonly<Record<string, MuleGroup>>;
   onClose: () => void;
 }) {
   const { run, pending } = useTurnAction();
@@ -90,7 +94,7 @@ export function AssignPanel({
         <ul className="grid gap-2 sm:grid-cols-2" aria-label="Vehículos">
           {shown.map((o) => (
             <li key={o.vehicleId}>
-              <VehicleRow option={o} scheduled={scheduleWarnings[warningKey(turn.date, o.vehicleId)]} disabled={pending || o.state !== "fits"} onPick={() => assign(o.vehicleId)} />
+              <VehicleRow option={o} scheduled={scheduleWarnings[warningKey(turn.date, o.vehicleId)]} mule={muleAssignNotice(muleGroups[muleKey(turn.date, o.vehicleId)])} disabled={pending || o.state !== "fits"} onPick={() => assign(o.vehicleId)} />
             </li>
           ))}
         </ul>
@@ -100,7 +104,7 @@ export function AssignPanel({
 }
 
 /** One vehicle: plate, what is left of its capacity that day with a bar of what is used, and why it cannot be picked. */
-function VehicleRow({ option: o, scheduled, disabled, onPick }: { option: VehicleOption; scheduled: string | undefined; disabled: boolean; onPick: () => void }) {
+function VehicleRow({ option: o, scheduled, mule, disabled, onPick }: { option: VehicleOption; scheduled: string | undefined; mule: string | null; disabled: boolean; onPick: () => void }) {
   const status = vehicleStatusText(o);
   const blocked = o.state !== "fits";
   return (
@@ -108,7 +112,7 @@ function VehicleRow({ option: o, scheduled, disabled, onPick }: { option: Vehicl
       type="button"
       disabled={disabled}
       onClick={onPick}
-      aria-label={`${blocked ? "No se puede asignar" : "Asignar"} el vehículo ${o.plate}: ${status.summary}, ${status.trips}${status.onRoad ? `, ${status.onRoad}` : ""}${status.reason ? `, ${status.reason}` : ""}${scheduled ? `, ${scheduled}` : ""}`}
+      aria-label={`${blocked ? "No se puede asignar" : "Asignar"} el vehículo ${o.plate}: ${status.summary}, ${status.trips}${status.onRoad ? `, ${status.onRoad}` : ""}${status.reason ? `, ${status.reason}` : ""}${scheduled ? `, ${scheduled}` : ""}${mule ? `, ${mule}` : ""}`}
       className="flex min-h-11 w-full flex-col gap-1.5 rounded-lg border bg-card px-3 py-2 text-left text-sm outline-none transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-70 disabled:hover:bg-card motion-reduce:transition-none"
     >
       <span className="flex items-baseline justify-between gap-2">
@@ -119,6 +123,7 @@ function VehicleRow({ option: o, scheduled, disabled, onPick }: { option: Vehicl
       </span>
       {status.onRoad && <span className="text-xs font-medium text-brand">{status.onRoad}</span>}
       {scheduled && <span className="rounded-md bg-warn px-1.5 py-1 text-xs font-medium text-warn-foreground">{scheduled}</span>}
+      {mule && <span className="text-xs font-medium text-muted-foreground">{mule}</span>}
       <span className={cn("text-xs", o.exceeded ? "font-medium text-danger-foreground" : "text-muted-foreground")}>{status.summary}</span>
       {o.capacity !== null && (
         <span aria-hidden className="block h-1.5 w-full overflow-hidden rounded-full bg-muted">

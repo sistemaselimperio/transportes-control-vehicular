@@ -1486,6 +1486,71 @@ export const loadSchedules = transportes.table(
 );
 
 /**
+ * The daily allotment of tractor units ("Mulas"): one group per vehicle and day. `plate` is a fleet snapshot, so
+ * history survives a deleted vehicle. `version` grows on every change: writes are refused when it moved.
+ */
+export const muleAllotments = transportes.table(
+  "mule_allotments",
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    /** The Bogotá day. */
+    date: date({ mode: "string" }).notNull(),
+    vehicleId: integer("vehicle_id").references(() => vehicles.id, { onDelete: "set null" }),
+    plate: text().notNull(),
+    /** esperanza, maria or yohana. */
+    group: text("group_key").notNull(),
+    /** pendiente or confirmada. */
+    status: text().notNull().default("pendiente"),
+    version: integer().notNull().default(1),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("mule_allotments_date_vehicle_uq").on(t.date, t.vehicleId),
+    index("mule_allotments_date_idx").on(t.date),
+    check("mule_allotments_group_valid", sql`${t.group} in ('esperanza', 'maria', 'yohana')`),
+    check("mule_allotments_status_valid", sql`${t.status} in ('pendiente', 'confirmada')`),
+  ],
+);
+
+/** Append-only log of the allotment. `vehicleId` has no foreign key: deleting a vehicle must not rewrite it. */
+export const muleAllotmentChanges = transportes.table(
+  "mule_allotment_changes",
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    date: date({ mode: "string" }).notNull(),
+    vehicleId: integer("vehicle_id"),
+    plate: text().notNull(),
+    /** assign, move, confirm, unconfirm or remove. */
+    action: text().notNull(),
+    fromGroup: text("from_group"),
+    toGroup: text("to_group"),
+    fromStatus: text("from_status"),
+    toStatus: text("to_status"),
+    changedBy: text("changed_by").references(() => user.id, { onDelete: "set null" }),
+    changedAt: timestamp("changed_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("mule_allotment_changes_date_vehicle_idx").on(t.date, t.vehicleId),
+    check("mule_allotment_changes_action_valid", sql`${t.action} in ('assign', 'move', 'confirm', 'unconfirm', 'remove')`),
+  ],
+);
+
+/** The optional note of a day of the allotment. */
+export const muleDayNotes = transportes.table(
+  "mule_day_notes",
+  {
+    date: date({ mode: "string" }).primaryKey(),
+    note: text().notNull(),
+    updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("mule_day_notes_length", sql`char_length(${t.note}) between 1 and 120`)],
+);
+
+/**
  * A company point (punto de la empresa): a destination of the transfers. The other app owns `public.puntos`
  * (never written, never in this schema); a row here adds the address and Maps data this app needs. `puntoId`
  * is a soft link to `public.puntos.id` (no foreign key: another schema's table); the row of a public punto is

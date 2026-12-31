@@ -7,6 +7,7 @@ const UNIQUE = {
   turn_days_date_uq: "Ya hay un horario de pedidos para esa fecha.",
   turns_remission_active_uq: "Esa remisión ya tiene una solicitud activa.",
   turn_stops_remission_active_uq: "Esa remisión ya tiene una solicitud activa.",
+  mule_allotments_date_vehicle_uq: "La asignación cambió mientras la revisabas. Recarga la página.",
   turn_stops_turn_position_uq: "La solicitud cambió mientras la editabas. Recarga la página.",
 };
 

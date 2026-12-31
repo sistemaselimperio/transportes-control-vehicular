@@ -8,6 +8,7 @@ import { ActionMenu } from "@/modules/petty-cash/ui/action-menu";
 import { formatShortDate } from "@/modules/shared/domain/dates";
 import { applyScheduleEventAction, confirmScheduleAction, deleteScheduleAction } from "../application/load-schedule-actions";
 import type { LoadScheduleData, ScheduleRow } from "../application/load-schedule-queries";
+import type { MuleGroup } from "../domain/mule-allotment";
 import { isMultiDay, rangeHref, type TurnRange } from "../domain/turn-range";
 import { ScheduleConfirm } from "./load-schedule-confirm";
 import { ConfirmOtherForm, ScheduleForm } from "./load-schedule-form";
@@ -34,7 +35,18 @@ const ACTIONS: Record<ScheduleRowAction, { label: string; icon: LucideIcon; dest
 type Open = { row: ScheduleRow; kind: "edit" | "confirmOther" } | { kind: "create" } | null;
 
 /** The "Programación" tab: the trips of the range, typed by hand by the loader and confirmed by the admin. */
-export function LoadScheduleBoard({ data, range, today }: { data: LoadScheduleData; range: TurnRange; today: string }) {
+export function LoadScheduleBoard({
+  data,
+  range,
+  today,
+  muleGroups,
+}: {
+  data: LoadScheduleData;
+  range: TurnRange;
+  today: string;
+  /** For the notice of pending trips on another group's mula. */
+  muleGroups: Readonly<Record<string, MuleGroup>>;
+}) {
   const { run, pending } = useTurnAction();
   const [open, setOpen] = useState<Open>(null);
   const [asking, setAsking] = useState<{ id: number; kind: "cancel" | "delete" } | null>(null);
@@ -85,6 +97,7 @@ export function LoadScheduleBoard({ data, range, today }: { data: LoadScheduleDa
       ) : (
         <ScheduleTable
           rows={rows}
+          muleGroups={muleGroups}
           showDate={isMultiDay(range)}
           action={(row) => {
             const { primary, menu } = rowActions(access, row.status);

@@ -7,6 +7,7 @@ import { arriveTurnAction, assignTurnAction, cancelTurnAction, deleteTurnAction,
 import { todayInBogota } from "@/modules/shared/domain/dates";
 import { dayLoadLabel, tripCount, tripsLabel, vehicleLoad, type SuggestionVehicle } from "../domain/assignment-suggestions";
 import type { CompanyPointRow } from "../domain/company-point";
+import type { MuleGroup } from "../domain/mule-allotment";
 import type { TurnView } from "../domain/turn-board";
 import { turnWhatsAppUrl } from "../domain/turn-whatsapp";
 import { AssignPanel } from "./assign-panel";
@@ -37,6 +38,7 @@ export function TurnDetailPanel({
   turns,
   vehicles,
   scheduleWarnings,
+  muleGroups,
   addresses,
   clients,
   points,
@@ -47,6 +49,7 @@ export function TurnDetailPanel({
   turns: readonly TurnView[];
   vehicles: ReadonlyArray<SuggestionVehicle>;
   scheduleWarnings: Readonly<Record<string, string>>;
+  muleGroups: Readonly<Record<string, MuleGroup>>;
   addresses: readonly string[];
   clients: readonly CatalogClient[];
   points: readonly CompanyPointRow[];
@@ -170,7 +173,7 @@ export function TurnDetailPanel({
         </div>
       </div>
 
-      {panel === "assign" && turn.canAssign && <AssignPanel turn={turn} turns={turns} vehicles={vehicles} scheduleWarnings={scheduleWarnings} onClose={closePanel} />}
+      {panel === "assign" && turn.canAssign && <AssignPanel turn={turn} turns={turns} vehicles={vehicles} scheduleWarnings={scheduleWarnings} muleGroups={muleGroups} onClose={closePanel} />}
       {panel === "edit" && turn.canEdit && <EditTurnForm turn={turn} addresses={addresses} clients={clients} points={points} onClose={closePanel} />}
       {panel === "notFulfilled" && turn.canMarkNotFulfilled && <NotFulfilledForm turn={turn} onClose={closePanel} />}
       {panel === "delete" && turn.canDelete && <DeleteConfirm label={label} pending={pending} onConfirm={() => run(() => deleteTurnAction(turn.id), onClose)} onCancel={closePanel} />}
