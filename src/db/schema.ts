@@ -1541,6 +1541,42 @@ export const muleAllotmentChanges = transportes.table(
   ],
 );
 
+/**
+ * The Ministry of Transport bulletins with the cargo traffic restrictions. `id` is the number of the publication on
+ * its site. Read again while it is current, so its corrections arrive.
+ */
+export const cargoBulletins = transportes.table(
+  "cargo_bulletins",
+  {
+    id: integer().primaryKey(),
+    url: text().notNull(),
+    /** Its latest day; null when no day could be read. */
+    lastDate: date("last_date", { mode: "string" }),
+    days: jsonb().notNull(),
+    roads: jsonb().notNull(),
+    exemptRoads: jsonb("exempt_roads").notNull(),
+    problems: jsonb().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("cargo_bulletins_last_date_idx").on(t.lastDate)],
+);
+
+/** One row: how far the search for new bulletins has gone. */
+export const cargoBulletinSync = transportes.table(
+  "cargo_bulletin_sync",
+  {
+    id: integer().primaryKey().default(1),
+    /** The highest publication number seen on the site. */
+    lastPublication: integer("last_publication").notNull(),
+    /** The last time a reading started: nobody else starts one for a while. */
+    attemptedAt: timestamp("attempted_at", { withTimezone: true }).notNull(),
+    /** The last time the site was read without failures; null until it happens. */
+    succeededAt: timestamp("succeeded_at", { withTimezone: true }),
+  },
+  (t) => [check("cargo_bulletin_sync_single_row", sql`${t.id} = 1`)],
+);
+
 /** The optional note of a day of the allotment. */
 export const muleDayNotes = transportes.table(
   "mule_day_notes",

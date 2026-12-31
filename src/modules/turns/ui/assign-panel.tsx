@@ -13,6 +13,7 @@ import { rankVehicles, type SuggestionVehicle, type VehicleOption } from "../dom
 import { warningKey } from "../domain/load-schedule";
 import { muleAssignNotice, muleKey, type MuleGroup } from "../domain/mule-allotment";
 import type { TurnView } from "../domain/turn-board";
+import { RestrictionNotice } from "./cargo-restriction";
 import { BTN, FIELD } from "./turn-styles";
 import { matchesPlate, vehicleStatusText } from "./turn-view-model";
 import { useTurnAction } from "./use-turn-action";
@@ -65,6 +66,8 @@ export function AssignPanel({
           Cerrar
         </Button>
       </div>
+
+      <RestrictionNotice dates={[turn.date]} />
 
       <form onSubmit={onSubmit} className="space-y-1" role="search">
         <Label htmlFor={searchId} className="text-xs font-medium text-muted-foreground">

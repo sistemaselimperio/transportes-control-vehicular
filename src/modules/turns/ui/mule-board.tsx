@@ -8,6 +8,7 @@ import { formatShortDate } from "@/modules/shared/domain/dates";
 import { confirmMuleDayAction } from "../application/mule-allotment-actions";
 import type { MuleData } from "../application/mule-allotment-queries";
 import { addDays, freeDays, resolveWeek, shiftWeek, WEEK_PARAM, type MuleClash, type MuleGroup } from "../domain/mule-allotment";
+import { RestrictionDetail, restrictionDayLabel } from "./cargo-restriction";
 import { MuleAssignForm } from "./mule-assign-form";
 import { MuleDetail } from "./mule-detail";
 import { MuleGrid } from "./mule-grid";
@@ -22,6 +23,7 @@ type Open =
   | { kind: "assign"; prefill: { date: string; group?: MuleGroup; vehicleId?: number; clashes?: MuleClash[] } }
   | { kind: "detail"; id: number }
   | { kind: "note"; date: string }
+  | { kind: "restriction"; date: string }
   | null;
 
 /** The "Mulas" tab: one week of the tractor units by group. Everyone reads it, the turns admin edits it. */
@@ -37,14 +39,14 @@ export function MuleBoard({ data, today }: { data: MuleData; today: string }) {
     setVisible(true);
   };
   const close = () => setVisible(false);
-  const thisWeek = resolveWeek(undefined, today);
+  const fromToday = resolveWeek(undefined, today);
   const { drop, saving, inFlight } = useMuleDrop(data.ok ? data.mules : [], (prefill) => show({ kind: "assign", prefill }));
 
   /** Changes only the week, keeping the view and the other params. */
-  function goTo(monday: string) {
+  function goTo(start: string) {
     const url = new URL(window.location.href);
-    if (monday === thisWeek) url.searchParams.delete(WEEK_PARAM);
-    else url.searchParams.set(WEEK_PARAM, monday);
+    if (start === fromToday) url.searchParams.delete(WEEK_PARAM);
+    else url.searchParams.set(WEEK_PARAM, start);
     startNavigation(() => router.push(`${url.pathname}${url.search}`, { scroll: false }));
   }
 
@@ -52,26 +54,26 @@ export function MuleBoard({ data, today }: { data: MuleData; today: string }) {
   // Read from the latest data, so an open dialog shows what was just saved.
   const entry = open?.kind === "detail" ? days.flatMap((d) => Object.values(d.groups).flat()).find((e) => e.id === open.id) : undefined;
   const noteDay = open?.kind === "note" ? days.find((d) => d.date === open.date) : undefined;
-  const shown = visible && (open?.kind === "assign" || entry !== undefined || noteDay !== undefined);
-  const title = entry ? `${entry.plate} · ${formatShortDate(entry.date)}` : noteDay ? `Nota del ${formatShortDate(noteDay.date)}` : "Asignar mula";
+  const shown = visible && (open?.kind === "assign" || open?.kind === "restriction" || entry !== undefined || noteDay !== undefined);
+  const title = entry ? `${entry.plate} · ${formatShortDate(entry.date)}` : noteDay ? `Nota del ${formatShortDate(noteDay.date)}` : open?.kind === "restriction" ? `Restricción de carga, ${restrictionDayLabel(open.date)}` : "Asignar mula";
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex items-center rounded-lg border bg-card">
-          <Button variant="ghost" className={BTN} disabled={navigating} onClick={() => goTo(shiftWeek(data.monday, -1))} aria-label="Semana anterior">
+          <Button variant="ghost" className={BTN} disabled={navigating} onClick={() => goTo(shiftWeek(data.start, -1))} aria-label="7 días anteriores">
             <ChevronLeft aria-hidden />
           </Button>
           <p className="num min-w-24 text-center md:min-w-32 text-sm font-semibold" aria-live="polite">
-            {formatShortDate(data.monday)} – {formatShortDate(addDays(data.monday, 6))}
+            {formatShortDate(data.start)} – {formatShortDate(addDays(data.start, 6))}
           </p>
-          <Button variant="ghost" className={BTN} disabled={navigating} onClick={() => goTo(shiftWeek(data.monday, 1))} aria-label="Semana siguiente">
+          <Button variant="ghost" className={BTN} disabled={navigating} onClick={() => goTo(shiftWeek(data.start, 1))} aria-label="7 días siguientes">
             <ChevronRight aria-hidden />
           </Button>
         </div>
-        {data.monday !== thisWeek && (
-          <Button variant="outline" className={BTN} disabled={navigating} onClick={() => goTo(thisWeek)}>
-            Esta semana
+        {data.start !== fromToday && (
+          <Button variant="outline" className={BTN} disabled={navigating} onClick={() => goTo(fromToday)}>
+            Desde hoy
           </Button>
         )}
         {data.canEdit && data.ok && (
@@ -100,6 +102,7 @@ export function MuleBoard({ data, today }: { data: MuleData; today: string }) {
               open: (e) => show({ kind: "detail", id: e.id }),
               assign: (prefill) => show({ kind: "assign", prefill }),
               note: (day) => show({ kind: "note", date: day.date }),
+              restriction: (date) => show({ kind: "restriction", date }),
               confirmDay: (date) => run(() => confirmMuleDayAction(date)),
               drop,
               dragDisabled: saving || pending || navigating,
@@ -109,13 +112,15 @@ export function MuleBoard({ data, today }: { data: MuleData; today: string }) {
         </div>
       )}
 
-      <TurnSheet open={shown} onOpenChange={(next) => !next && close()} variant="dialog" size="sm" title={title}>
+      <TurnSheet open={shown} onOpenChange={(next) => !next && close()} variant="dialog" size={open?.kind === "restriction" ? "lg" : "sm"} title={title}>
         {open?.kind === "assign" && data.ok ? (
           <MuleAssignForm mules={data.mules} prefill={open.prefill} onDone={close} />
         ) : entry && data.ok ? (
           <MuleDetail key={entry.id} entry={entry} canEdit={data.canEdit} locked={days.some((d) => d.date === entry.date && d.marker !== null)} onDone={close} />
         ) : noteDay ? (
           <MuleNoteForm date={noteDay.date} note={noteDay.note} onDone={close} />
+        ) : open?.kind === "restriction" ? (
+          <RestrictionDetail date={open.date} />
         ) : null}
       </TurnSheet>
     </div>

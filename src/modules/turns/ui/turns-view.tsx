@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import type { LoadScheduleData } from "../application/load-schedule-queries";
 import type { MuleData } from "../application/mule-allotment-queries";
 import type { MuleGroup } from "../domain/mule-allotment";
+import { restrictedDates, type RestrictionData } from "../domain/cargo-restriction";
 import type { TurnSearchData } from "../application/turn-search";
 import { PageHeader } from "@/components/app/page-header";
 import { TabBar } from "@/components/app/tab-bar";
@@ -19,6 +20,7 @@ import { isMultiDay, rangeHref, type TurnRange } from "../domain/turn-range";
 import { TURN_SEARCH_LIMIT } from "../domain/turn-search";
 import { TURNS_VIEW_LABELS, TURNS_VIEW_PARAM, turnsViews, type TurnsViewKey } from "../domain/turns-view";
 import { AdminTurnBoard } from "./admin-turn-board";
+import { RestrictionNotice, RestrictionProvider, RestrictionReview } from "./cargo-restriction";
 import { ClientAlerts } from "./client-alerts";
 import { EnturnDialog } from "./enturn-dialog";
 import { EnturnerTurnBoard } from "./enturner-board";
@@ -71,6 +73,7 @@ export function TurnsView({
   scheduleWarnings,
   mules,
   muleGroups,
+  restrictions,
 }: {
   range: TurnRange;
   today: string;
@@ -111,6 +114,8 @@ export function TurnsView({
   mules: MuleData;
   /** The mula groups behind the notices of the assign panel and the schedule. */
   muleGroups: Readonly<Record<string, MuleGroup>>;
+  /** The cargo traffic restrictions of the Ministry of Transport: they warn, never block. */
+  restrictions: RestrictionData;
 }) {
   const { day, canManage } = board;
   const views = turnsViews({ alerts: alerts !== null, schedule: schedule !== null });
@@ -164,7 +169,10 @@ export function TurnsView({
   // The strip is for looking ahead: it is not shown while the range already includes that day.
   const showTomorrow = tomorrow !== null && !(range.from <= tomorrow.date && tomorrow.date <= range.to);
 
+  const restricted = restrictedDates(restrictions.byDate, range);
+
   return (
+    <RestrictionProvider data={restrictions}>
     <div className="space-y-5">
       <PageHeader
         title="Enturnamientos"
@@ -187,6 +195,9 @@ export function TurnsView({
         idPrefix="turns-view"
         panelId="turns-view-panel"
       />
+
+      {view !== "alertas" && <RestrictionReview />}
+      {(view === "solicitudes" || view === "programacion") && <RestrictionNotice dates={restricted} />}
 
       {view === "mulas" ? (
         <div role="tabpanel" id="turns-view-panel" aria-labelledby="turns-view-mulas">
@@ -297,5 +308,6 @@ export function TurnsView({
 
       <TurnToaster />
     </div>
+    </RestrictionProvider>
   );
 }

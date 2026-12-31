@@ -7,6 +7,7 @@ import { requireTurns } from "@/lib/session";
 import { loadClientCatalog, type ClientCatalogEntry } from "@/modules/clients/infrastructure/client-repository";
 import type { IsoDate } from "@/modules/shared/domain/dates";
 import { computeClientAlerts, type ClientAlert } from "../domain/client-alerts";
+import type { RestrictionData } from "../domain/cargo-restriction";
 import type { CompanyPointRow } from "../domain/company-point";
 import { enturnOptions, type EnturnOption } from "../domain/enturn-options";
 import { hoursOf, type JornadaHours } from "../domain/jornada-hours";
@@ -16,6 +17,7 @@ import { isMultiDay, type TurnRange } from "../domain/turn-range";
 import { loadClientsLastArrival } from "../infrastructure/client-arrival-repository";
 import { loadCompanyPointRows } from "../infrastructure/company-point-repository";
 import { loadScheduleData, loadScheduleWarnings, type LoadScheduleData } from "./load-schedule-queries";
+import { loadRestrictions } from "./cargo-restriction-queries";
 import { loadMuleData, loadMuleGroups, type MuleData } from "./mule-allotment-queries";
 import { resolveWeek, type MuleGroup } from "../domain/mule-allotment";
 import { turnActorOf } from "./turn-actor";
@@ -74,10 +76,12 @@ export interface TurnPageData {
   schedule: LoadScheduleData | null;
   /** The assign panel's scheduled-load notices, by date and vehicle; empty for everyone but the admin. */
   scheduleWarnings: Record<string, string>;
-  /** The week of mulas of `?semana=`, for everyone. */
+  /** The seven days of mulas from `?semana=`, or from today, for everyone. */
   mules: MuleData;
   /** The group of each mula on the dates of the requests (admin) and of the schedule rows, by `muleKey`. */
   muleGroups: Record<string, MuleGroup>;
+  /** The cargo traffic restrictions from the earliest date on screen, for everyone. */
+  restrictions: RestrictionData;
 }
 
 /** The points are optional for most of the page: if the other app's table cannot be read, the rest of the page still loads. */
@@ -144,8 +148,15 @@ export async function getTurnPage(range: TurnRange, today: IsoDate, now: Date, s
   ]);
   // The notices need the dates on screen: the requests' (assign panel, admin only) and the schedule rows'.
   const muleDates = [...(actor.canAdmin ? [...turns, ...(search?.turns ?? [])].map((t) => t.date) : []), ...(schedule?.ok ? schedule.rows.map((r) => r.date) : [])];
-  const [mules, muleGroups] = await Promise.all([loadMuleData(actor.canAdmin, resolveWeek(searchParams.semana, today), today), loadMuleGroups(muleDates)]);
+  const start = resolveWeek(searchParams.semana, today);
+  const earliest = [today, range.from, start].reduce((min, date) => (date < min ? date : min));
+  const [mules, muleGroups, restrictions] = await Promise.all([
+    loadMuleData(actor.canAdmin, start, today),
+    loadMuleGroups(muleDates),
+    loadRestrictions({ from: earliest, today, canAdmin: actor.canAdmin }),
+  ]);
   return {
+    restrictions,
     mules,
     muleGroups,
     schedule,

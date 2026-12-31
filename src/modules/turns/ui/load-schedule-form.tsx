@@ -14,6 +14,7 @@ import type { ScheduleRow, ScheduleVehicleOption } from "../application/load-sch
 import { DESTINATIONS_MAX } from "../domain/load-schedule";
 import { tonsToKg } from "../domain/remission";
 import { liveCapacityWarning } from "./load-schedule-view-model";
+import { RestrictionNotice } from "./cargo-restriction";
 import { MuleWarning, useMuleWarning } from "./mule-warning";
 import { BTN, BTN_WIDE, FIELD } from "./turn-styles";
 import { useTurnAction } from "./use-turn-action";
@@ -113,6 +114,7 @@ export function ScheduleForm({
       </Field>
       {warning && <CapacityWarning>{warning}</CapacityWarning>}
       {muleWarning && <MuleWarning>{muleWarning}</MuleWarning>}
+      <RestrictionNotice dates={[date]} />
       <FormButtons pending={pending} label="Guardar" onCancel={onDone} />
     </form>
   );
@@ -138,6 +140,7 @@ export function ConfirmOtherForm({ row, vehicles, onDone }: { row: ScheduleRow; 
       </Field>
       {warning && <CapacityWarning>{warning}</CapacityWarning>}
       {muleWarning && <MuleWarning>{muleWarning}</MuleWarning>}
+      <RestrictionNotice dates={[row.date]} />
       <FormButtons pending={pending} label="Confirmar" onCancel={onDone} />
     </form>
   );

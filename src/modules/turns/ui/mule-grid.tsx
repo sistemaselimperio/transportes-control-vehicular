@@ -1,12 +1,14 @@
 "use client";
 
-import { CheckCheck, CircleCheck, Clock, Lock, NotebookPen, Plus } from "lucide-react";
+import { Ban, CheckCheck, CircleCheck, Clock, Lock, NotebookPen, Plus } from "lucide-react";
 import { useState } from "react";
 import { PlateText } from "@/components/app/plate-text";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { formatShortDate } from "@/modules/shared/domain/dates";
 import { addDays, freeDays, freeDaysTitle, freeMules, groupName, MULE_GROUP_HINTS, MULE_GROUP_LABELS, MULE_GROUPS, type DropIntent, type FreeMule, type Mule, type MuleCellEntry, type MuleDay, type MuleGroup } from "../domain/mule-allotment";
+import { coversAllRoads, hasOtherHours, restrictionHours, restrictionScope } from "../domain/cargo-restriction";
+import { restrictionDayLabel, useRestrictions } from "./cargo-restriction";
 import { MuleChip } from "./mule-chip";
 import { Draggable, DropCell, MuleDnd } from "./mule-dnd";
 
@@ -22,6 +24,8 @@ export interface MuleGridActions {
   open: (entry: MuleCellEntry) => void;
   assign: (prefill: { date: string; group?: MuleGroup; vehicleId?: number }) => void;
   note: (day: MuleDay) => void;
+  /** Shows where the cargo restriction of the day applies. */
+  restriction: (date: string) => void;
   confirmDay: (date: string) => void;
   /** Drag and drop, desktop only. */
   drop: (intent: DropIntent) => void;
@@ -42,6 +46,8 @@ export function MuleGrid({ days, today, actions }: { days: readonly MuleDay[]; t
   const entries = days.flatMap((d) => Object.values(d.groups).flat());
   const countedDays = freeDays(days, today);
   const hasNotes = days.some((d) => d.note);
+  const { byDate } = useRestrictions();
+  const hasRestrictions = days.some((d) => byDate[d.date]);
   return (
     <>
       <PhoneDay days={days} actions={actions} />
@@ -58,7 +64,7 @@ export function MuleGrid({ days, today, actions }: { days: readonly MuleDay[]; t
                 </th>
               ))}
             </tr>
-            <tr className={hasNotes ? undefined : "border-b"}>
+            <tr className={hasNotes || hasRestrictions ? undefined : "border-b"}>
               <th scope="row" className={cn(ROW_HEAD, "bg-card pt-1 pb-3 text-xs leading-7 font-medium text-muted-foreground")}>
                 <span className="sr-only">Estado</span>
               </th>
@@ -68,6 +74,18 @@ export function MuleGrid({ days, today, actions }: { days: readonly MuleDay[]; t
                 </td>
               ))}
             </tr>
+            {hasRestrictions && (
+              <tr className={hasNotes ? undefined : "border-b"}>
+                <th scope="row" className={cn(ROW_HEAD, "bg-card pb-3 text-xs font-medium text-muted-foreground")}>
+                  Restricción
+                </th>
+                {days.map((day) => (
+                  <td key={day.date} className={cn("px-1.5 pb-3 text-center align-top", columnTone(day))}>
+                    <DayRestriction day={day} actions={actions} />
+                  </td>
+                ))}
+              </tr>
+            )}
             {hasNotes && (
               <tr className="border-b">
                 <th scope="row" className={cn(ROW_HEAD, "bg-card pb-3 text-xs font-medium text-muted-foreground")}>
@@ -118,7 +136,7 @@ export function MuleGrid({ days, today, actions }: { days: readonly MuleDay[]; t
 
 function PhoneDay({ days, actions }: { days: readonly MuleDay[]; actions: MuleGridActions }) {
   const [selected, setSelected] = useState("");
-  // A date of another week falls back to today, or to Monday.
+  // A date that is not shown falls back to today, or to the first day.
   const day = days.find((d) => d.date === selected) ?? days.find((d) => d.isToday) ?? days[0];
 
   return (
@@ -151,6 +169,7 @@ function PhoneDay({ days, actions }: { days: readonly MuleDay[]; actions: MuleGr
         <div className="space-y-3 text-center">
           <DayTitle day={day} actions={actions} />
           <DayStatus day={day} actions={actions} />
+          <DayRestriction day={day} actions={actions} />
           {day.note && <DayNote day={day} actions={actions} />}
         </div>
         {/* A locked day only shows what was left on it. */}
@@ -194,6 +213,32 @@ function DayTitle({ day, actions }: { day: MuleDay; actions: MuleGridActions }) 
       </p>
       {!day.note && actions.canEdit && !day.marker && <AddNote day={day} actions={actions} />}
     </div>
+  );
+}
+
+/** The hours of the cargo restriction, two lines high; pressing them show where it applies. */
+function DayRestriction({ day, actions }: { day: MuleDay; actions: MuleGridActions }) {
+  const restrictions = useRestrictions().byDate[day.date];
+  if (!restrictions) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => actions.restriction(day.date)}
+      title="Ver dónde aplica"
+      aria-label={`Restricción de carga el ${restrictionDayLabel(day.date)}: ${restrictions.map((r) => `${restrictionHours(r)}, ${restrictionScope(r.text).toLowerCase()}`).join("; ")}. Ver dónde aplica`}
+      className={cn("mx-auto flex min-h-11 w-fit max-w-full flex-col items-center justify-center gap-1 rounded-lg px-1.5 py-1 text-center text-xs leading-4 transition-colors md:min-h-0 md:px-0 hover:bg-foreground-soft motion-reduce:transition-none", FOCUS)}
+    >
+      {restrictions.map((r, i) => (
+        <span key={i} className="block">
+          <span className="num block font-semibold tracking-tight">{restrictionHours(r)}</span>
+          <span className="flex items-center justify-center gap-1 text-muted-foreground">
+            <Ban className="size-3.5 shrink-0 text-danger-foreground" strokeWidth={2.75} aria-hidden />
+            {coversAllRoads(r.text) ? "Vías de la lista" : "Algunas vías"}
+          </span>
+          {hasOtherHours(r.text) && <span className="block text-muted-foreground">+ otros horarios</span>}
+        </span>
+      ))}
+    </button>
   );
 }
 
@@ -337,7 +382,7 @@ function daysLabel(dates: readonly string[]): string {
 
 /** The free mulas of the week, each once: the ones free every day, then the rest with their days. */
 function FreeWeek({ free, title: everyDay, actions }: { free: readonly FreeMule[]; title: string | null; actions: MuleGridActions }) {
-  if (everyDay === null) return <p className="text-sm text-muted-foreground">Esta semana ya no quedan días para asignar.</p>;
+  if (everyDay === null) return <p className="text-sm text-muted-foreground">No quedan días para asignar.</p>;
   if (free.length === 0) return <p className="text-sm text-muted-foreground">No quedan mulas libres.</p>;
   const parts = [
     { title: everyDay, items: free.filter((f) => f.everyDay) },

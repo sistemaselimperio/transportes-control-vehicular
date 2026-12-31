@@ -11,6 +11,7 @@ import { addDays, MAX_ADVANCE_DAYS } from "../domain/turn-calendar";
 import type { JornadaWindows } from "../domain/turn-rules";
 import { EnturnForm } from "./enturn-form";
 import type { CatalogClient } from "./stop-draft";
+import { RestrictionNotice } from "./cargo-restriction";
 import { TurnSheet } from "./turn-sheet";
 import { FIELD } from "./turn-styles";
 import { enturnOptionLabel, receptionSummary } from "./turn-view-model";
@@ -84,6 +85,7 @@ export function EnturnDialog({
               </p>
             )}
           </div>
+          {availability.ok && <RestrictionNotice dates={[date]} />}
           {/* Kept mounted while the date cannot be used, so the stops already added are not lost. */}
           <div hidden={!availability.ok}>
             <EnturnForm date={date} addresses={addresses} requireLocation={requireLocation} requirePoint={requirePoint} clients={clients} points={points} onCreated={() => setOpen(false)} />

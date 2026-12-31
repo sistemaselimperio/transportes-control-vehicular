@@ -42,14 +42,12 @@ describe("resolveWeek", () => {
   // 2026-12-30 is a Wednesday.
   const today = "2026-12-30";
 
-  it("resolves any day to its Monday", () => {
-    expect(resolveWeek("2026-12-28", today)).toBe("2026-12-28");
-    expect(resolveWeek("2027-01-03", today)).toBe("2026-12-28");
-    expect(resolveWeek("2027-01-04", today)).toBe("2027-01-04");
+  it("starts on the day asked for, whatever its weekday", () => {
+    for (const date of ["2026-12-28", "2027-01-03", "2027-01-06"]) expect(resolveWeek(date, today)).toBe(date);
   });
 
-  it("falls back to the current week for anything invalid", () => {
-    for (const value of [undefined, "", "hoy", "2026-02-31", ["2027-01-04"], 5]) expect(resolveWeek(value, today)).toBe("2026-12-28");
+  it("starts today for anything invalid", () => {
+    for (const value of [undefined, "", "hoy", "2026-02-31", ["2027-01-04"], 5]) expect(resolveWeek(value, today)).toBe(today);
   });
 
   it("moves by whole weeks", () => {
@@ -139,7 +137,7 @@ describe("buildMuleWeek", () => {
   ];
   const entry = (over: Partial<MuleEntry>): MuleEntry => ({ id: 1, date: "2026-12-30", vehicleId: 1, plate: "JSL-986", group: "maria", status: "pendiente", comment: "", version: 1, vehicleStatus: "ACTIVE", ...over });
   const week = buildMuleWeek({
-    monday: "2026-12-28",
+    start: "2026-12-28",
     today: "2026-12-30",
     mules,
     entries: [entry({}), entry({ id: 2, vehicleId: 2, plate: "SKG-868", group: "yohana", vehicleStatus: "IN_WORKSHOP" }), entry({ id: 3, date: "2026-12-29", vehicleId: 2, plate: "SKG-868", vehicleStatus: "IN_WORKSHOP" })],
@@ -173,7 +171,7 @@ describe("buildMuleWeek", () => {
 
   it("keeps the last change of a mula whose vehicle was deleted", () => {
     const [monday] = buildMuleWeek({
-      monday: "2026-12-28",
+      start: "2026-12-28",
       today: "2026-12-30",
       mules: [],
       entries: [{ id: 9, date: "2026-12-28", vehicleId: null, plate: "TRN-084", group: "maria", status: "pendiente", comment: "", version: 1, vehicleStatus: null }],
@@ -223,7 +221,7 @@ describe("freeDays", () => {
   it("takes the whole of another week but its rest days", () => {
     expect(shown("2026-12-20")).toEqual(["28", "29", "30", "31", "02"]);
     expect(shown("2027-01-10")).toEqual(["28", "29", "30", "31", "02"]);
-    for (const today of ["2026-12-20", "2026-12-28", "2027-01-10"]) expect(title(today)).toBe("Libres toda la semana");
+    for (const today of ["2026-12-20", "2026-12-28", "2027-01-10"]) expect(title(today)).toBe(today === "2026-12-28" ? "Libres de hoy al sábado" : "Libres del lunes al sábado");
   });
 
   it("starts at the next working day on a holiday", () => {

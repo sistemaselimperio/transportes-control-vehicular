@@ -48,13 +48,10 @@ export const datesBetween = (from: IsoDate, to: IsoDate): IsoDate[] => Array.fro
 /** Sundays and holidays are shown but locked: nothing is allotted, moved, confirmed or noted on them. */
 export const isRestDay = (date: IsoDate, holidays: ReadonlySet<IsoDate>): boolean => weekday(date) === 0 || holidays.has(date);
 
-/** The Monday of the week of `?semana=`; anything invalid is the current week. */
-export function resolveWeek(value: unknown, today: IsoDate): IsoDate {
-  const date = isCalendarDay(value) ? value : today;
-  return addDays(date, -((weekday(date) + 6) % 7));
-}
+/** The first of the seven days shown: the one of `?semana=`, or today for anything invalid. */
+export const resolveWeek = (value: unknown, today: IsoDate): IsoDate => (isCalendarDay(value) ? value : today);
 
-export const shiftWeek = (monday: IsoDate, weeks: number): IsoDate => addDays(monday, weeks * 7);
+export const shiftWeek = (start: IsoDate, weeks: number): IsoDate => addDays(start, weeks * 7);
 
 /** Assigning, moving and confirming a day from today on needs an active vehicle; history can be corrected freely. */
 export const needsActiveVehicle = (dates: readonly IsoDate[], today: IsoDate): boolean => dates.some((date) => date >= today);
@@ -164,9 +161,9 @@ export interface MuleDay {
 /** The log keeps the id of a deleted vehicle but its allotment does not: that one is found by plate. */
 const changeKey = (row: { date: IsoDate; vehicleId: number | null; plate: string }): string => `${row.date}|${row.vehicleId ?? row.plate}`;
 
-/** The week from `monday`, one day per column. */
+/** The seven days from `start`, one per column. */
 export function buildMuleWeek({
-  monday,
+  start,
   today,
   mules,
   entries,
@@ -174,7 +171,7 @@ export function buildMuleWeek({
   notes,
   changes,
 }: {
-  monday: IsoDate;
+  start: IsoDate;
   today: IsoDate;
   mules: readonly Mule[];
   entries: readonly MuleEntry[];
@@ -192,7 +189,7 @@ export function buildMuleWeek({
     }
   }
 
-  return datesBetween(monday, addDays(monday, 6)).map((date) => {
+  return datesBetween(start, addDays(start, 6)).map((date) => {
     const ofDay = entries
       .filter((e) => e.date === date)
       .sort((a, b) => a.plate.localeCompare(b.plate))
@@ -222,7 +219,7 @@ export interface FreeMule {
   everyDay: boolean;
 }
 
-/** The days the free mulas are counted on: working days, from today on in the current week. */
+/** The days the free mulas are counted on: working days, from today on unless all are gone. */
 export function freeDays<T extends Pick<MuleDay, "date" | "marker">>(days: readonly T[], today: IsoDate): readonly T[] {
   const ahead = days.filter((d) => d.date >= today);
   const shown = ahead.length > 0 ? ahead : days;
@@ -235,8 +232,6 @@ const DAY_NAMES = ["domingo", "lunes", "martes", "miércoles", "jueves", "vierne
 export function freeDaysTitle(shown: ReadonlyArray<Pick<MuleDay, "date">>, today: IsoDate): string {
   const first = shown[0].date;
   const last = shown[shown.length - 1].date;
-  const monday = resolveWeek(first, today);
-  if (today <= monday || today > addDays(monday, 6)) return "Libres toda la semana";
   const lastName = DAY_NAMES[weekday(last)];
   if (first === last) return first === today ? "Libres hoy" : `Libres el ${lastName}`;
   return `Libres ${first === today ? "de hoy" : `del ${DAY_NAMES[weekday(first)]}`} al ${lastName}`;

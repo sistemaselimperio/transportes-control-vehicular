@@ -19,6 +19,7 @@ import type { TurnView } from "../domain/turn-board";
 import { addDays, bookingDateProblem, MAX_ADVANCE_DAYS } from "../domain/turn-calendar";
 import { MAX_STOPS } from "../domain/turn-stops";
 import { formatBogotaTime } from "../domain/turn-window";
+import { RestrictionNotice } from "./cargo-restriction";
 import { REMISSION_ACCEPT } from "./remission-upload";
 import { readRemission, uploadToStorage } from "./remission-io";
 import { SortableStops } from "./sortable-stops";
@@ -225,6 +226,7 @@ export function EditTurnForm({
           )}
         </div>
       )}
+      <RestrictionNotice dates={[date]} />
 
       <section aria-label="Paradas de la solicitud" className="space-y-2">
         <h3 className="text-sm font-semibold">

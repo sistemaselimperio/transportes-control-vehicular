@@ -575,6 +575,13 @@
       "when": 1798724425413,
       "tag": "0081_mule_comments",
       "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1798731947032,
+      "tag": "0082_cargo_bulletins",
+      "breakpoints": true
     }
   ]
 }

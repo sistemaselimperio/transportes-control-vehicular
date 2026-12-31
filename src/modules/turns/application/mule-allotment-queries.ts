@@ -4,7 +4,7 @@ import type { IsoDate } from "@/modules/shared/domain/dates";
 import { addDays, buildMuleWeek, type Mule, type MuleDay, type MuleGroup } from "../domain/mule-allotment";
 import { loadMuleChanges, loadMuleEntries, loadMuleGroupsOn, loadMuleNotes, loadMules } from "../infrastructure/mule-allotment-repository";
 
-export type MuleData = { canEdit: boolean; monday: IsoDate } & ({ ok: true; days: MuleDay[]; mules: Mule[]; holidaysFailed: boolean } | { ok: false });
+export type MuleData = { canEdit: boolean; start: IsoDate } & ({ ok: true; days: MuleDay[]; mules: Mule[]; holidaysFailed: boolean } | { ok: false });
 
 /** The holidays are informative: without them the week still loads and says so. */
 async function holidaysOrNull() {
@@ -16,21 +16,21 @@ async function holidaysOrNull() {
   }
 }
 
-export async function loadMuleData(canEdit: boolean, monday: IsoDate, today: IsoDate): Promise<MuleData> {
+export async function loadMuleData(canEdit: boolean, start: IsoDate, today: IsoDate): Promise<MuleData> {
   try {
-    const sunday = addDays(monday, 6);
+    const end = addDays(start, 6);
     const [entries, mules, notes, changes, holidays] = await Promise.all([
-      loadMuleEntries(monday, sunday),
+      loadMuleEntries(start, end),
       loadMules(),
-      loadMuleNotes(monday, sunday),
-      loadMuleChanges(monday, sunday),
+      loadMuleNotes(start, end),
+      loadMuleChanges(start, end),
       holidaysOrNull(),
     ]);
-    const days = buildMuleWeek({ monday, today, mules, entries, notes, changes, holidays: holidays ?? [] });
-    return { canEdit, monday, ok: true, days, mules, holidaysFailed: holidays === null };
+    const days = buildMuleWeek({ start, today, mules, entries, notes, changes, holidays: holidays ?? [] });
+    return { canEdit, start, ok: true, days, mules, holidaysFailed: holidays === null };
   } catch (e) {
     console.error("the mule allotment could not be read", e);
-    return { canEdit, monday, ok: false };
+    return { canEdit, start, ok: false };
   }
 }
 
