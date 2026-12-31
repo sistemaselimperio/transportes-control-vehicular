@@ -1,7 +1,7 @@
 /** Zod schemas for what the mule allotment actions receive from the browser. */
 import { z } from "zod";
 import { daysBetween } from "@/modules/shared/domain/dates";
-import { isCalendarDay, MAX_ASSIGN_DAYS, MULE_GROUPS, MULE_STATUSES } from "../domain/mule-allotment";
+import { isCalendarDay, MAX_ASSIGN_DAYS, MULE_COMMENT_MAX, MULE_GROUPS, MULE_STATUSES } from "../domain/mule-allotment";
 
 export const muleDateSchema = z.string("Elige una fecha.").refine(isCalendarDay, "Elige una fecha.");
 export const muleGroupSchema = z.enum(MULE_GROUPS, "Elige un grupo.");
@@ -46,7 +46,7 @@ const rowId = z.number().int().positive();
 export const undoMuleSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("added"), id: rowId, version: rowId }),
   z.object({ kind: z.literal("changed"), id: rowId, version: rowId, group: muleGroupSchema, status: muleStatusSchema }),
-  z.object({ kind: z.literal("removed"), date: muleDateSchema, vehicleId: rowId.nullable(), plate: z.string().min(1).max(20), group: muleGroupSchema, status: muleStatusSchema }),
+  z.object({ kind: z.literal("removed"), date: muleDateSchema, vehicleId: rowId.nullable(), plate: z.string().min(1).max(20), group: muleGroupSchema, status: muleStatusSchema, comment: z.string().max(MULE_COMMENT_MAX).default("") }),
 ]);
 
 export type MuleUndo = z.output<typeof undoMuleSchema>;

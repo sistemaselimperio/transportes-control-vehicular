@@ -1501,6 +1501,8 @@ export const muleAllotments = transportes.table(
     group: text("group_key").notNull(),
     /** pendiente or confirmada. */
     status: text().notNull().default("pendiente"),
+    /** What to know about this mula this day; empty when there is nothing. */
+    comment: text().notNull().default(""),
     version: integer().notNull().default(1),
     createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
     updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
@@ -1512,6 +1514,7 @@ export const muleAllotments = transportes.table(
     index("mule_allotments_date_idx").on(t.date),
     check("mule_allotments_group_valid", sql`${t.group} in ('esperanza', 'maria', 'yohana')`),
     check("mule_allotments_status_valid", sql`${t.status} in ('pendiente', 'confirmada')`),
+    check("mule_allotments_comment_length", sql`char_length(${t.comment}) <= 120`),
   ],
 );
 
@@ -1523,7 +1526,7 @@ export const muleAllotmentChanges = transportes.table(
     date: date({ mode: "string" }).notNull(),
     vehicleId: integer("vehicle_id"),
     plate: text().notNull(),
-    /** assign, move, confirm, unconfirm or remove. */
+    /** assign, move, confirm, unconfirm, comment or remove. */
     action: text().notNull(),
     fromGroup: text("from_group"),
     toGroup: text("to_group"),
@@ -1534,7 +1537,7 @@ export const muleAllotmentChanges = transportes.table(
   },
   (t) => [
     index("mule_allotment_changes_date_vehicle_idx").on(t.date, t.vehicleId),
-    check("mule_allotment_changes_action_valid", sql`${t.action} in ('assign', 'move', 'confirm', 'unconfirm', 'remove')`),
+    check("mule_allotment_changes_action_valid", sql`${t.action} in ('assign', 'move', 'confirm', 'unconfirm', 'comment', 'remove')`),
   ],
 );
 

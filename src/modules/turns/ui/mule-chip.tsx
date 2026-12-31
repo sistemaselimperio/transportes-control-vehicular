@@ -8,7 +8,7 @@ export const MULE_STATUS_META: Record<MuleStatus, { label: string; icon: typeof 
   confirmada: { label: "Confirmada", icon: CircleCheck, tone: "bg-ok text-ok-foreground ring-ok-foreground/25" },
 };
 
-/** One mula of a cell: plate, status (icon, words for screen readers and tone) and the alert of a stopped one. */
+/** One mula of a cell: plate, status (icon, words for screen readers and tone), the alert of a stopped one and the comment, whole in the detail. */
 export function MuleChip({ entry, onOpen }: { entry: MuleCellEntry; onOpen: (entry: MuleCellEntry) => void }) {
   const { label, icon: Icon, tone } = MULE_STATUS_META[entry.status];
   return (
@@ -34,6 +34,7 @@ export function MuleChip({ entry, onOpen }: { entry: MuleCellEntry; onOpen: (ent
           {entry.alert}
         </span>
       )}
+      {entry.comment && <span className="line-clamp-3 max-w-full text-center text-xs leading-4 break-words">{entry.comment}</span>}
     </button>
   );
 }

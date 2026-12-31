@@ -26,6 +26,7 @@ export const WEEK_PARAM = "semana";
 
 export const MAX_ASSIGN_DAYS = 31;
 export const DAY_NOTE_MAX = 120;
+export const MULE_COMMENT_MAX = 120;
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -133,6 +134,7 @@ export interface MuleEntry {
   plate: string;
   group: MuleGroup;
   status: MuleStatus;
+  comment: string;
   version: number;
   vehicleStatus: string | null;
 }

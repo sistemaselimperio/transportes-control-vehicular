@@ -137,7 +137,7 @@ describe("buildMuleWeek", () => {
     { id: 2, plate: "SKG-868", status: "IN_WORKSHOP" },
     { id: 3, plate: "TRN-084", status: "ACTIVE" },
   ];
-  const entry = (over: Partial<MuleEntry>): MuleEntry => ({ id: 1, date: "2026-12-30", vehicleId: 1, plate: "JSL-986", group: "maria", status: "pendiente", version: 1, vehicleStatus: "ACTIVE", ...over });
+  const entry = (over: Partial<MuleEntry>): MuleEntry => ({ id: 1, date: "2026-12-30", vehicleId: 1, plate: "JSL-986", group: "maria", status: "pendiente", comment: "", version: 1, vehicleStatus: "ACTIVE", ...over });
   const week = buildMuleWeek({
     monday: "2026-12-28",
     today: "2026-12-30",
@@ -176,7 +176,7 @@ describe("buildMuleWeek", () => {
       monday: "2026-12-28",
       today: "2026-12-30",
       mules: [],
-      entries: [{ id: 9, date: "2026-12-28", vehicleId: null, plate: "TRN-084", group: "maria", status: "pendiente", version: 1, vehicleStatus: null }],
+      entries: [{ id: 9, date: "2026-12-28", vehicleId: null, plate: "TRN-084", group: "maria", status: "pendiente", comment: "", version: 1, vehicleStatus: null }],
       holidays: [],
       notes: [],
       changes: [{ date: "2026-12-28", vehicleId: 7, plate: "TRN-084", by: "Leidy", at: new Date("2026-12-28T15:00:00Z") }],

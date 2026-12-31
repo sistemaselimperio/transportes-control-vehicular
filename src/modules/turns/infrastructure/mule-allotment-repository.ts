@@ -14,6 +14,7 @@ const recordColumns = {
   plate: muleAllotments.plate,
   group: muleAllotments.group,
   status: muleAllotments.status,
+  comment: muleAllotments.comment,
   version: muleAllotments.version,
 };
 

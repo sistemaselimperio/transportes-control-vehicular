@@ -1,0 +1,4 @@
+ALTER TABLE "transportes"."mule_allotment_changes" DROP CONSTRAINT "mule_allotment_changes_action_valid";--> statement-breakpoint
+ALTER TABLE "transportes"."mule_allotments" ADD COLUMN "comment" text DEFAULT '' NOT NULL;--> statement-breakpoint
+ALTER TABLE "transportes"."mule_allotment_changes" ADD CONSTRAINT "mule_allotment_changes_action_valid" CHECK ("transportes"."mule_allotment_changes"."action" in ('assign', 'move', 'confirm', 'unconfirm', 'comment', 'remove'));--> statement-breakpoint
+ALTER TABLE "transportes"."mule_allotments" ADD CONSTRAINT "mule_allotments_comment_length" CHECK (char_length("transportes"."mule_allotments"."comment") <= 120);

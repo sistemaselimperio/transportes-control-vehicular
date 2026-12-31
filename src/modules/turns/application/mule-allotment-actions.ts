@@ -94,6 +94,13 @@ export async function setMuleStatusAction(seen: unknown, status: unknown): Promi
   });
 }
 
+export async function saveMuleCommentAction(seen: unknown, comment: unknown): Promise<TurnActionResult> {
+  return run(async (actor) => {
+    await commands.setComment(actor, muleSeenSchema.parse(seen), z.string().parse(comment));
+    return "Comentario guardado.";
+  });
+}
+
 export async function confirmMuleDayAction(date: unknown): Promise<TurnActionResult> {
   return run(async (actor) => {
     const { confirmed, skipped } = await commands.confirmDay(actor, muleDateSchema.parse(date));

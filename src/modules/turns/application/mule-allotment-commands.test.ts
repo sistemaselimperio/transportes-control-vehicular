@@ -15,7 +15,7 @@ const fleet: MuleVehicle[] = [
   { id: 4, plate: "TRN-084", status: "ACTIVE", className: "Tractocamión" },
 ];
 
-const record = (over: Partial<MuleRecord> = {}): MuleRecord => ({ id: 1, date: "2026-12-30", vehicleId: 1, plate: "JSL-986", group: "maria", status: "pendiente", version: 1, ...over });
+const record = (over: Partial<MuleRecord> = {}): MuleRecord => ({ id: 1, date: "2026-12-30", vehicleId: 1, plate: "JSL-986", group: "maria", status: "pendiente", comment: "", version: 1, ...over });
 
 /** In-memory ports: one transaction at a time, rolled back when the command throws. */
 function fake(initial: MuleRecord[] = [], holidays: () => Promise<string[]> = async () => []) {
@@ -46,8 +46,8 @@ function fake(initial: MuleRecord[] = [], holidays: () => Promise<string[]> = as
           async update(id, version, changes) {
             const i = match(id, version);
             if (i < 0) return false;
-            const { group = rows[i].group, status = rows[i].status } = changes;
-            rows[i] = { ...rows[i], group, status, version: version + 1 };
+            const { group = rows[i].group, status = rows[i].status, comment = rows[i].comment } = changes;
+            rows[i] = { ...rows[i], group, status, comment, version: version + 1 };
             return true;
           },
           async remove(id, version) {
@@ -87,6 +87,7 @@ describe("permissions", () => {
       () => t.commands.assign(other, assign()),
       () => t.commands.move(other, seen, "yohana"),
       () => t.commands.setStatus(other, seen, "confirmada"),
+      () => t.commands.setComment(other, seen, "x"),
       () => t.commands.confirmDay(other, "2026-12-30"),
       () => t.commands.remove(other, seen),
       () => t.commands.saveNote(other, "2026-12-30", "x"),
@@ -297,9 +298,9 @@ describe("drop and undo", () => {
 
   it("applies the vehicle rules to an undo", async () => {
     const stopped = fake();
-    await expect(stopped.commands.undo(leidy, { kind: "removed", date: "2026-12-30", vehicleId: 2, plate: "SKG-868", group: "maria", status: "pendiente" })).rejects.toBeInstanceOf(TurnError);
+    await expect(stopped.commands.undo(leidy, { kind: "removed", date: "2026-12-30", vehicleId: 2, plate: "SKG-868", group: "maria", status: "pendiente", comment: "" })).rejects.toBeInstanceOf(TurnError);
     expect(stopped.rows()).toEqual([]);
-    await stopped.commands.undo(leidy, { kind: "removed", date: "2026-12-29", vehicleId: 2, plate: "SKG-868", group: "maria", status: "confirmada" });
+    await stopped.commands.undo(leidy, { kind: "removed", date: "2026-12-29", vehicleId: 2, plate: "SKG-868", group: "maria", status: "confirmada", comment: "" });
     expect(stopped.rows()).toMatchObject([{ plate: "SKG-868", status: "confirmada" }]);
   });
 });
@@ -331,5 +332,40 @@ describe("notes", () => {
 
   it("refuses more than 120 characters", async () => {
     await expect(fake().commands.saveNote(leidy, "2026-12-30", "a".repeat(121))).rejects.toBeInstanceOf(TurnError);
+  });
+});
+
+describe("comment", () => {
+  it("saves it trimmed, keeping group and status, and logs it", async () => {
+    const t = fake([record({ status: "confirmada" })]);
+    await t.commands.setComment(leidy, seen, "  Sale 5am ");
+    expect(t.rows()).toEqual([record({ status: "confirmada", comment: "Sale 5am", version: 2 })]);
+    expect(t.log()).toMatchObject([{ action: "comment", fromGroup: "maria", toGroup: "maria", toStatus: "confirmada", changedBy: "leidy" }]);
+  });
+
+  it("clears it with an empty text and writes nothing when it is the same", async () => {
+    const t = fake([record({ comment: "Sale 5am" })]);
+    await t.commands.setComment(leidy, seen, "Sale 5am");
+    expect(t.log()).toEqual([]);
+    await t.commands.setComment(leidy, seen, " ");
+    expect(t.rows()[0]).toMatchObject({ comment: "", version: 2 });
+  });
+
+  it("refuses a long text, an old version and a locked day, but not a stopped mula", async () => {
+    const t = fake([record({ vehicleId: 2, plate: "SKG-868" }), record({ id: 2, date: "2027-01-01" })], async () => ["2027-01-01"]);
+    await expect(t.commands.setComment(leidy, seen, "x".repeat(121))).rejects.toBeInstanceOf(TurnError);
+    await expect(t.commands.setComment(leidy, { id: 1, version: 9 }, "x")).rejects.toBeInstanceOf(TurnError);
+    await expect(t.commands.setComment(leidy, { id: 2, version: 1 }, "x")).rejects.toBeInstanceOf(TurnError);
+    await t.commands.setComment(leidy, seen, "Sale del taller el viernes");
+    expect(t.rows()[0].comment).toBe("Sale del taller el viernes");
+  });
+
+  it("stays when the group changes and comes back when a removal is undone", async () => {
+    const t = fake([record({ comment: "Sale 5am" })]);
+    await t.commands.move(leidy, seen, "yohana");
+    expect(t.rows()[0]).toMatchObject({ group: "yohana", comment: "Sale 5am" });
+    const undo = await t.commands.remove(leidy, { id: 1, version: 2 });
+    await t.commands.undo(leidy, undo);
+    expect(t.rows()[0]).toMatchObject({ group: "yohana", comment: "Sale 5am" });
   });
 });

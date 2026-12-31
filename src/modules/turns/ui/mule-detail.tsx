@@ -9,12 +9,13 @@ import { cn } from "@/lib/utils";
 import { formatShortDate, formatTimeInBogota, todayInBogota } from "@/modules/shared/domain/dates";
 import { moveMuleAction, removeMuleAction, setMuleStatusAction } from "../application/mule-allotment-actions";
 import { groupName, MULE_GROUPS, type MuleCellEntry } from "../domain/mule-allotment";
+import { MuleCommentForm } from "./mule-comment-form";
 import { ScheduleConfirm } from "./load-schedule-confirm";
 import { MULE_STATUS_META } from "./mule-chip";
 import { BTN, FIELD } from "./turn-styles";
 import { useTurnAction } from "./use-turn-action";
 
-/** One mula on one day: status, last change and, for the admin, confirm, change of group and removal. A `locked` day only allows the removal. */
+/** One mula on one day: status, comment, last change and, for the admin, confirm, change of group and removal. A `locked` day only allows the removal. */
 export function MuleDetail({ entry, canEdit, locked, onDone }: { entry: MuleCellEntry; canEdit: boolean; locked: boolean; onDone: () => void }) {
   const { run, pending } = useTurnAction();
   const [removing, setRemoving] = useState(false);
@@ -37,6 +38,7 @@ export function MuleDetail({ entry, canEdit, locked, onDone }: { entry: MuleCell
           </span>
         )}
       </p>
+      {entry.comment && (!canEdit || locked) && <p className="break-words">{entry.comment}</p>}
       <p className="text-muted-foreground">
         {entry.lastChange
           ? `Último cambio: ${entry.lastChange.by ?? "usuario eliminado"} · ${formatShortDate(todayInBogota(entry.lastChange.at))}, ${formatTimeInBogota(entry.lastChange.at)}`
@@ -55,6 +57,8 @@ export function MuleDetail({ entry, canEdit, locked, onDone }: { entry: MuleCell
               ))}
             </NativeSelect>
           </Field>}
+          {/* The key takes in a comment someone else just saved. */}
+          {!locked && <MuleCommentForm key={entry.comment} seen={seen} comment={entry.comment} onDone={onDone} />}
           {removing ? (
             <ScheduleConfirm
               label={`Confirmar: quitar ${entry.plate}`}

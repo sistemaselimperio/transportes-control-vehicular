@@ -10,6 +10,7 @@ import {
   DAY_NOTE_MAX,
   isMuleClass,
   isRestDay,
+  MULE_COMMENT_MAX,
   needsActiveVehicle,
   planAssignment,
   type MuleClash,
@@ -33,6 +34,8 @@ export interface MuleRecord {
   plate: string;
   group: MuleGroup;
   status: MuleStatus;
+  /** Of this mula on this day; empty when there is none. */
+  comment: string;
   version: number;
 }
 
@@ -43,7 +46,7 @@ export interface MuleVehicle {
   className: string;
 }
 
-export type MuleLogAction = "assign" | "move" | "confirm" | "unconfirm" | "remove";
+export type MuleLogAction = "assign" | "move" | "confirm" | "unconfirm" | "comment" | "remove";
 
 export interface MuleLogEntry {
   date: IsoDate;
@@ -60,7 +63,7 @@ export interface MuleLogEntry {
 
 export type NewMule = Omit<MuleRecord, "id" | "version"> & { createdBy: string };
 
-export type MuleChanges = Partial<Pick<MuleRecord, "group" | "status">> & { updatedBy: string };
+export type MuleChanges = Partial<Pick<MuleRecord, "group" | "status" | "comment">> & { updatedBy: string };
 
 /** What a transaction offers. */
 export interface MuleTx {
@@ -130,7 +133,7 @@ export function createMuleCommands(ports: MulePorts, clock: () => Date = () => n
     assertVehicleAssignable(vehicle.status);
   }
 
-  async function write(tx: MuleTx, actor: MuleActor, row: MuleRecord, action: MuleLogAction, changes: Partial<Pick<MuleRecord, "group" | "status">>): Promise<void> {
+  async function write(tx: MuleTx, actor: MuleActor, row: MuleRecord, action: MuleLogAction, changes: Partial<Pick<MuleRecord, "group" | "status" | "comment">>): Promise<void> {
     if (!(await tx.update(row.id, row.version, { ...changes, updatedBy: actor.userId }))) throw new TurnError(MULE_CHANGED);
     await tx.log([entry(actor, row, action, row, { ...row, ...changes })]);
   }
@@ -170,7 +173,7 @@ export function createMuleCommands(ports: MulePorts, clock: () => Date = () => n
     const plan = planAssignment(dates, group, existing, decisions);
     if (!plan.ok) return plan;
     const added: number[] = [];
-    for (const date of plan.inserts) added.push(await insert(tx, actor, { date, vehicleId, plate: vehicle.plate, group, status: "pendiente" }));
+    for (const date of plan.inserts) added.push(await insert(tx, actor, { date, vehicleId, plate: vehicle.plate, group, status: "pendiente", comment: "" }));
     for (const row of existing.filter((r) => plan.moves.includes(r.date))) {
       await write(tx, actor, row, "move", { group, status: "pendiente" });
     }
@@ -211,11 +214,11 @@ export function createMuleCommands(ports: MulePorts, clock: () => Date = () => n
       assertAdmin(actor);
       await ports.transaction(async (tx) => {
         if (undo.kind === "removed") {
-          const { date, group, status } = undo;
+          const { date, group, status, comment } = undo;
           const vehicle = undo.vehicleId === null ? null : await tx.lockVehicle(undo.vehicleId);
           assertUsable(date, vehicle);
           if (vehicle && (await tx.ofVehicle(vehicle.id, date, date)).length > 0) throw new TurnError(MULE_CHANGED);
-          await insert(tx, actor, { date, vehicleId: vehicle?.id ?? null, plate: vehicle?.plate ?? undo.plate, group, status });
+          await insert(tx, actor, { date, vehicleId: vehicle?.id ?? null, plate: vehicle?.plate ?? undo.plate, group, status, comment });
           return;
         }
         const { row, vehicle } = await seenRow(tx, undo);
@@ -248,6 +251,19 @@ export function createMuleCommands(ports: MulePorts, clock: () => Date = () => n
         if (row.status === status) return;
         if (status === "confirmada") assertUsable(row.date, vehicle);
         await write(tx, actor, row, status === "confirmada" ? "confirm" : "unconfirm", { status });
+      });
+    },
+
+    /** The comment of one mula on one day; an empty one clears it. Allowed on a stopped mula: it may say why. */
+    async setComment(actor: MuleActor, seen: MuleSeen, text: string): Promise<void> {
+      assertAdmin(actor);
+      const comment = text.trim();
+      if (comment.length > MULE_COMMENT_MAX) throw new TurnError(`El comentario no puede pasar de ${MULE_COMMENT_MAX} caracteres.`);
+      const workdays = await workdayFilter();
+      await ports.transaction(async (tx) => {
+        const { row } = await seenRow(tx, seen);
+        workdays([row.date]);
+        if (row.comment !== comment) await write(tx, actor, row, "comment", { comment });
       });
     },
 
@@ -284,8 +300,8 @@ export function createMuleCommands(ports: MulePorts, clock: () => Date = () => n
       return ports.transaction(async (tx): Promise<MuleUndo> => {
         const { row } = await seenRow(tx, seen);
         await removeRow(tx, actor, row);
-        const { date, vehicleId, plate, group, status } = row;
-        return { kind: "removed", date, vehicleId, plate, group, status };
+        const { date, vehicleId, plate, group, status, comment } = row;
+        return { kind: "removed", date, vehicleId, plate, group, status, comment };
       });
     },
 
