@@ -190,46 +190,44 @@ export function ChristmasScene() {
   );
 }
 
-/** Deterministic integer generator (same output on server and client). */
-function lcg(seed: number) {
-  let state = seed;
-  return () => {
-    state = (state * 1103515245 + 12345) & 0x7fffffff;
-    return state / 0x7fffffff;
-  };
-}
+const MIDNIGHT = "#0f2147";
+const CHAMPAGNE = "#ffe9a8";
 
-/** Needle strokes along the top edge of the sign, one path per green. */
-function signNeedles() {
-  const rand = lcg(11);
-  const paths = { dark: "", mid: "", light: "" };
-  for (const layer of ["dark", "mid", "light"] as const) {
-    for (let i = 0; i < (layer === "light" ? 34 : 52); i++) {
-      const x = 10 + rand() * 230;
-      const y = 19 + (rand() - 0.5) * 3;
-      const up = rand() < 0.5 ? -1 : 1;
-      const angle = (rand() - 0.5) * 2.2;
-      const len = layer === "light" ? 5 + rand() * 4 : 7 + rand() * 5;
-      const x2 = x + Math.sin(angle) * len;
-      const y2 = y + up * Math.cos(angle) * len;
-      paths[layer] += `M${x.toFixed(1)} ${y.toFixed(1)}L${x2.toFixed(1)} ${y2.toFixed(1)}`;
-    }
-  }
-  return paths;
-}
-const SIGN_NEEDLES = signNeedles();
-
-const SIGN_BULBS = [
-  { x: 56, y: 27, color: "#e11d2e" },
-  { x: 100, y: 29, color: "#2563eb" },
-  { x: 150, y: 28, color: "#facc15" },
-  { x: 196, y: 27, color: "#16a34a" },
+/** Fireworks over the edges of the sign: center, radius and color. */
+const SIGN_FIREWORKS = [
+  { x: 26, y: 19, r: 15, color: "#ffd75e" },
+  { x: 74, y: 15, r: 9, color: "#5ec8ff" },
+  { x: 176, y: 15, r: 9, color: "#ff6b81" },
+  { x: 224, y: 19, r: 15, color: "#ffd75e" },
 ] as const;
 
+const SIGN_CONFETTI = [
+  { x: 24, y: 45, color: "#ff6b81" },
+  { x: 31, y: 56, color: "#5ec8ff" },
+  { x: 52, y: 58, color: "#ffd75e" },
+  { x: 98, y: 27, color: "#ff6b81" },
+  { x: 152, y: 27, color: "#5ec8ff" },
+  { x: 198, y: 58, color: "#ffd75e" },
+  { x: 219, y: 56, color: "#ff6b81" },
+  { x: 226, y: 45, color: "#5ec8ff" },
+] as const;
+
+/** Twelve rays, long and short in turn, leaving the center of the burst open. */
+function fireworkRays(x: number, y: number, r: number): string {
+  let path = "";
+  for (let i = 0; i < 12; i++) {
+    const angle = (i * Math.PI) / 6;
+    const end = i % 2 === 0 ? r : r * 0.68;
+    const point = (length: number) => `${(x + Math.cos(angle) * length).toFixed(1)} ${(y + Math.sin(angle) * length).toFixed(1)}`;
+    path += `M${point(r * 0.28)}L${point(end)}`;
+  }
+  return path;
+}
+
 /**
- * "Felices Fiestas" board hung from two gold cords, with a pine sprig, baubles and blinking bulbs
- * across its top edge. Shown only in season and only from `xl`, in the middle of the page header
- * (the season CSS turns the header into three columns there). Decorative.
+ * "Feliz Año Nuevo" board: midnight blue with a gold frame, hung from two gold cords, with blinking
+ * fireworks over its top edge and confetti. Shown only in season and only from `xl`, in the middle of
+ * the page header (the season CSS turns the header into three columns there). Decorative.
  */
 export function FestiveSign() {
   return (
@@ -238,31 +236,21 @@ export function FestiveSign() {
         <g fill="none" stroke="#d9a42a" strokeWidth="1.6" strokeLinecap="round">
           <path d="M48 19 L125 3 L202 19" />
         </g>
-        <circle cx="125" cy="3" r="2.6" fill="#e0a82e" stroke={OUTLINE} strokeWidth="0.8" />
-        <rect x="8" y="17" width="234" height="49" rx="9" fill="#b3122a" stroke="#7a0b1a" strokeWidth="1.5" />
-        <rect x="13" y="22" width="224" height="39" rx="6" fill="none" stroke="#8f0d20" strokeWidth="2" />
-        <text x="125" y="50" textAnchor="middle" fontSize="23" fontWeight="800" fill="#fff6e3" style={{ letterSpacing: "0.01em" }}>
-          Felices Fiestas
-        </text>
-        <rect x="6" y="14.5" width="238" height="8" rx="4" fill="#173f20" />
-        <g strokeWidth="2.4" strokeLinecap="round" fill="none">
-          <path d={SIGN_NEEDLES.dark} stroke={PINE_DARK} />
-          <path d={SIGN_NEEDLES.mid} stroke={PINE_MID} />
-          <path d={SIGN_NEEDLES.light} stroke={PINE_LIGHT} />
-        </g>
-        <g stroke={OUTLINE} strokeWidth="0.8">
-          <circle cx="30" cy="22" r="5.5" fill={RED} />
-          <circle cx="78" cy="25" r="5" fill={GOLD} />
-          <circle cx="124" cy="22" r="5.5" fill={RED} />
-          <circle cx="174" cy="25" r="5" fill={GOLD} />
-          <circle cx="218" cy="22" r="5.5" fill={RED} />
-        </g>
-        {SIGN_BULBS.map((b, i) => (
-          <g key={b.x}>
-            <rect x={b.x - 2} y={b.y - 5} width="4" height="3" fill="#14532d" />
-            <ellipse cx={b.x} cy={b.y} rx="3.4" ry="4.6" fill={b.color} stroke={OUTLINE} strokeWidth="0.8" className="xmas-blink" style={{ "--i": i * 2 + 1 } as CSSProperties} />
+        <circle cx="125" cy="3" r="2.6" fill={GOLD} stroke={OUTLINE} strokeWidth="0.8" />
+        <rect x="8" y="17" width="234" height="49" rx="9" fill={MIDNIGHT} stroke="#d9a42a" strokeWidth="2" />
+        <rect x="13" y="22" width="224" height="39" rx="6" fill="none" stroke="#d9a42a" strokeOpacity="0.45" strokeWidth="1" />
+        {SIGN_CONFETTI.map((c, i) => (
+          <rect key={`${c.x}-${c.y}`} x={c.x - 1.6} y={c.y - 1} width="3.2" height="2" rx="0.5" fill={c.color} transform={`rotate(${i * 47} ${c.x} ${c.y})`} />
+        ))}
+        {SIGN_FIREWORKS.map((f, i) => (
+          <g key={f.x} className="xmas-blink" style={{ "--i": i * 2 + 1 } as CSSProperties}>
+            <path d={fireworkRays(f.x, f.y, f.r)} fill="none" stroke={OUTLINE} strokeWidth="3" strokeLinecap="round" />
+            <path d={fireworkRays(f.x, f.y, f.r)} fill="none" stroke={f.color} strokeWidth="1.8" strokeLinecap="round" />
           </g>
         ))}
+        <text x="125" y="50" textAnchor="middle" fontSize="22" fontWeight="800" fill={CHAMPAGNE} style={{ letterSpacing: "0.01em" }}>
+          Feliz Año Nuevo
+        </text>
       </svg>
     </div>
   );
