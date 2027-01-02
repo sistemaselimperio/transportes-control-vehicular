@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { currentDay } from "@/lib/current-day";
-import { canAssignDrivers, canEditVehicleCapacity, canEditVehicles, canManageSection, canRenewVehicleDocuments, canManageVehicleFiles, canTransferVehicles, canViewSection } from "@/lib/permissions";
+import { canAssignDrivers, canChangeVehicleStatus, canEditVehicleCapacity, canEditVehicles, canManageSection, canRenewVehicleDocuments, canManageVehicleFiles, canTransferVehicles, canViewSection } from "@/lib/permissions";
 import { requireSectionAccess } from "@/lib/session";
 import { listTrailerTireEvents } from "@/modules/trailer-tires/infrastructure/tire-event-repository";
 import { isTrailerClass } from "@/modules/vehicles/domain/trailer";
@@ -47,6 +47,7 @@ export default async function Page({
     <VehicleDetailView
       detail={detail}
       readOnly={!canEditVehicles(role)}
+      canChangeStatus={canChangeVehicleStatus(role)}
       filesReadOnly={!canManageVehicleFiles(role)}
       canOpenLogbook={canViewSection(role, "logbook")}
       allowed={[...(canAssignDrivers(role) ? (["driver"] as const) : []), ...(canEditVehicleCapacity(role) ? (["capacity"] as const) : []), ...(canRenewVehicleDocuments(role) ? (["document", "tax"] as const) : [])]}

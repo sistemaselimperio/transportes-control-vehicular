@@ -1,7 +1,7 @@
 import { DeleteAllButton } from "@/components/app/delete-all-button";
 import { PageHeader } from "@/components/app/page-header";
 import { currentDay } from "@/lib/current-day";
-import { canDeleteVehicles, canEditVehicleCapacity, canEditVehicles } from "@/lib/permissions";
+import { canChangeVehicleStatus, canDeleteVehicles, canEditVehicleCapacity, canEditVehicles } from "@/lib/permissions";
 import { requireSectionAccess } from "@/lib/session";
 import { deleteAllVehiclesAction } from "@/modules/vehicles/application/vehicle-actions";
 import { getVehicleFormOptions, listVehicleRows } from "@/modules/vehicles/application/vehicle-queries";
@@ -45,7 +45,7 @@ export default async function Page({
           )
         }
       />
-      <VehicleGrid rows={rows} group={group} canEdit={editable} canEditCapacity={canEditVehicleCapacity(role)} />
+      <VehicleGrid rows={rows} group={group} canChangeStatus={canChangeVehicleStatus(role)} canEditCapacity={canEditVehicleCapacity(role)} />
     </section>
   );
 }

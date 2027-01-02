@@ -255,6 +255,7 @@ function FileHeader({ r, trailerPlate }: { r: VehicleGridRow; trailerPlate: stri
 export function VehicleDetailView({
   detail,
   readOnly = false,
+  canChangeStatus,
   allowed,
   denied,
   filesReadOnly = readOnly,
@@ -283,6 +284,8 @@ export function VehicleDetailView({
   /** The vehicle's logbook filtered by `historySearch`; replaces the file's own when the Bitácora tab is searched. */
   searchedLogbook?: VehicleLogbook | null;
   readOnly?: boolean;
+  /** Whether the user may change the status (see `FileActions`). */
+  canChangeStatus?: boolean;
   /** Actions a read-only user may still run (see `FileActions`). */
   allowed?: readonly ActionKey[];
   /** Actions hidden even when the user can edit (see `FileActions`). */
@@ -307,6 +310,7 @@ export function VehicleDetailView({
         technical={r.technical}
         current={{ owner: r.ownerName, driver: null }}
         readOnly={readOnly}
+        canChangeStatus={canChangeStatus}
         allowed={allowed}
         denied={denied}
       >
@@ -349,6 +353,7 @@ export function VehicleDetailView({
       technical={r.technical}
       current={{ owner: r.ownerName, driver: r.driverName }}
       readOnly={readOnly}
+      canChangeStatus={canChangeStatus}
       allowed={allowed}
       denied={denied}
     >

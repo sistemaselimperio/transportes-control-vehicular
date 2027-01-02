@@ -58,12 +58,12 @@ const sortToValue = (s: SortingState) =>
 export function VehicleGrid({
   rows: serverRows,
   group,
-  canEdit = false,
+  canChangeStatus = false,
   canEditCapacity = false,
 }: {
   rows: VehicleGridRow[];
   /** Whether the user may change statuses: turns on the multi-select. */
-  canEdit?: boolean;
+  canChangeStatus?: boolean;
   /** Whether the user may use the "Editar capacidades" mode. */
   canEditCapacity?: boolean;
   /** Owner group from the sidebar (`?grupo=`). */
@@ -144,7 +144,7 @@ export function VehicleGrid({
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const selectable = visible.filter((r) => r.vehicleStatus !== "SOLD").map((r) => r.plate);
   const selectedPlates = selectable.filter((p) => picked.has(p));
-  const selection: FleetSelection | undefined = canEdit
+  const selection: FleetSelection | undefined = canChangeStatus
     ? {
         selected: picked,
         selectable,
@@ -264,7 +264,7 @@ export function VehicleGrid({
           </div>
         </div>
 
-        {canEdit && <FleetBulkBar plates={selectedPlates} onClear={() => setPicked(new Set())} />}
+        {canChangeStatus && <FleetBulkBar plates={selectedPlates} onClear={() => setPicked(new Set())} />}
 
         {visible.length === 0 ? (
           <div className="rounded-2xl border border-dashed bg-card/60 px-6 py-12 text-center">

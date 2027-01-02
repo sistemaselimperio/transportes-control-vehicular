@@ -2,7 +2,7 @@ import { headers } from "next/headers";
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
-import { canAssignDrivers, canDeleteVehicles, canDeliverOrders, canEditVehicleCapacity, canEditVehicles, canRenewVehicleDocuments, canManageSection, canManageVehicleFiles, canTransferVehicles, canUseCoteroPayments, canUseHumanResources, dailyCashAccess, canManageCompanyPoints, canUseTurns, canUsePettyCash, canViewSection, ForbiddenError, homePath, parseRole, type Section } from "@/lib/permissions";
+import { canAssignDrivers, canChangeVehicleStatus, canDeleteVehicles, canDeliverOrders, canEditVehicleCapacity, canEditVehicles, canRenewVehicleDocuments, canManageSection, canManageVehicleFiles, canTransferVehicles, canUseCoteroPayments, canUseHumanResources, dailyCashAccess, canManageCompanyPoints, canUseTurns, canUsePettyCash, canViewSection, ForbiddenError, homePath, parseRole, type Section } from "@/lib/permissions";
 
 /** The session of this request, read once however many components ask. Reads headers: request time only. */
 export const getRequestSession = cache(async () => auth.api.getSession({ headers: await headers() }));
@@ -78,6 +78,13 @@ export async function requireDriverAssigner() {
 export async function requireCapacityEditor() {
   const session = await requireSession();
   if (!canEditVehicleCapacity(parseRole(session.user.role))) throw new ForbiddenError();
+  return session;
+}
+
+/** Changing the status of one or several vehicles: staff and whoever edits vehicles. Throws `ForbiddenError` otherwise. */
+export async function requireStatusChanger() {
+  const session = await requireSession();
+  if (!canChangeVehicleStatus(parseRole(session.user.role))) throw new ForbiddenError();
   return session;
 }
 

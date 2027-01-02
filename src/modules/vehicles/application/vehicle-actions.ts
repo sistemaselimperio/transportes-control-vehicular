@@ -9,7 +9,7 @@ import type { ZodType } from "zod";
 import { ZodError } from "zod";
 import { expireAfterAction } from "@/lib/cache-invalidation";
 import { ForbiddenError } from "@/lib/permissions";
-import { requireCapacityEditor, requireDocumentRenewer, requireDriverAssigner, requireVehicleDeleter, requireVehicleEditor, requireVehicleTransferer } from "@/lib/session";
+import { requireCapacityEditor, requireDocumentRenewer, requireDriverAssigner, requireStatusChanger, requireVehicleDeleter, requireVehicleEditor, requireVehicleTransferer } from "@/lib/session";
 import { todayInBogota } from "@/modules/shared/domain/dates";
 import { RuleError } from "../domain/vehicle-rules";
 import { vehicleCommandRepository } from "../infrastructure/vehicle-command-repository";
@@ -43,7 +43,7 @@ function parse<T>(schema: ZodType<T>, data: unknown): T {
 
 const formValues = (fd: FormData) => Object.fromEntries(fd.entries());
 
-/** `guard` decides who may run the command; every vehicle write needs a vehicle editor except the driver, capacity, documents and tax changes and deletion. */
+/** `guard` decides who may run the command; every vehicle write needs a vehicle editor except the driver, capacity, status, documents and tax changes and deletion. */
 async function run(fn: () => Promise<CommandResult>, guard: () => Promise<unknown> = requireVehicleEditor): Promise<ActionResult> {
   try {
     await guard();
@@ -163,11 +163,12 @@ export async function updateKmAction(plate: string, fd: FormData): Promise<Actio
   });
 }
 
+/** Open to staff too, so it has its own guard instead of the vehicle editor's. */
 export async function changeStatusAction(plate: string, fd: FormData): Promise<ActionResult> {
   return run(async () => {
     const v = parse(statusSchema, formValues(fd));
     return commands.changeStatus(parse(plateSchema, plate), v.status);
-  });
+  }, requireStatusChanger);
 }
 
 /** The fleet list's multi-select: one status (never SOLD) for several vehicles. Same guard as the single change. */
@@ -175,7 +176,7 @@ export async function changeStatusBulkAction(input: { plates: string[]; status: 
   return run(async () => {
     const v = parse(bulkStatusSchema, input);
     return commands.changeStatusBulk(v.plates, v.status);
-  });
+  }, requireStatusChanger);
 }
 
 /** Anchors the chosen trailer to this tractor, or clears it when none is chosen. */

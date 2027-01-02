@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   canAssignDrivers,
+  canChangeVehicleStatus,
   canDeleteVehicles,
   canDeliverOrders,
   canEditVehicleCapacity,
@@ -223,6 +224,23 @@ describe("canEditVehicleCapacity", () => {
 
   it.each<Role>(["dispatcher", "loader"])("denies %s", (role) => {
     expect(canEditVehicleCapacity(role)).toBe(false);
+  });
+});
+
+describe("canChangeVehicleStatus", () => {
+  it("lets staff change a vehicle's status even though it only reads the fleet", () => {
+    expect(canChangeVehicleStatus("staff")).toBe(true);
+    expect(canEditVehicles("staff")).toBe(false);
+  });
+
+  it("lets everyone who edits vehicles change it too", () => {
+    for (const role of ROLES) {
+      if (canEditVehicles(role)) expect(canChangeVehicleStatus(role)).toBe(true);
+    }
+  });
+
+  it.each<Role>(["dispatcher", "loader", "hr", "enturner"])("denies %s", (role) => {
+    expect(canChangeVehicleStatus(role)).toBe(false);
   });
 });
 

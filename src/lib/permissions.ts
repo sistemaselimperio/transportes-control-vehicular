@@ -26,6 +26,7 @@
  * `canManageVehicleFiles` and `canTransferVehicles` (sell, transfer owner) say who may do each one.
  * Changing a vehicle's driver (`canAssignDrivers`) is open to whoever manages drivers or edits vehicles.
  * Editing only a vehicle's capacity (`canEditVehicleCapacity`) is open to staff and to whoever edits vehicles.
+ * Changing a vehicle's status, one or several (`canChangeVehicleStatus`), is open to the same.
  * Registering a vehicle's documents (SOAT, tecno, policies) and its tax (`canRenewVehicleDocuments`) is open to the same.
  *
  * The hr role (Yolima) has no transport section at all: she works only in human resources, which
@@ -171,6 +172,11 @@ export function canAssignDrivers(role: Role): boolean {
 
 /** Edit only a vehicle's capacity (tons): staff, which otherwise only reads the fleet, and whoever edits vehicles. */
 export function canEditVehicleCapacity(role: Role): boolean {
+  return role === "staff" || canEditVehicles(role);
+}
+
+/** Change the status (active, idle, workshop) of one or several vehicles: staff, which otherwise only reads the fleet, and whoever edits vehicles. */
+export function canChangeVehicleStatus(role: Role): boolean {
   return role === "staff" || canEditVehicles(role);
 }
 

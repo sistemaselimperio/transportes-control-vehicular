@@ -80,6 +80,8 @@ interface FileActionsContext {
   status: VehicleStatus;
   /** No action control shows: the vehicle is sold or the user may only read. */
   locked: boolean;
+  /** Whether the status control shows; never on a sold vehicle. */
+  canChangeStatus: boolean;
   /** Whether one action's control shows: unlocked, or one of the few a read-only user may still run. */
   canOpen: (key: ActionKey) => boolean;
   open: (key: ActionKey) => void;
@@ -108,6 +110,7 @@ export function FileActions({
   technical,
   current,
   readOnly = false,
+  canChangeStatus = !readOnly,
   allowed = [],
   denied = [],
   children,
@@ -124,6 +127,8 @@ export function FileActions({
   current: { owner: string | null; driver: string | null };
   /** The user cannot change anything: every action control is hidden. */
   readOnly?: boolean;
+  /** Whether the user may change the status; follows `readOnly` unless told otherwise (staff may). */
+  canChangeStatus?: boolean;
   /** Actions still open to a read-only user (staff may change the driver and the capacity). */
   allowed?: readonly ActionKey[];
   /** Actions hidden even from a user who can edit (the assistant cannot sell or transfer). */
@@ -155,6 +160,7 @@ export function FileActions({
         plate,
         status,
         locked: readOnly || status === "SOLD",
+        canChangeStatus: canChangeStatus && status !== "SOLD",
         canOpen: (key) => status !== "SOLD" && (readOnly ? allowed.includes(key) : !denied.includes(key)),
         open: (key) => {
           setMessage(null);
@@ -277,13 +283,14 @@ const STATUS_CHOICES: Array<{ value: Exclude<VehicleStatus, "SOLD">; label: stri
 
 /**
  * Operational status as a segmented control: one tap saves it, no panel. The pick shows at
- * once (optimistic) and falls back if the server refuses. Hidden once the vehicle is sold.
+ * once (optimistic) and falls back if the server refuses. Hidden once the vehicle is sold
+ * or when the user may not change it.
  */
 export function StatusSwitch() {
-  const { plate, status, locked, notify } = useFileActions();
+  const { plate, status, canChangeStatus, notify } = useFileActions();
   const [shown, setShown] = useOptimistic(status);
   const [pending, startTransition] = useTransition();
-  if (locked) return null;
+  if (!canChangeStatus) return null;
 
   function choose(next: (typeof STATUS_CHOICES)[number]) {
     if (next.value === shown || pending) return;
