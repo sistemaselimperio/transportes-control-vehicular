@@ -65,7 +65,8 @@ export interface McpQueries {
 
 export function createMcpServer(user: McpUser, { turns, turnWrites, cash, logbook, commercial, hr, fleet, today, coteros, maintenance }: McpQueries): McpServer {
   // The capability is declared up front so that a user without tools gets an empty list, not an error.
-  const server = new McpServer({ name: "transportes", version: "1.0.0" }, { capabilities: { tools: {} } });
+  // No change notices: waiting for them keeps a request open until the host ends it, and Vercel bills that memory.
+  const server = new McpServer({ name: "transportes", version: "1.0.0" }, { capabilities: { tools: { listChanged: false } } });
   const allowed = new Set(allowedTools(user));
 
   if (allowed.has("turnos_por_fecha")) {

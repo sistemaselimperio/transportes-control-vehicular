@@ -64,6 +64,29 @@ async function rpc(user: McpUser, method: string, params: Record<string, unknown
 const toolNames = async (user: McpUser) => ((await rpc(user, "tools/list")).result.tools as Array<{ name: string }>).map((t) => t.name);
 
 describe("MCP server", () => {
+  it("ends a request to wait for changes at once, so it does not hold a serverless function open", async () => {
+    const meta = {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientInfo": { name: "probe", version: "1" },
+      "io.modelcontextprotocol/clientCapabilities": {},
+    };
+    const response = await createMcpHandler(() => createMcpServer(mcpUser({ admin: true }), queries)).fetch(
+      new Request("http://localhost/api/mcp", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          "mcp-protocol-version": "2026-07-28",
+          "mcp-method": "subscriptions/listen",
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "subscriptions/listen", params: { _meta: meta, notifications: { toolsListChanged: true } } }),
+      }),
+    );
+    const body = await Promise.race([response.text(), new Promise<string>((resolve) => setTimeout(() => resolve("still open"), 1000))]);
+    expect(response.status).toBe(200);
+    expect(body).toContain('"resultType":"complete"');
+  });
+
   it("lists only the tools the user may use", async () => {
     expect(await toolNames(mcpUser({ enturn: true }))).toEqual(["turnos_por_fecha", "solicitudes_pendientes", "resumen_hoy"]);
     expect(await toolNames(mcpUser({ admin: true, role: "dispatcher" }))).toEqual([
